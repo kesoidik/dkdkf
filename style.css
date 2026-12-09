@@ -34,8 +34,8 @@ body {
   background: #000;
 }
 
-/* Full body visible — no crop */
-.bg-video {
+/* Show the supplied background image without cropping */
+.bg-image {
   position: absolute;
   top: 0;
   left: 0;
