@@ -756,7 +756,12 @@ function bmIsLocalLoopbackRequest(req) {
 }
 function bmRequestProtocol(req) {
   if (req.socket?.encrypted) return 'https';
-  if (bmIsTrustedProxy(req)) {
+
+  // Railway terminates public TLS at its edge proxy. Trust its forwarded
+  // protocol header when the Railway runtime identifies this deployment.
+  // Keep the explicit IP allowlist for non-Railway reverse proxies.
+  const railwayEdge = Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN || '').trim());
+  if (railwayEdge || bmIsTrustedProxy(req)) {
     const forwarded = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
     if (forwarded === 'https') return 'https';
   }
