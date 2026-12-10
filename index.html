@@ -9,9 +9,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-  <!-- Berserk Market background image -->
+  <!-- Live Berserk background video -->
   <div class="bg-wrapper" aria-hidden="true">
-    <img class="bg-image" src="assets/1315631.png" alt="">
+    <video class="bg-video" id="bgVideo" autoplay muted loop playsinline preload="metadata" disablepictureinpicture poster="assets/berserker-bg.webp">
+      <source src="assets/berserker-bg.webm" type="video/webm">
+    </video>
   </div>
 
   <!-- Header: logo left, search + nav right (no solid bar over head) -->
