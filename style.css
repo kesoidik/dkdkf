@@ -34,11 +34,10 @@ body {
   background: #000;
 }
 
-/* Show the supplied background image without cropping */
-.bg-image {
+/* Keep the live Berserk video fully visible without cropping */
+.bg-video {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
