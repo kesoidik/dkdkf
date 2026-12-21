@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-inline-product-brand-icons"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-inline-product-brand-icons-v2"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -66,7 +66,9 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
   }
   assert.ok(app.includes('https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png'), 'USDT must use the green Tether logo');
   assert.ok(app.includes('https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png'), 'Valorant must use its game mark');
-  assert.ok(app.includes('https://images.gamebanana.com/img/ss/tools/sgi_sd_image_65e245fc3a101.webp'), 'Elden Ring must use its sigil');
+  assert.ok(app.includes("if (brand === 'eldenring')") && css.includes('product-title-brand--eldenring.is-fallback::after'), 'Elden Ring must use a clean, crisp text mark instead of a low-quality remote image');
+  assert.match(css, /\.product-title-brand\s*\{[^}]*width:\s*30px/s, 'main title icons must be slightly larger');
+  assert.match(css, /\.product-title-inline--small \.product-title-brand\s*\{[^}]*width:\s*25px/s, 'compact title icons must be slightly larger');
   assert.ok(app.includes('https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png'), 'CS2 must use its game icon');
   assert.ok(app.includes('https://cdn.simpleicons.org/discord/ffffff'), 'Discord must use its official mark');
   assert.ok(app.includes("return 'discord'"), 'Discord listings must be detected from their title');
@@ -79,7 +81,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('20261221-inline-product-brand-icons'), 'assets must be cache-busted');
+  assert.ok(html.includes('20261221-inline-product-brand-icons-v2'), 'assets must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
