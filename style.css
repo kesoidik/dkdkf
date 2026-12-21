@@ -1546,3 +1546,25 @@ body {
   }
   .product-meta-info .product-price { font-size: 1.15rem; }
 }
+
+
+/* AI product tiers and tariff filtering */
+.ai-tariff-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 18px;padding:12px 14px;border:1px solid var(--border);border-radius:11px;background:rgba(255,255,255,.025)}
+.ai-tariff-filters[hidden]{display:none!important}
+.ai-tariff-filter{padding:7px 13px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.04);color:var(--text-muted);font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.ai-tariff-filter:hover,.ai-tariff-filter.active{border-color:rgba(99,160,255,.55);background:rgba(72,132,235,.16);color:#fff}
+.ai-tariff-filter-label{margin-right:3px;color:var(--text-muted);font-size:.82rem;font-weight:650}
+.ai-product-card-tag{display:flex;align-items:center;min-height:23px;margin:-1px 0 2px}
+.ai-product-tier{display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:5px 10px;border:1px solid transparent;border-radius:7px;font-size:.69rem;font-weight:850;letter-spacing:.07em;line-height:1}
+.ai-tier--free{border-color:rgba(64,204,145,.35);background:rgba(31,177,116,.15);color:#65e8b3}
+.ai-tier--pro{border-color:rgba(88,156,255,.38);background:rgba(59,130,246,.16);color:#8ec1ff}
+.ai-tier--max{border-color:rgba(193,133,255,.4);background:rgba(150,90,230,.16);color:#d4a9ff}
+.ai-product-modal-tier{display:flex;align-items:center;gap:12px;margin:12px 0 4px;font-size:1.04rem}
+.ai-product-file-info{margin:12px 0 16px;padding:11px 13px;border:1px solid var(--border);border-radius:9px;background:rgba(255,255,255,.03);color:var(--text-muted);font-size:.84rem;overflow-wrap:anywhere}
+.ai-product-file-info strong{color:var(--text)}
+.ai-product-notice{margin:10px 0 14px;padding:10px 12px;border-left:3px solid rgba(111,157,255,.65);border-radius:0 8px 8px 0;background:rgba(75,125,220,.09);color:var(--text-muted);font-size:.82rem;line-height:1.5}
+.ai-product-form-fields{margin:0 0 14px;padding:14px;border:1px solid rgba(93,143,234,.3);border-radius:10px;background:rgba(68,112,198,.07)}
+.ai-product-form-fields[hidden]{display:none!important}
+.ai-product-form-fields input[type=file]{width:100%;max-width:100%;color:var(--text-muted);font:inherit}
+.ai-product-form-fields .form-hint{margin:7px 0 0;line-height:1.45}
+@media(max-width:560px){.ai-tariff-filters{gap:6px;padding:10px}.ai-tariff-filter{padding:7px 10px}.ai-product-card-tag{margin-top:-2px}}
