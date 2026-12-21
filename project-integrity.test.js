@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-profile-names-service-icons"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-inline-product-brand-icons"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -62,7 +62,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
   const app = read('app.js'), css = read('style.css'), html = read('index.html');
   for (const brand of ['telegram','steam','usdt','valorant','eldenring','cs2']) {
     assert.ok(app.includes(brand + ': {'), 'missing icon URL for ' + brand);
-    assert.ok(app.includes('product-title-brand--' + brand), 'missing title icon style for ' + brand);
+    assert.ok(css.includes('product-title-brand--' + brand), 'missing title icon style for ' + brand);
   }
   assert.ok(app.includes('https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png'), 'USDT must use the green Tether logo');
   assert.ok(app.includes('https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png'), 'Valorant must use its game mark');
