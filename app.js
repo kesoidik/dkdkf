@@ -429,54 +429,33 @@ async function saveSettings() {
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
-
   let filtered = products.filter(p => p.active);
-
-  if (currentCategory !== 'all') {
-    filtered = filtered.filter(p => p.category === currentCategory);
-  }
-
+  if (currentCategory !== 'all') filtered = filtered.filter(p => p.category === currentCategory);
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(p =>
-      p.title.toLowerCase().includes(q) ||
-      (p.serviceTitle || '').toLowerCase().includes(q) ||
-      (p.description || '').toLowerCase().includes(q)
-    );
+    filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
   }
-
-  if (filtered.length === 0) {
-    grid.innerHTML = '';
-    empty.style.display = 'block';
-    return;
-  }
-
+  if (filtered.length === 0) { grid.innerHTML = ''; empty.style.display = 'block'; return; }
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
-    <div class="product-card" data-id="${p.id}">
-      <div class="product-service-title" title="${escapeHtml(p.serviceTitle || p.title)}">${escapeHtml(p.serviceTitle || p.title)}</div>
-      <div class="product-image">
-        ${p.image
-          ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.serviceTitle || p.title)}" onerror="this.parentElement.innerHTML='🎮'">`
-          : getCategoryEmoji(p.category)}
+    <div class='product-card' data-id='${p.id}'>
+      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${escapeHtml(p.serviceTitle || p.title)}</div>
+      <div class='product-image'>
+        ${p.image ? `<img src='${escapeHtml(p.image)}' alt='${escapeHtml(p.title)}' onerror="this.parentElement.innerHTML='🎮'">` : getCategoryEmoji(p.category)}
       </div>
-      <div class="product-body">
-        <div class="product-price">${
-          p.special === 'stars' ? 'от 75 ₽' :
-          p.special === 'premium' ? 'от 1290 ₽' :
-          p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / 
+      <div class='product-body'>
+        <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
+        <div class='product-seller'>ID владельца: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
+        <div class='product-reputation'>
+          <span class='seller-level seller-level-${escapeHtml(p.sellerLevel || 'beginner')}'>${escapeHtml(p.sellerLevelLabel || 'Новичок')}</span>
+          ${Number(p.sellerReviewCount)>0 ? `<span class='seller-rating'>★ ${Number(p.sellerRating).toFixed(1)} · ${Number(p.sellerReviewCount)} отзывов</span>` : '<span class="seller-rating">Новый продавец</span>'}
+          ${Number(p.productSalesCount)>0 ? `<span class='seller-sales'>Продано: ${Number(p.productSalesCount)}</span>` : ''}
+        </div>
+      </div>
     </div>
   `).join('');
-
-  // Click handlers
-  grid.querySelectorAll('.product-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const id = parseInt(card.dataset.id);
-      openProductModal(id);
-    });
-  });
+  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', () => openProductModal(parseInt(card.dataset.id))));
 }
-
 function getCategoryName(cat) {
   const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
   return map[cat] || cat;
