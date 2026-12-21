@@ -94,6 +94,13 @@ db.exec(`
     data TEXT NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS ai_product_files (
+    product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL DEFAULT 'text/plain; charset=utf-8',
+    data BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -1165,29 +1172,63 @@ function validateWallet(value, network) {
   }
   return false;
 }
-function cleanProduct(raw, id, sellerId = OWNER_USER_ID) {
+function parseAiProductFile(raw) {
+  if (raw == null) return null;
+  if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректный файл ИИ-продукта'), { status: 400 });
+  const rawName = String(raw.name || '').split(String.fromCharCode(92)).join('/');
+  const fileName = path.basename(rawName).replaceAll(String.fromCharCode(13), '').replaceAll(String.fromCharCode(10), '').replaceAll('"', '').slice(0, 120);
+  const ext = path.extname(fileName).toLowerCase();
+  if (!fileName || !['.txt', '.md'].includes(ext)) throw Object.assign(new Error('Можно загрузить только текстовый файл .txt или .md'), { status: 400 });
+  let encoded = String(raw.data || '');
+  if (encoded.startsWith('data:')) { const marker = 'base64,'; const markerIndex = encoded.indexOf(marker); if (markerIndex < 0 || !encoded.slice(0, markerIndex).startsWith('data:text/plain')) throw Object.assign(new Error('Файл должен быть обычным текстом'), { status: 400 }); encoded = encoded.slice(markerIndex + marker.length); }
+  if (!encoded || encoded.length > 2800000) throw Object.assign(new Error('Файл повреждён или слишком большой'), { status: 400 });
+  const buffer = Buffer.from(encoded, 'base64');
+  if (!buffer.length || buffer.toString('base64') !== encoded) throw Object.assign(new Error('Файл повреждён или пустой'), { status: 400 });
+  if (buffer.length > 2 * 1024 * 1024) throw Object.assign(new Error('Максимальный размер файла — 2 МБ'), { status: 413 });
+  const decoded = buffer.toString('utf8');
+  if (decoded.includes(String.fromCharCode(0)) || !Buffer.from(decoded, 'utf8').equals(buffer)) throw Object.assign(new Error('Файл должен быть обычным текстом в кодировке UTF-8'), { status: 400 });
+  return { fileName, mimeType: 'text/plain; charset=utf-8', data: buffer, fileSize: buffer.length };
+}
+function aiProductFileInfo(productId) {
+  const row = db.prepare('SELECT file_name AS fileName, length(data) AS fileSize FROM ai_product_files WHERE product_id=?').get(Number(productId));
+  return row ? { fileName: row.fileName, fileSize: Number(row.fileSize) || 0 } : null;
+}
+function saveAiProductFile(productId, file) {
+  db.prepare('INSERT INTO ai_product_files(product_id,file_name,mime_type,data,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,data=excluded.data,updated_at=excluded.updated_at')
+    .run(Number(productId), file.fileName, file.mimeType, file.data, Date.now());
+}
+function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = null) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректное объявление'), { status: 400 });
   const title = String(raw.title || '').trim().slice(0, 120);
   const serviceTitle = String(raw.serviceTitle || title).trim().slice(0, 80);
   const category = String(raw.category || 'other');
   const price = Number(raw.price);
-  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'other'].includes(category)) {
-    throw Object.assign(new Error('Проверьте название, категорию и цену'), { status: 400 });
-  }
+  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'ai', 'other'].includes(category)) throw Object.assign(new Error('Проверьте название, категорию и цену'), { status: 400 });
   const networks = [...new Set((Array.isArray(raw.networks) ? raw.networks : []).filter(n => NETWORKS.includes(n)))];
   const priceTon = raw.priceTon == null || raw.priceTon === '' ? null : Number(raw.priceTon);
   if (raw.special === 'usdt' && category !== 'crypto') throw Object.assign(new Error('Объявление обмена USDT должно оставаться в категории «Крипто»'), { status: 400 });
   if (category === 'crypto' && networks.length === 0) throw Object.assign(new Error('Для крипто-объявления выберите хотя бы одну сеть'), { status: 400 });
   if (category === 'crypto' && raw.special !== 'usdt' && !(priceTon > 0)) throw Object.assign(new Error('Укажите цену в GRAM больше нуля'), { status: 400 });
+  let aiFields = {};
+  if (category === 'ai') {
+    const aiTariff = String(raw.aiTariff || '').trim().toUpperCase();
+    if (!['FREE', 'PRO', 'MAX'].includes(aiTariff)) throw Object.assign(new Error('Выберите тариф FREE, PRO или MAX'), { status: 400 });
+    if (aiTariff === 'FREE' && price !== 0) throw Object.assign(new Error('Для тарифа FREE цена должна быть 0 ₽'), { status: 400 });
+    if ((aiTariff === 'PRO' || aiTariff === 'MAX') && price <= 0) throw Object.assign(new Error('Для тарифов PRO и MAX укажите цену больше 0 ₽'), { status: 400 });
+    const fileInfo = uploadedAiFileInfo || aiProductFileInfo(id);
+    if (raw.active !== false && !fileInfo) throw Object.assign(new Error('Для публикации ИИ-продукта загрузите текстовый файл .txt или .md'), { status: 400 });
+    aiFields = { aiTariff, aiHasFile: Boolean(fileInfo), aiFileName: fileInfo ? fileInfo.fileName : '', aiFileSize: fileInfo ? Number(fileInfo.fileSize) || 0 : 0 };
+  }
   let exchangeConfig = {};
   if (raw.special === 'usdt') {
     const exchangeMinUsd = Number(raw.exchangeMinUsd ?? 500), exchangeBaseTon = Number(raw.exchangeBaseTon ?? 2.5), exchangeRateTon = Number(raw.exchangeRateTon ?? 0.005);
     const minimumGram = Math.round((exchangeBaseTon + exchangeRateTon * exchangeMinUsd) * 100) / 100;
-    if (!Number.isSafeInteger(exchangeMinUsd) || exchangeMinUsd < 1 || exchangeMinUsd > 1_000_000 || !Number.isFinite(exchangeBaseTon) || exchangeBaseTon < 0 || exchangeBaseTon > 1_000_000 || Math.round(exchangeBaseTon * 100) !== exchangeBaseTon * 100 || !Number.isFinite(exchangeRateTon) || exchangeRateTon < 0.000001 || exchangeRateTon > 1000 || Math.round(exchangeRateTon * 1_000_000) !== exchangeRateTon * 1_000_000 || !Number.isFinite(minimumGram) || minimumGram <= 0) throw Object.assign(new Error('Проверьте параметры обмена: минимум USDT — целое число, базовая оплата GRAM — до 2 знаков, курс — до 6 знаков; минимальная оплата должна быть больше нуля.'), { status: 400 });
+    if (!Number.isSafeInteger(exchangeMinUsd) || exchangeMinUsd < 1 || exchangeMinUsd > 1000000 || !Number.isFinite(exchangeBaseTon) || exchangeBaseTon < 0 || exchangeBaseTon > 1000000 || Math.round(exchangeBaseTon * 100) !== exchangeBaseTon * 100 || !Number.isFinite(exchangeRateTon) || exchangeRateTon < 0.000001 || exchangeRateTon > 1000 || Math.round(exchangeRateTon * 1000000) !== exchangeRateTon * 1000000 || !Number.isFinite(minimumGram) || minimumGram <= 0) throw Object.assign(new Error('Проверьте параметры обмена: минимум USDT — целое число, базовая оплата GRAM — до 2 знаков, курс — до 6 знаков; минимальная оплата должна быть больше нуля.'), { status: 400 });
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
-  const image = typeof raw.image === 'string' ? raw.image.slice(0, 2_500_000) : '';
-  const product = { ...raw, ...exchangeConfig, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const image = typeof raw.image === 'string' ? raw.image.slice(0, 2500000) : '';
+  const product = { ...raw, ...exchangeConfig, ...aiFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  if (category !== 'ai') { delete product.aiTariff; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
   delete product.sellerLabel;
   return product;
 }
@@ -3384,6 +3425,29 @@ async function routeApi(req, res, url) {
     }
   }
 
+  const aiFileMatch = pathname.match(/^\/api\/products\/(\d+)\/ai-file$/);
+  if (aiFileMatch && method === 'GET') {
+    const productId = Number(aiFileMatch[1]);
+    const product = getProduct(productId);
+    if (!product || product.category !== 'ai') return sendJson(res, 404, { error: 'ИИ-продукт не найден' });
+    const file = db.prepare('SELECT file_name,mime_type,data FROM ai_product_files WHERE product_id=?').get(productId);
+    if (!file) return sendJson(res, 404, { error: 'Файл товара ещё не загружен' });
+    const sellerId = resolveProductSellerId(product.sellerId);
+    const isOwner = Boolean(user && user.role === 'admin' && Number(user.id) === OWNER_USER_ID);
+    const isSeller = Boolean(user && Number(user.id) === sellerId);
+    let allowed = isOwner || isSeller || (product.aiTariff === 'FREE' && product.active !== false);
+    if (!allowed && product.aiTariff !== 'FREE') {
+      const buyerOrder = user ? db.prepare("SELECT id FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed' LIMIT 1").get(Number(user.id), productId) : null;
+      const guestHash = !user ? guestTokenHash(req) : '';
+      const guestOrder = guestHash ? db.prepare("SELECT id FROM orders WHERE guest_token_hash=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed' LIMIT 1").get(guestHash, productId) : null;
+      allowed = Boolean(buyerOrder || guestOrder);
+    }
+    if (!allowed) return sendJson(res, 403, { error: product.aiTariff === 'FREE' ? 'Бесплатный файл сейчас недоступен' : 'Скачивание откроется после подтверждения заказа продавцом' });
+    const encodedName = encodeURIComponent(file.file_name).replace(/['()]/g, ch => '%' + ch.charCodeAt(0).toString(16).toUpperCase());
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': file.data.length, 'Content-Disposition': "attachment; filename*=UTF-8''" + encodedName, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store, max-age=0' });
+    return res.end(file.data);
+  }
+
   const reviewMatch=pathname.match(/^\/api\/products\/(\d+)\/reviews$/);
   if(reviewMatch&&method==='GET'){
     const productId=Number(reviewMatch[1]),product=getProduct(productId);
@@ -3449,8 +3513,10 @@ async function routeApi(req, res, url) {
     if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
     if (!isOwner && (raw.category === 'crypto' || raw.special)) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
+    const uploadedAiFile = parseAiProductFile(body.aiFile);
+    if (uploadedAiFile && raw.category !== 'ai') return sendJson(res, 400, { error: 'Текстовый файл можно прикрепить только к ИИ-продукту' });
     const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM products').get().id;
-    const product = cleanProduct(raw, maxId + 1, user.id);
+    const product = cleanProduct(raw, maxId + 1, user.id, uploadedAiFile ? { fileName: uploadedAiFile.fileName, fileSize: uploadedAiFile.fileSize } : null);
     db.exec('BEGIN IMMEDIATE');
     try {
       if (!isOwner) {
@@ -3461,6 +3527,7 @@ async function routeApi(req, res, url) {
         }
       }
       saveProduct(product);
+      if (uploadedAiFile) saveAiProductFile(product.id, uploadedAiFile);
       if (isOwner) recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -3497,13 +3564,18 @@ async function routeApi(req, res, url) {
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
     const previousSellerId = resolveProductSellerId(previousProduct.sellerId);
     if (!isOwner && previousSellerId !== Number(user.id)) return sendJson(res, 403, { error: 'Можно изменять только собственные объявления' });
-    const body = await readBody(req);
+    const body = await readBody(req, 4 * 1024 * 1024);
     if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
-    const product = cleanProduct(body.product, id, previousSellerId);
+    const uploadedAiFile = parseAiProductFile(body.aiFile);
+    if (uploadedAiFile && body.product.category !== 'ai') return sendJson(res, 400, { error: 'Текстовый файл можно прикрепить только к ИИ-продукту' });
+    const oldAiFileInfo = aiProductFileInfo(id);
+    const product = cleanProduct(body.product, id, previousSellerId, uploadedAiFile ? { fileName: uploadedAiFile.fileName, fileSize: uploadedAiFile.fileSize } : oldAiFileInfo);
     db.exec('BEGIN IMMEDIATE');
     try {
       saveProduct(product);
+      if (uploadedAiFile) saveAiProductFile(id, uploadedAiFile);
+      if (product.category !== 'ai') db.prepare('DELETE FROM ai_product_files WHERE product_id=?').run(id);
       if (isOwner) recordAdminAudit(user.id, 'product_updated', 'product', id, previousProduct, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -3636,7 +3708,11 @@ async function routeApi(req, res, url) {
       if (user && sellerId === OWNER_USER_ID) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
       const sellerLabel = sellerDisplayName(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
-      if (product.special === 'stars') {
+      if (product.category === 'ai') {
+        if (!['PRO', 'MAX'].includes(product.aiTariff) || !(Number(product.price) > 0)) return sendJson(res, 400, { error: 'Для покупки доступны только тарифы PRO и MAX с положительной ценой' });
+        if (!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id)) return sendJson(res, 409, { error: 'Продавец ещё не загрузил файл этого ИИ-продукта' });
+        extra = { productId: product.id, productTitle: product.title, aiProduct: true, aiTariff: product.aiTariff, details: 'ИИ-продукт · тариф ' + product.aiTariff + '. После получения оплаты продавец подтвердит заказ и откроет скачивание файла.', rubAmount: Number(product.price), sellerId, sellerLabel };
+      } else if (product.special === 'stars') {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
