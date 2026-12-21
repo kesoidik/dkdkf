@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-playerok-catalog-cards"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-dark-navy-seller-label"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -66,7 +66,9 @@ test('marketplace catalog uses five desktop columns and ranks sellers by verifie
   assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
   assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
   assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
-  assert.ok(app.includes('product-reputation') && app.includes('sellerLevelLabel'), 'cards must display seller level and reputation');
+  assert.ok(app.includes("Продавец: <strong>\${escapeHtml(p.sellerLabel || 'Major')}</strong>"), 'cards must show only the seller label');
+  const cardRender = app.slice(app.indexOf('function renderProducts()'), app.indexOf('\nfunction getCategoryName'));
+  assert.ok(!cardRender.includes('product-reputation'), 'catalog cards must not show seller level or rating badges');
   assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
   assert.match(css, /\.products-grid\s*\{[^}]*repeat\(5,minmax\(0,1fr\)\)/, 'desktop catalog must show five cards per row');
 });
@@ -166,7 +168,8 @@ test('2FA fields and passkey recovery request a code only when 2FA is enabled', 
 test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
   const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
   assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
-  assert.ok(app.includes('ID владельца:'), 'catalog must show the seller owner ID');
+  assert.ok(app.includes('Продавец: <strong>'), 'catalog must show the seller label');
+  assert.ok(!app.includes('ID владельца:'), 'catalog must not show the old owner-ID label');
   assert.ok(app.includes('sellerProductServiceTitle'), 'seller form must edit service title');
   assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
   assert.ok(html.includes('id="sellerProductServiceTitle"'), 'seller form must contain service title field');
@@ -175,13 +178,13 @@ test('marketplace cards use service headings, seller IDs and a responsive five-c
 });
 
 
-test('site uses a solid #3914AF background and has no legacy Berserk video background', () => {
+test('site uses a deep navy #080B24 background and has no legacy Berserk video background', () => {
   const html = read('index.html');
   const css = read('style.css');
   assert.doesNotMatch(html, /bg-wrapper|bg-video|berserker-bg\.(?:webm|webp)/i, 'legacy video and poster markup must be removed');
   assert.doesNotMatch(css, /\.bg-(?:wrapper|video|particles|overlay)\b/, 'legacy video background styles must be removed');
-  assert.match(css, /--bg-dark:\s*#3914AF\s*;/i, 'the site background variable must use the requested blue');
-  assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the blue background');
-  assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the blue background');
+  assert.match(css, /--bg-dark:\s*#080B24\s*;/i, 'the site background variable must use deep navy blue');
+  assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the deep navy background');
+  assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the deep navy background');
   assert.doesNotMatch(css, /margin:\s*38vh/, 'the catalog must not keep the old video-specific vertical spacing');
 });

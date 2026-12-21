@@ -445,12 +445,7 @@ function renderProducts() {
       </div>
       <div class='product-body'>
         <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
-        <div class='product-seller'>ID владельца: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
-        <div class='product-reputation'>
-          <span class='seller-level seller-level-${escapeHtml(p.sellerLevel || 'beginner')}'>${escapeHtml(p.sellerLevelLabel || 'Новичок')}</span>
-          ${Number(p.sellerReviewCount)>0 ? `<span class='seller-rating'>★ ${Number(p.sellerRating).toFixed(1)} · ${Number(p.sellerReviewCount)} отзывов</span>` : '<span class="seller-rating">Новый продавец</span>'}
-          ${Number(p.productSalesCount)>0 ? `<span class='seller-sales'>Продано: ${Number(p.productSalesCount)}</span>` : ''}
-        </div>
+        <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
       </div>
     </div>
   `).join('');
