@@ -1405,7 +1405,7 @@ body {
 .product-title-brand--discord.is-fallback::after { content: "D"; }
 
 
-/* Brand icons sit beside seller details, where the card has more room. */
+/* Large service logos get their own line below seller details: no text overlap or card overflow. */
 .product-service-title .product-title-text {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1416,48 +1416,55 @@ body {
 }
 .product-seller-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 9px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   margin-top: 9px;
 }
 .product-seller-row .product-seller {
   margin-top: 0;
   min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .product-brand-icons {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: flex-start;
   flex: 0 1 auto;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .product-title-brand--meta {
-  width: 38px;
-  height: 38px;
-  min-width: 38px;
-  flex: 0 0 38px;
-  border-radius: 9px;
+  width: 76px;
+  height: 76px;
+  min-width: 76px;
+  flex: 0 0 76px;
+  border-radius: 13px;
 }
 .product-title-brand--meta img {
+  display: block;
   width: 100%;
   height: 100%;
-  padding: 3px;
+  padding: 5px;
   object-fit: contain;
 }
 .product-title-brand--meta.product-title-brand--usdt img { padding: 0; }
-.product-title-brand--meta.product-title-brand--valorant img { padding: 4px; }
+.product-title-brand--meta.product-title-brand--valorant img { padding: 7px; }
 .product-title-brand--meta.product-title-brand--cs2 img { padding: 0; }
-.product-title-brand--meta.product-title-brand--eldenring img { padding: 1px; }
+.product-title-brand--meta.product-title-brand--eldenring img { padding: 2px; }
 @media (max-width: 560px) {
-  .product-brand-icons { gap: 6px; }
+  .product-brand-icons { gap: 7px; }
   .product-title-brand--meta {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    flex-basis: 32px;
+    width: 64px;
+    height: 64px;
+    min-width: 64px;
+    flex-basis: 64px;
   }
 }
