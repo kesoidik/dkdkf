@@ -32,8 +32,32 @@ const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
 const OWNER_PASSWORD = String(process.env.OWNER_PASSWORD || '');
 const SESSION_DAYS = 30;
 const ROOT = __dirname;
-const DATA_DIR = path.join(ROOT, 'data');
+const LEGACY_DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = path.resolve(process.env.BM_DATA_DIR || LEGACY_DATA_DIR);
 fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// BERSERK_PERSISTENT_SQLITE_V1: initialize a mounted Railway volume once from the
+// repository's existing database. Never overwrite an already-populated volume.
+if (DATA_DIR !== path.resolve(LEGACY_DATA_DIR)) {
+  const databaseFile = 'berserk-market.sqlite';
+  const persistentDatabase = path.join(DATA_DIR, databaseFile);
+  const legacyDatabase = path.join(LEGACY_DATA_DIR, databaseFile);
+  if (!fs.existsSync(persistentDatabase) && fs.existsSync(legacyDatabase)) {
+    const temporaryDatabase = persistentDatabase + '.migrating';
+    fs.copyFileSync(legacyDatabase, temporaryDatabase);
+    const legacyWal = legacyDatabase + '-wal';
+    if (fs.existsSync(legacyWal)) fs.copyFileSync(legacyWal, temporaryDatabase + '-wal');
+    fs.renameSync(temporaryDatabase, persistentDatabase);
+    if (fs.existsSync(temporaryDatabase + '-wal')) {
+      fs.renameSync(temporaryDatabase + '-wal', persistentDatabase + '-wal');
+    }
+    console.log('[storage] initialized persistent SQLite database from repository data');
+  } else if (fs.existsSync(persistentDatabase)) {
+    console.log('[storage] using existing persistent SQLite database');
+  } else {
+    console.warn('[storage] persistent SQLite database is missing; a new database will be initialized');
+  }
+}
 
 const DEFAULT_TON_ADDRESS = 'UQAk6xAouiQGBkqE1t5roCbOQ8rMsomlhl9ekKQiTkpjn2Oy';
 const NETWORKS = ['SOL', 'ETH', 'BNB', 'TRX', 'TON', 'BASE'];
