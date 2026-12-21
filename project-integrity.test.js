@@ -173,3 +173,15 @@ test('marketplace cards use service headings, seller IDs and a responsive five-c
   assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
   assert.ok(css.includes('@media (max-width:560px)'), 'catalog must adapt to mobile screens');
 });
+
+
+test('site uses a solid #3914AF background and has no legacy Berserk video background', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  assert.doesNotMatch(html, /bg-wrapper|bg-video|berserker-bg\.(?:webm|webp)/i, 'legacy video and poster markup must be removed');
+  assert.doesNotMatch(css, /\.bg-(?:wrapper|video|particles|overlay)\b/, 'legacy video background styles must be removed');
+  assert.match(css, /--bg-dark:\s*#3914AF\s*;/i, 'the site background variable must use the requested blue');
+  assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the blue background');
+  assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the blue background');
+  assert.doesNotMatch(css, /margin:\s*38vh/, 'the catalog must not keep the old video-specific vertical spacing');
+});
