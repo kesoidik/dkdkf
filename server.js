@@ -1180,7 +1180,7 @@ function parseAiProductFile(raw) {
   const ext = path.extname(fileName).toLowerCase();
   if (!fileName || !['.txt', '.md'].includes(ext)) throw Object.assign(new Error('Можно загрузить только текстовый файл .txt или .md'), { status: 400 });
   let encoded = String(raw.data || '');
-  if (encoded.startsWith('data:')) { const marker = 'base64,'; const markerIndex = encoded.indexOf(marker); if (markerIndex < 0 || !encoded.slice(0, markerIndex).startsWith('data:text/plain')) throw Object.assign(new Error('Файл должен быть обычным текстом'), { status: 400 }); encoded = encoded.slice(markerIndex + marker.length); }
+  if (encoded.startsWith('data:')) { const commaIndex = encoded.indexOf(','); const header = commaIndex >= 0 ? encoded.slice(0, commaIndex) : ''; if (commaIndex < 0 || !header.toLowerCase().endsWith(';base64')) throw Object.assign(new Error('Файл должен быть обычным текстом в формате Base64'), { status: 400 }); encoded = encoded.slice(commaIndex + 1); }
   if (!encoded || encoded.length > 2800000) throw Object.assign(new Error('Файл повреждён или слишком большой'), { status: 400 });
   const buffer = Buffer.from(encoded, 'base64');
   if (!buffer.length || buffer.toString('base64') !== encoded) throw Object.assign(new Error('Файл повреждён или пустой'), { status: 400 });
