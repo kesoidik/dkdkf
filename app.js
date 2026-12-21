@@ -450,13 +450,12 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' },
     usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png' },
     valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
-    eldenring: { label: 'Elden Ring', src: '' },
+    eldenring: { label: 'Elden Ring', src: 'https://images.seeklogo.com/logo-png/43/1/elden-ring-logo-png_seeklogo-431290.png' },
     cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
     discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' }
   };
   const icon = icons[brand];
   const iconClass = `product-title-brand product-title-brand--${brand} product-title-brand--${size}`;
-  if (brand === 'eldenring') return `<span class="${iconClass} is-fallback" role="img" aria-label="${icon.label}"></span>`;
   return `<span class="${iconClass}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
 }
 
@@ -489,13 +488,13 @@ function renderProducts() {
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class='product-card' data-id='${p.id}'>
-      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${getProductTitleMarkup(p, p.serviceTitle || p.title, 'card')}</div>
+      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'><span class='product-title-text'>${escapeHtml(p.serviceTitle || p.title)}</span></div>
       <div class='product-image'>
         ${getProductImageMarkup(p)}
       </div>
       <div class='product-body'>
         <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
-        <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
+        <div class='product-seller-row'><div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div><div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div></div>
       </div>
     </div>
   `).join('');
