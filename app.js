@@ -486,7 +486,7 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     claude: { label: 'Claude', src: 'https://upload.wikimedia.org/wikipedia/commons/b/b0/Claude_AI_symbol.svg', fallback: 'C' },
     chatgpt: { label: 'ChatGPT', src: 'https://upload.wikimedia.org/wikipedia/commons/6/66/OpenAI_logo_2025_%28symbol%29.svg', fallback: 'GPT' },
     qwen: { label: 'Qwen', src: 'https://cdn.simpleicons.org/qwen/5E52D3', fallback: 'Q' },
-    gemini: { label: 'Gemini', src: 'https://gemini.google.com/favicon.ico', fallback: 'G' },
+    gemini: { label: 'Gemini', src: 'https://upload.wikimedia.org/wikipedia/commons/1/1d/Google_Gemini_icon_2025.svg', fallback: 'G' },
     deepseek: { label: 'DeepSeek', src: 'https://upload.wikimedia.org/wikipedia/commons/9/95/DeepSeek-icon.svg', fallback: 'DS' },
     qwencode: { label: 'Qwen Code', src: 'https://cdn.simpleicons.org/qwen/5E52D3', fallback: 'QC' },
     glm: { label: 'GLM / Z.ai', src: 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Z.ai_%28company_logo%29.svg', fallback: 'GLM' },
