@@ -475,13 +475,13 @@ function getProductTitleBrandMarkup(product, size = 'card') {
   const brand = getProductServiceBrand(product);
   if (!brand) return '';
   const icons = {
-    telegram: { label: 'Telegram', src: 'https://cdn.simpleicons.org/telegram/ffffff' },
-    steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' },
-    usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png' },
-    valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
-    eldenring: { label: 'Elden Ring', src: 'https://images.seeklogo.com/logo-png/43/1/elden-ring-logo-png_seeklogo-431290.png' },
-    cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
-    discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' },
+    telegram: { label: 'Telegram', src: 'https://cdn.simpleicons.org/telegram/ffffff', fallback: 'TG' },
+    steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff', fallback: 'S' },
+    usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png', fallback: '₮' },
+    valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png', fallback: 'V' },
+    eldenring: { label: 'Elden Ring', src: 'https://images.seeklogo.com/logo-png/43/1/elden-ring-logo-png_seeklogo-431290.png', fallback: 'ER' },
+    cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png', fallback: 'CS2' },
+    discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff', fallback: 'D' },
     grok: { label: 'Grok', src: 'https://grok.com/images/favicon-light.png', fallback: 'G' },
     claude: { label: 'Claude', src: 'https://cdn.simpleicons.org/claude/ffffff', fallback: 'C' },
     chatgpt: { label: 'ChatGPT', src: 'https://chatgpt.com/favicon.ico', fallback: 'GPT' },
