@@ -1323,6 +1323,8 @@ body {
   overflow-wrap: anywhere;
 }
 .product-title-brand {
+  position: relative;
+
   width: 30px;
   height: 30px;
   min-width: 30px;
@@ -1335,6 +1337,8 @@ body {
   background: #171923;
 }
 .product-title-brand img {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -1342,7 +1346,33 @@ body {
   max-height: none;
   object-fit: contain;
   padding: 3px;
+  opacity: 0;
+  transition: opacity .12s ease;
 }
+.product-title-brand.is-loaded img { opacity: 1; }
+.product-title-brand-fallback {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.03em;
+  text-align: center;
+}
+.product-title-brand.is-loaded .product-title-brand-fallback { display: none; }
+.product-title-brand.is-fallback::after { content: none !important; }
+.product-title-brand--meta .product-title-brand-fallback { font-size: 1.45rem; }
+.product-title-brand--meta.product-title-brand--chatgpt .product-title-brand-fallback,
+.product-title-brand--meta.product-title-brand--glm .product-title-brand-fallback { font-size: 1.05rem; }
+.product-title-brand--usdt .product-title-brand-fallback { color: #26A17B; font-size: 1.15rem; }
+.product-title-brand--valorant .product-title-brand-fallback { color: #FF4655; }
+.product-title-brand--eldenring .product-title-brand-fallback { color: #D7B978; }
+.product-title-brand--cs2 .product-title-brand-fallback { color: #F5B541; font-size: .62rem; }
 .product-title-brand--telegram { background: #229ED9; }
 .product-title-brand--steam { background: linear-gradient(145deg,#171a21,#2a475e); }
 .product-title-brand--usdt { background: transparent; border-radius: 50%; }
