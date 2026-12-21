@@ -1411,17 +1411,17 @@ body {
 .product-title-brand--opencode.is-fallback::after { content: "OC"; }
 .product-title-brand--claudecode.is-fallback::after { content: "CC"; }
 .product-title-brand--codexcode.is-fallback::after { content: "CX"; }
-.product-title-brand--grok { background: #171923; }
-.product-title-brand--claude, .product-title-brand--claudecode { background: #D97757; }
-.product-title-brand--chatgpt, .product-title-brand--codexcode { background: #10A37F; }
-.product-title-brand--qwen, .product-title-brand--qwencode { background: #5B4BDB; }
-.product-title-brand--gemini { background: #1A73E8; }
-.product-title-brand--deepseek { background: #176BCE; }
-.product-title-brand--glm { background: #315FEA; }
-.product-title-brand--tencent { background: #1B75D0; }
-.product-title-brand--cursor { background: #242424; }
-.product-title-brand--antigravity { background: #202124; }
-.product-title-brand--opencode { background: #252525; }
+.product-title-brand--grok { background: #050505; }
+.product-title-brand--claude, .product-title-brand--claudecode { background: #FFF4EE; }
+.product-title-brand--chatgpt, .product-title-brand--codexcode { background: #FFFFFF; border: 1px solid rgba(0,0,0,.08); }
+.product-title-brand--qwen, .product-title-brand--qwencode { background: #FFFFFF; }
+.product-title-brand--gemini { background: #FFFFFF; }
+.product-title-brand--deepseek { background: #FFFFFF; }
+.product-title-brand--glm { background: #FFFFFF; }
+.product-title-brand--tencent { background: #FFFFFF; }
+.product-title-brand--cursor { background: #FFFFFF; }
+.product-title-brand--antigravity { background: #FFFFFF; }
+.product-title-brand--opencode { background: #FFFFFF; }
 
 .product-title-inline--small { gap: 7px; }
 .product-title-inline--small .product-title-brand {
@@ -1517,9 +1517,16 @@ body {
   display: block;
   width: 100%;
   height: 100%;
-  padding: 5px;
+  padding: 8px;
   object-fit: contain;
 }
+.product-title-brand--meta.product-title-brand--grok img,
+.product-title-brand--meta.product-title-brand--gemini img,
+.product-title-brand--meta.product-title-brand--antigravity img { padding: 3px; }
+.product-title-brand--meta.product-title-brand--claude img,
+.product-title-brand--meta.product-title-brand--claudecode img,
+.product-title-brand--meta.product-title-brand--chatgpt img,
+.product-title-brand--meta.product-title-brand--codexcode img { padding: 9px; }
 .product-title-brand--meta.product-title-brand--usdt img { padding: 0; }
 .product-title-brand--meta.product-title-brand--valorant img { padding: 7px; }
 .product-title-brand--meta.product-title-brand--cs2 img { padding: 0; }
