@@ -1323,10 +1323,10 @@ body {
   overflow-wrap: anywhere;
 }
 .product-title-brand {
-  width: 27px;
-  height: 27px;
-  min-width: 27px;
-  flex: 0 0 27px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  flex: 0 0 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1349,8 +1349,8 @@ body {
 .product-title-brand--usdt img { padding: 0; }
 .product-title-brand--valorant { background: #171923; }
 .product-title-brand--valorant img { padding: 5px; }
-.product-title-brand--eldenring { background: #080B24; }
-.product-title-brand--eldenring img { padding: 1px; object-fit: cover; }
+.product-title-brand--eldenring { background: linear-gradient(145deg,#25283a,#080B24); border: 1px solid rgba(215,185,120,.55); border-radius: 50%; }
+.product-title-brand--eldenring.is-fallback::after { content: "ER"; color: #D7B978; font-size: .78rem; letter-spacing: -.06em; }
 .product-title-brand--cs2 { background: transparent; }
 .product-title-brand--cs2 img { padding: 0; border-radius: 7px; }
 .product-title-brand.is-fallback::after {
@@ -1367,10 +1367,10 @@ body {
 .product-title-brand--cs2.is-fallback::after { content: "CS2"; color: #F5B541; font-size: .62rem; }
 .product-title-inline--small { gap: 7px; }
 .product-title-inline--small .product-title-brand {
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  flex-basis: 22px;
+  width: 25px;
+  height: 25px;
+  min-width: 25px;
+  flex-basis: 25px;
   border-radius: 6px;
 }
 .product-title-inline--modal {
@@ -1378,10 +1378,10 @@ body {
   gap: 10px;
 }
 .product-title-inline--modal .product-title-brand {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  flex-basis: 34px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  flex-basis: 36px;
   border-radius: 9px;
 }
 .product-modal-title .product-title-text {
@@ -1394,10 +1394,10 @@ body {
 @media (max-width:560px) {
   .product-title-inline { gap: 7px; }
   .product-title-brand {
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    flex-basis: 24px;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    flex-basis: 26px;
   }
 }
 
