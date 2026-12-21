@@ -1212,12 +1212,14 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
   let aiFields = {};
   if (category === 'ai') {
     const aiTariff = String(raw.aiTariff || '').trim().toUpperCase();
+    const aiModel = String(raw.aiModel || '').trim().slice(0, 80);
+    if (!aiModel) throw Object.assign(new Error('Укажите модель ИИ, для которой предназначен продукт'), { status: 400 });
     if (!['FREE', 'PRO', 'MAX'].includes(aiTariff)) throw Object.assign(new Error('Выберите тариф FREE, PRO или MAX'), { status: 400 });
     if (aiTariff === 'FREE' && price !== 0) throw Object.assign(new Error('Для тарифа FREE цена должна быть 0 ₽'), { status: 400 });
     if ((aiTariff === 'PRO' || aiTariff === 'MAX') && price <= 0) throw Object.assign(new Error('Для тарифов PRO и MAX укажите цену больше 0 ₽'), { status: 400 });
     const fileInfo = uploadedAiFileInfo || aiProductFileInfo(id);
     if (raw.active !== false && !fileInfo) throw Object.assign(new Error('Для публикации ИИ-продукта загрузите текстовый файл .txt или .md'), { status: 400 });
-    aiFields = { aiTariff, aiHasFile: Boolean(fileInfo), aiFileName: fileInfo ? fileInfo.fileName : '', aiFileSize: fileInfo ? Number(fileInfo.fileSize) || 0 : 0 };
+    aiFields = { aiTariff, aiModel, aiHasFile: Boolean(fileInfo), aiFileName: fileInfo ? fileInfo.fileName : '', aiFileSize: fileInfo ? Number(fileInfo.fileSize) || 0 : 0 };
   }
   let exchangeConfig = {};
   if (raw.special === 'usdt') {
@@ -1228,7 +1230,7 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
   }
   const image = typeof raw.image === 'string' ? raw.image.slice(0, 2500000) : '';
   const product = { ...raw, ...exchangeConfig, ...aiFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
-  if (category !== 'ai') { delete product.aiTariff; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
+  if (category !== 'ai') { delete product.aiTariff; delete product.aiModel; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
   delete product.sellerLabel;
   return product;
 }
@@ -3711,7 +3713,7 @@ async function routeApi(req, res, url) {
       if (product.category === 'ai') {
         if (!['PRO', 'MAX'].includes(product.aiTariff) || !(Number(product.price) > 0)) return sendJson(res, 400, { error: 'Для покупки доступны только тарифы PRO и MAX с положительной ценой' });
         if (!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id)) return sendJson(res, 409, { error: 'Продавец ещё не загрузил файл этого ИИ-продукта' });
-        extra = { productId: product.id, productTitle: product.title, aiProduct: true, aiTariff: product.aiTariff, aiFileName: product.aiFileName || 'ai-product.txt', details: 'ИИ-продукт · тариф ' + product.aiTariff + '. После получения оплаты продавец подтвердит заказ и откроет скачивание файла.', rubAmount: Number(product.price), sellerId, sellerLabel };
+        extra = { productId: product.id, productTitle: product.title, aiProduct: true, aiTariff: product.aiTariff, aiModel: product.aiModel, aiFileName: product.aiFileName || 'ai-product.txt', details: 'ИИ-продукт · тариф ' + product.aiTariff + '. После получения оплаты продавец подтвердит заказ и откроет скачивание файла.', rubAmount: Number(product.price), sellerId, sellerLabel };
       } else if (product.special === 'stars') {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
