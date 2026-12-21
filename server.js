@@ -1167,19 +1167,22 @@ function saveProduct(product) {
 // and verified-purchase reviews; no client-supplied rating fields are trusted.
 function sellerMarketplaceSnapshot() {
   const profiles = new Map();
-  const listingRows = db.prepare(`SELECT CAST(json_extract(data,'$.sellerId') AS INTEGER) AS sellerId,COUNT(*) AS listingCount
-    FROM products GROUP BY sellerId`).all();
-  const reviewRows = db.prepare(`SELECT CAST(json_extract(p.data,'$.sellerId') AS INTEGER) AS sellerId,
+  const listingRows = db.prepare(`SELECT COALESCE(CAST(json_extract(data,'$.sellerId') AS INTEGER),?) AS sellerId,COUNT(*) AS listingCount
+    FROM products GROUP BY sellerId`).all(OWNER_USER_ID);
+  const reviewRows = db.prepare(`SELECT COALESCE(CAST(json_extract(p.data,'$.sellerId') AS INTEGER),?) AS sellerId,
       COUNT(r.id) AS reviewCount,ROUND(AVG(r.rating),2) AS averageRating
     FROM products p LEFT JOIN product_reviews r ON r.product_id=p.id
-    GROUP BY sellerId`).all();
-  const salesRows = db.prepare(`SELECT CAST(json_extract(data,'$.sellerId') AS INTEGER) AS sellerId,COUNT(*) AS salesCount
-    FROM orders WHERE json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed'
-    GROUP BY sellerId`).all();
+    GROUP BY sellerId`).all(OWNER_USER_ID);
+  const salesRows = db.prepare(`SELECT COALESCE(CAST(json_extract(data,'$.sellerId') AS INTEGER),?) AS sellerId,COUNT(*) AS salesCount
+    FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
+      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent')
+    GROUP BY sellerId`).all(OWNER_USER_ID);
   const demandRows = db.prepare(`SELECT CAST(json_extract(data,'$.productId') AS INTEGER) AS productId,
       COUNT(*) AS demandCount,
-      SUM(CASE WHEN json_extract(data,'$.status')='completed' THEN 1 ELSE 0 END) AS salesCount
-    FROM orders WHERE json_extract(data,'$.type')='service' AND json_extract(data,'$.status') IN ('new','completed')
+      SUM(CASE WHEN (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
+        OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent') THEN 1 ELSE 0 END) AS salesCount
+    FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status') IN ('new','completed'))
+      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status') IN ('awaiting_payment','paid','usdt_sent'))
     GROUP BY productId`).all();
   const reviewMap = new Map(reviewRows.map(row=>[Number(row.sellerId),row]));
   const salesMap = new Map(salesRows.map(row=>[Number(row.sellerId),Number(row.salesCount)||0]));
