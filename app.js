@@ -452,14 +452,13 @@ function renderProducts() {
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class="product-card" data-id="${p.id}">
+      <div class="product-service-title" title="${escapeHtml(p.serviceTitle || p.title)}">${escapeHtml(p.serviceTitle || p.title)}</div>
       <div class="product-image">
         ${p.image
-          ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" onerror="this.parentElement.innerHTML='🎮'">`
+          ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.serviceTitle || p.title)}" onerror="this.parentElement.innerHTML='🎮'">`
           : getCategoryEmoji(p.category)}
       </div>
       <div class="product-body">
-        <div class="product-category">${getCategoryName(p.category)}</div>
-        <div class="product-title">${escapeHtml(p.title)}</div>
         <div class="product-price">${
           p.special === 'stars' ? 'от 75 ₽' :
           p.special === 'premium' ? 'от 1290 ₽' :
@@ -468,7 +467,7 @@ function renderProducts() {
           formatPrice(p.price) + ' <span>₽</span>'
         }</div>
         ${p.category === 'crypto' && getProductNetworks(p).length ? `<div style="margin-top:7px;color:var(--text-muted);font-size:0.76rem;">Сети: ${getProductNetworks(p).map(depositNetworkLabel).join(' · ')}</div>` : ''}
-        <div class="product-seller">Продавец: ${escapeHtml(p.sellerLabel || 'Major')}</div>
+        <div class="product-seller">ID владельца: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
       </div>
     </div>
   `).join('');
@@ -1894,6 +1893,7 @@ function openSellerProductForm(product = null) {
   editingSellerProductId = product ? Number(product.id) : null;
   document.getElementById('sellerProductFormTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
   document.getElementById('sellerProductTitle').value = product?.title || '';
+  document.getElementById('sellerProductServiceTitle').value = product?.serviceTitle || product?.title || '';
   document.getElementById('sellerProductPrice').value = product?.price ?? '';
   document.getElementById('sellerProductCategory').value = product?.category || 'games';
   document.getElementById('sellerProductDescription').value = product?.description || '';
@@ -1912,12 +1912,13 @@ function closeSellerProductForm() {
 async function saveSellerProduct(event) {
   event.preventDefault();
   const title = document.getElementById('sellerProductTitle').value.trim();
+  const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
   const price = Number(document.getElementById('sellerProductPrice').value);
   const category = document.getElementById('sellerProductCategory').value;
   const description = document.getElementById('sellerProductDescription').value.trim();
   const image = document.getElementById('sellerProductImage').value.trim();
   const active = document.getElementById('sellerProductActive').value === 'true';
-  if (!title || title.length > 120 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
+  if (!title || title.length > 120 || !serviceTitle || serviceTitle.length > 80 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
     showToast('Проверьте название и цену товара.', 'error');
     return;
   }
@@ -1926,7 +1927,7 @@ async function saveSellerProduct(event) {
     return;
   }
   const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
-  const product = { ...(existing || {}), title, price, category, description, image, active };
+  const product = { ...(existing || {}), title, serviceTitle, price, category, description, image, active };
   const button = document.getElementById('sellerProductSaveBtn');
   if (button) button.disabled = true;
   try {
