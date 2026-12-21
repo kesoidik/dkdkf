@@ -34,6 +34,8 @@ function getTonAddress() { return settings.tonAddress || DEFAULT_TON_ADDRESS; }
 let orders = [];
 let activePaymentPoll = null;
 let currentUser = null;
+let sellerProducts = [];
+let editingSellerProductId = null;
 
 // BERSERK_DEVICE_KEY_BINDING_V1: private keys are stored in this browser's IndexedDB.
 const BM_DEVICE_KEY_DB_NAME = 'berserk-market-device-keys-v1';
@@ -410,6 +412,7 @@ async function loadOrders() {
   orders = Array.isArray(data.orders) ? data.orders : [];
   if (isAdmin) renderOrdersTable();
   renderMyOrders();
+  renderSellerOrders();
   return orders;
 }
 
@@ -464,6 +467,7 @@ function renderProducts() {
           formatPrice(p.price) + ' <span>₽</span>'
         }</div>
         ${p.category === 'crypto' && getProductNetworks(p).length ? `<div style="margin-top:7px;color:var(--text-muted);font-size:0.76rem;">Сети: ${getProductNetworks(p).map(depositNetworkLabel).join(' · ')}</div>` : ''}
+        <div class="product-seller">Продавец: ${escapeHtml(p.sellerLabel || 'Major')}</div>
       </div>
     </div>
   `).join('');
@@ -541,6 +545,7 @@ async function createServiceOrder({ product, username = '', quantity, months, de
   const order = result.order;
   orders.unshift(order);
   renderMyOrders();
+  renderSellerOrders();
   if (isAdmin) renderOrdersTable();
   return order;
 }
@@ -877,6 +882,7 @@ function setAccountTab(tab) {
     }
   });
   activeAccountTab = tab;
+  if (tab === 'listings' && currentUser) loadSellerWorkspace();
 }
 
 function setupAccount() {
@@ -885,6 +891,18 @@ function setupAccount() {
     if (!trigger || !document.getElementById('accountDashboard')?.contains(trigger)) return;
     setAccountTab(trigger.getAttribute('data-account-tab'));
   });
+  document.getElementById('sellerNewProductBtn')?.addEventListener('click', () => openSellerProductForm());
+  document.getElementById('sellerProductCancelBtn')?.addEventListener('click', closeSellerProductForm);
+  document.getElementById('sellerProductForm')?.addEventListener('submit', saveSellerProduct);
+  document.getElementById('sellerListingsList')?.addEventListener('click', handleSellerListingClick);
+  document.getElementById('sellerOrdersRefreshBtn')?.addEventListener('click', async () => {
+    const button = document.getElementById('sellerOrdersRefreshBtn');
+    if (button) button.disabled = true;
+    try { await loadOrders(); }
+    catch (error) { showToast(error.message || 'Не удалось обновить заявки', 'error'); }
+    finally { if (button) button.disabled = false; }
+  });
+
   document.getElementById('depositCreateBtn')?.addEventListener('click', createDepositRequest);
   document.getElementById('depositHistoryMoreBtn')?.addEventListener('click', loadMoreUserDeposits);
   ['userDepositPeriod','userDepositState','userDepositNetwork'].forEach(id => document.getElementById(id)?.addEventListener('change', loadDepositPanel));
@@ -996,7 +1014,8 @@ function refreshAccountUI() {
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
-  if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Покупатель') : '';
+  if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Пользователь') : '';
+  if (!currentUser) { sellerProducts = []; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
   if (currentUser) {
     loadAccountProfile();
@@ -1815,9 +1834,166 @@ function renderMyOrders() {
   const statusRu = { new: 'Заявка принята', awaiting_payment: 'Ожидает оплату GRAM', paid: 'GRAM получен · ожидает выдачи', usdt_sent: 'Токен отправлен', completed: 'Выполнено', cancelled: 'Отменён' };
   // GET /api/orders is already scoped by immutable user_id (and the guest-order token).
   // Do not filter by mutable email: that would hide guest-linked orders from the account.
-  const ownOrders = orders;
+  const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));
   if (!ownOrders.length) { container.innerHTML = '<p class="empty-state">У вас пока нет заказов.</p>'; return; }
   container.innerHTML = `<div class="admin-table-wrap glass"><table class="admin-table"><thead><tr><th>Заказ</th><th>Товар</th><th>Сеть</th><th>Сумма GRAM</th><th>Статус</th><th>История</th></tr></thead><tbody>${ownOrders.map(order => `<tr><td><code>${escapeHtml(order.id)}</code></td><td>${escapeHtml(order.productTitle || (order.type === 'usdt' ? 'USDT' : 'Крипто-заказ'))}${order.details ? `<br><small>${escapeHtml(order.details)}</small>` : ''}</td><td>${escapeHtml(depositNetworkLabel(order.network || '—'))}</td><td>${order.tonAmount ? `${formatTon(order.tonAmount)} GRAM` : (order.rubAmount ? `${formatPrice(order.rubAmount)} ₽` : '—')}</td><td>${statusRu[order.status] || escapeHtml(order.status)}</td><td><button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${order.id}')">Открыть</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+
+// ===================== COMMUNITY SELLER WORKSPACE =====================
+async function loadSellerWorkspace() {
+  if (!currentUser) return;
+  const status = document.getElementById('sellerListingsStatus');
+  if (status) status.textContent = 'Загружаем ваши объявления…';
+  try {
+    const data = await apiRequest('/api/seller/products');
+    sellerProducts = Array.isArray(data.products) ? data.products : [];
+    renderSellerListings();
+    renderSellerOrders();
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить объявления.';
+    const list = document.getElementById('sellerListingsList');
+    if (list) list.innerHTML = '<p class="empty-state">Не удалось загрузить ваши объявления.</p>';
+  }
+}
+function renderSellerListings() {
+  const list = document.getElementById('sellerListingsList');
+  const status = document.getElementById('sellerListingsStatus');
+  if (!list) return;
+  if (!currentUser) { list.innerHTML = '<p class="empty-state">Войдите в аккаунт, чтобы продавать товары.</p>'; if (status) status.textContent = ''; return; }
+  if (status) status.textContent = 'Объявлений: ' + sellerProducts.length + ' · Лимит: 50';
+  if (!sellerProducts.length) {
+    list.innerHTML = '<p class="empty-state">У вас пока нет объявлений. Нажмите «Добавить товар», чтобы выставить первый.</p>';
+    return;
+  }
+  list.innerHTML = sellerProducts.map(product => {
+    const protectedListing = Boolean(product.special) || product.category === 'crypto';
+    const price = product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу';
+    return \`
+      <article class="seller-listing">
+        <div class="seller-listing-main">
+          <div class="product-category">\${escapeHtml(getCategoryName(product.category))}</div>
+          <strong>\${escapeHtml(product.title)}</strong>
+          <div class="seller-listing-meta">#\${product.id} · \${price} · <span class="\${product.active ? 'seller-state-active' : 'seller-state-hidden'}">\${product.active ? 'Опубликовано' : 'Скрыто'}</span></div>
+        </div>
+        <div class="seller-listing-actions">
+          \${protectedListing ? '<span class="form-hint">Управляется в админ-панели</span>' : \`
+            <button type="button" class="btn btn-outline" data-seller-edit="\${product.id}">Изменить</button>
+            <button type="button" class="btn btn-outline" data-seller-toggle="\${product.id}">\${product.active ? 'Скрыть' : 'Опубликовать'}</button>
+            <button type="button" class="btn btn-outline" data-seller-delete="\${product.id}">Удалить</button>
+          \`}
+        </div>
+      </article>\`;
+  }).join('');
+}
+function openSellerProductForm(product = null) {
+  const wrap = document.getElementById('sellerProductFormWrap');
+  const form = document.getElementById('sellerProductForm');
+  if (!wrap || !form) return;
+  editingSellerProductId = product ? Number(product.id) : null;
+  document.getElementById('sellerProductFormTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
+  document.getElementById('sellerProductTitle').value = product?.title || '';
+  document.getElementById('sellerProductPrice').value = product?.price ?? '';
+  document.getElementById('sellerProductCategory').value = product?.category || 'games';
+  document.getElementById('sellerProductDescription').value = product?.description || '';
+  document.getElementById('sellerProductImage').value = product?.image && !String(product.image).startsWith('data:') ? product.image : '';
+  document.getElementById('sellerProductActive').value = product ? String(product.active !== false) : 'true';
+  wrap.hidden = false;
+  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function closeSellerProductForm() {
+  const wrap = document.getElementById('sellerProductFormWrap');
+  const form = document.getElementById('sellerProductForm');
+  if (wrap) wrap.hidden = true;
+  if (form) form.reset();
+  editingSellerProductId = null;
+}
+async function saveSellerProduct(event) {
+  event.preventDefault();
+  const title = document.getElementById('sellerProductTitle').value.trim();
+  const price = Number(document.getElementById('sellerProductPrice').value);
+  const category = document.getElementById('sellerProductCategory').value;
+  const description = document.getElementById('sellerProductDescription').value.trim();
+  const image = document.getElementById('sellerProductImage').value.trim();
+  const active = document.getElementById('sellerProductActive').value === 'true';
+  if (!title || title.length > 120 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
+    showToast('Проверьте название и цену товара.', 'error');
+    return;
+  }
+  if (image && !/^https?:\/\//i.test(image)) {
+    showToast('Для фото укажите ссылку, начинающуюся с http:// или https://.', 'error');
+    return;
+  }
+  const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
+  const product = { ...(existing || {}), title, price, category, description, image, active };
+  const button = document.getElementById('sellerProductSaveBtn');
+  if (button) button.disabled = true;
+  try {
+    const endpoint = editingSellerProductId ? '/api/products/' + editingSellerProductId : '/api/products';
+    const result = await apiRequest(endpoint, { method: editingSellerProductId ? 'PUT' : 'POST', body: JSON.stringify({ product }) });
+    showToast(editingSellerProductId ? 'Объявление обновлено' : 'Товар опубликован', 'success');
+    closeSellerProductForm();
+    await loadSellerWorkspace();
+    await refreshProducts();
+  } catch (error) {
+    showToast(error.message || 'Не удалось сохранить объявление.', 'error');
+  } finally { if (button) button.disabled = false; }
+}
+async function handleSellerListingClick(event) {
+  const button = event.target.closest('button[data-seller-edit],button[data-seller-toggle],button[data-seller-delete]');
+  if (!button) return;
+  const id = Number(button.getAttribute('data-seller-edit') || button.getAttribute('data-seller-toggle') || button.getAttribute('data-seller-delete'));
+  if (!Number.isSafeInteger(id) || id < 1) return;
+  const product = sellerProducts.find(item => Number(item.id) === id);
+  if (!product) return;
+  if (button.hasAttribute('data-seller-edit')) { openSellerProductForm(product); return; }
+  if (button.hasAttribute('data-seller-delete')) {
+    if (!window.confirm('Удалить объявление «' + product.title + '»?')) return;
+    button.disabled = true;
+    try {
+      await apiRequest('/api/products/' + id, { method: 'DELETE' });
+      await loadSellerWorkspace();
+      await refreshProducts();
+      showToast('Объявление удалено', 'success');
+    } catch (error) { showToast(error.message || 'Не удалось удалить объявление.', 'error'); button.disabled = false; }
+    return;
+  }
+  button.disabled = true;
+  try {
+    await apiRequest('/api/products/' + id, { method: 'PUT', body: JSON.stringify({ product: { ...product, active: !product.active } }) });
+    await loadSellerWorkspace();
+    await refreshProducts();
+  } catch (error) { showToast(error.message || 'Не удалось изменить публикацию.', 'error'); button.disabled = false; }
+}
+function renderSellerOrders() {
+  const list = document.getElementById('sellerOrdersList');
+  if (!list) return;
+  if (!currentUser) { list.innerHTML = '<p class="empty-state">Войдите в аккаунт, чтобы получать заявки.</p>'; return; }
+  const incoming = orders.filter(order => Number(order.sellerId) === Number(currentUser.id));
+  if (!incoming.length) { list.innerHTML = '<p class="empty-state">Заявок по вашим объявлениям пока нет.</p>'; return; }
+  const states = { new: 'Новая заявка', completed: 'Выполнено', cancelled: 'Отменено' };
+  list.innerHTML = incoming.map(order => \`
+    <article class="seller-order">
+      <div class="seller-order-head"><strong>\${escapeHtml(order.productTitle || 'Объявление')}</strong><span>\${escapeHtml(states[order.status] || order.status)}</span></div>
+      <div class="seller-listing-meta">Заказ \${escapeHtml(order.id)} · \${new Date(Number(order.createdAt)).toLocaleString()}</div>
+      <div class="seller-order-contact">Контакт покупателя: <strong>\${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
+      \${order.details ? \`<p>\${escapeHtml(order.details)}</p>\` : ''}
+      \${order.buyerUserId ? \`<div class="seller-listing-meta">ID покупателя: \${Number(order.buyerUserId)}</div>\` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
+      <div class="seller-listing-actions">
+        <button type="button" class="btn btn-outline" onclick="showOrderHistory('\${escapeHtml(order.id)}')">История</button>
+        \${order.status === 'new' ? \`<button type="button" class="btn btn-primary" data-seller-order-complete="\${escapeHtml(order.id)}">Отметить выполненным</button>\` : ''}
+      </div>
+    </article>\`;
+  }).join('');
+  list.querySelectorAll('[data-seller-order-complete]').forEach(button => button.addEventListener('click', async () => {
+    const id = button.getAttribute('data-seller-order-complete');
+    button.disabled = true;
+    try {
+      await apiRequest('/api/orders/' + encodeURIComponent(id) + '/complete', { method: 'POST', body: '{}' });
+      await loadOrders();
+      showToast('Заявка отмечена выполненной', 'success');
+    } catch (error) { showToast(error.message || 'Не удалось завершить заявку.', 'error'); button.disabled = false; }
+  }));
 }
 
 // ===================== ADMIN =====================
@@ -2860,6 +3036,30 @@ function openProductModal(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
   const body = document.getElementById('modalBody');
+
+  // Community listings are inquiry-only; site-owner payment settings never apply to them.
+  if (p.sellerLabel && p.sellerLabel !== 'Major') {
+    body.innerHTML = `
+      <div style="text-align:center;margin-bottom:18px;font-size:2.6rem;">${p.image ? `<img src="${escapeHtml(p.image)}" alt="" style="max-width:100%;max-height:190px;border-radius:10px;">` : getCategoryEmoji(p.category)}</div>
+      <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
+      <h2 style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
+      <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
+      <div class="product-price" style="margin-bottom:14px;">${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу'}</div>
+      <p style="color:var(--text-muted);line-height:1.6;margin-bottom:14px;">${escapeHtml(p.description || 'Нет описания')}</p>
+      <p style="color:var(--text-muted);font-size:.84rem;margin-bottom:14px;">Это объявление стороннего продавца. Оплату, наличие и доставку необходимо согласовать непосредственно с продавцом. Не переводите средства на общий кошелёк сайта по этому объявлению.</p>
+      <button class="btn btn-primary" style="width:100%;" id="communitySellerContactBtn">Отправить заявку продавцу</button>
+    `;
+    document.getElementById('productModal').classList.add('open');
+    document.getElementById('communitySellerContactBtn').addEventListener('click', async () => {
+      const buyerContact = requestBuyerContact(); if (!buyerContact) return;
+      try {
+        const order = await createServiceOrder({ product: p, buyerContact, details: 'Покупатель отправил заявку. Свяжитесь для уточнения наличия, оплаты и доставки.' });
+        showToast('Заявка ' + order.id + ' отправлена продавцу', 'success');
+        closeModal();
+      } catch (error) { showToast(error.message || 'Не удалось отправить заявку.', 'error'); }
+    });
+    return;
+  }
 
   if (p.special === 'stars') {
     body.innerHTML = `

@@ -320,6 +320,48 @@ body {
   color: var(--text-muted);
   font-weight: 400;
 }
+.product-seller {
+  margin-top: 9px;
+  color: var(--text-muted);
+  font-size: .78rem;
+  letter-spacing: .02em;
+}
+.seller-panel-toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin:16px 0 12px;
+}
+.seller-help { color:var(--text-muted); font-size:.8rem; margin:4px 0 0; }
+.seller-form { padding:18px; margin:14px 0; }
+.seller-form h3 { margin:0 0 14px; }
+.seller-listings-list,.seller-orders-list { display:grid; gap:10px; margin-top:12px; }
+.seller-listing,.seller-order {
+  padding:15px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:rgba(255,255,255,.035);
+}
+.seller-listing {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+}
+.seller-listing-main { min-width:180px; flex:1; }
+.seller-listing-meta { color:var(--text-muted); font-size:.78rem; margin-top:6px; }
+.seller-listing-actions { display:flex; flex-wrap:wrap; gap:7px; align-items:center; }
+.seller-state-active { color:#82d8a0; }
+.seller-state-hidden { color:var(--text-muted); }
+.seller-orders-section { margin-top:26px; padding-top:18px; border-top:1px solid var(--border); }
+.seller-order-head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.seller-order-head span { color:var(--accent); font-size:.82rem; }
+.seller-order-contact { margin-top:10px; font-size:.9rem; }
+.seller-order p { color:var(--text-muted); font-size:.84rem; margin:8px 0; }
+
 
 /* Glass */
 .glass {

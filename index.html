@@ -108,6 +108,7 @@
               <button type="button" class="account-nav-button" data-account-tab="security" aria-current="false"><span class="account-nav-icon" aria-hidden="true">◇</span><span>Безопасность</span></button>
               <button type="button" class="account-nav-button" data-account-tab="sessions" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▣</span><span>Сессии</span></button>
               <button type="button" class="account-nav-button" data-account-tab="activity" aria-current="false"><span class="account-nav-icon" aria-hidden="true">≡</span><span>История безопасности</span></button>
+              <button type="button" class="account-nav-button" data-account-tab="listings" aria-current="false"><span class="account-nav-icon" aria-hidden="true">◇</span><span>Мои объявления</span></button>
               <button type="button" class="account-nav-button" data-account-tab="orders" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▤</span><span>Мои заказы</span></button>
             </nav>
             <main class="account-main" id="accountMain">
@@ -119,6 +120,7 @@
                   <button type="button" class="account-shortcut" data-account-tab="security"><span class="account-shortcut-icon">◇</span><strong>Безопасность</strong><span>Пароль, почта, 2FA и ключи доступа</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="sessions"><span class="account-shortcut-icon">▣</span><strong>Устройства и сессии</strong><span>Проверить активные входы и завершить лишние</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="activity"><span class="account-shortcut-icon">≡</span><strong>История безопасности</strong><span>Предупреждения и журнал входов</span></button>
+                  <button type="button" class="account-shortcut" data-account-tab="listings"><span class="account-shortcut-icon">◇</span><strong>Мои объявления</strong><span>Выставить товар и получать заявки покупателей</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="orders"><span class="account-shortcut-icon">▤</span><strong>Мои заказы</strong><span>Статусы, детали и история заказов</span></button>
                 </div>
               </section>
@@ -307,6 +309,38 @@
               <p id="securityEventsStatus" role="status" aria-live="polite" style="color:var(--text-muted);font-size:.82rem;margin:10px 0;">Загрузка событий…</p>
               <div id="securityEventsList" style="display:grid;gap:8px;"></div>
             </div>
+              </section>
+              <section id="accountListingsPanel" class="account-tab-panel" data-account-panel="listings" hidden>
+                <div class="account-panel-heading">
+                  <h3>Мои объявления</h3>
+                  <p>Публикуйте свои товары и управляйте ими. На карточках указывается ваш ID продавца.</p>
+                </div>
+                <div class="seller-panel-toolbar">
+                  <div><strong>Ваши товары</strong><p id="sellerListingsStatus" class="seller-help">Лимит: 50 объявлений на аккаунт.</p></div>
+                  <button type="button" id="sellerNewProductBtn" class="btn btn-primary">+ Добавить товар</button>
+                </div>
+                <div id="sellerProductFormWrap" class="seller-form glass" hidden>
+                  <h3 id="sellerProductFormTitle">Новое объявление</h3>
+                  <form id="sellerProductForm">
+                    <div class="form-row">
+                      <div class="form-group"><label for="sellerProductTitle">Название *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Название товара"></div>
+                      <div class="form-group"><label for="sellerProductPrice">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="1" required placeholder="1500"></div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="other">Другое</option></select></div>
+                      <div class="form-group"><label for="sellerProductActive">Публикация</label><select id="sellerProductActive"><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></div>
+                    </div>
+                    <div class="form-group"><label for="sellerProductDescription">Описание</label><textarea id="sellerProductDescription" rows="3" maxlength="4000" placeholder="Описание товара, состояние и условия продажи"></textarea></div>
+                    <div class="form-group"><label for="sellerProductImage">Ссылка на фото</label><input id="sellerProductImage" type="url" maxlength="2500" placeholder="https://..."></div>
+                    <div class="form-actions"><button type="submit" id="sellerProductSaveBtn" class="btn btn-primary">Сохранить</button><button type="button" id="sellerProductCancelBtn" class="btn btn-outline">Отмена</button></div>
+                  </form>
+                </div>
+                <div id="sellerListingsList" class="seller-listings-list"><p class="empty-state">Здесь появятся ваши объявления.</p></div>
+                <div class="seller-orders-section">
+                  <div class="seller-panel-toolbar"><div><strong>Заявки покупателей</strong><p class="seller-help">Контакты покупателей по вашим объявлениям.</p></div><button type="button" id="sellerOrdersRefreshBtn" class="btn btn-outline">Обновить</button></div>
+                  <div id="sellerOrdersList" class="seller-orders-list"><p class="empty-state">Новых заявок пока нет.</p></div>
+                </div>
+                <p class="seller-help">Для товаров сторонних продавцов оплата и доставка согласуются напрямую с продавцом. Общий кошелёк Berserk Market к таким объявлениям не относится.</p>
               </section>
               <section id="accountOrdersPanel" class="account-tab-panel" data-account-panel="orders" hidden><h3 style="margin:24px 0 12px;">Мои заказы</h3>
           <div id="myOrdersList"><p class="empty-state">Заказов пока нет.</p></div>
@@ -617,6 +651,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261207-account-sections"></script>
+  <script src="app.js?v=20261221-community-sellers"></script>
 </body>
 </html>

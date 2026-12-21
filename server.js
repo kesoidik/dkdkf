@@ -707,6 +707,33 @@ function bootstrapOwnerAccount() {
   console.log(`Аккаунт владельца проверен: ID ${OWNER_USER_ID}`);
 }
 bootstrapOwnerAccount();
+
+// BERSERK_MARKETPLACE_SELLERS_V1
+function resolveProductSellerId(value) {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) return OWNER_USER_ID;
+  return db.prepare('SELECT id FROM users WHERE id=?').get(id) ? id : OWNER_USER_ID;
+}
+function ensureProductSellerOwnership() {
+  const rows = db.prepare('SELECT id,data FROM products').all();
+  const update = db.prepare('UPDATE products SET data=?,updated_at=? WHERE id=?');
+  const now = Date.now();
+  for (const row of rows) {
+    let product;
+    try { product = JSON.parse(row.data); } catch { continue; }
+    const sellerId = resolveProductSellerId(product.sellerId);
+    if (Number(product.sellerId) !== sellerId || Object.hasOwn(product, 'sellerLabel')) {
+      product.sellerId = sellerId;
+      delete product.sellerLabel;
+      update.run(JSON.stringify(product), now, row.id);
+    }
+  }
+}
+ensureProductSellerOwnership();
+function presentProduct(product) {
+  const sellerId = resolveProductSellerId(product.sellerId);
+  return { ...product, sellerId, sellerLabel: sellerId === OWNER_USER_ID ? 'Major' : String(sellerId) };
+}
 function cookieValue(req, name) {
   const cookies = String(req.headers.cookie || '').split(';');
   for (const item of cookies) {
@@ -1048,7 +1075,7 @@ function validateWallet(value, network) {
   }
   return false;
 }
-function cleanProduct(raw, id) {
+function cleanProduct(raw, id, sellerId = OWNER_USER_ID) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректное объявление'), { status: 400 });
   const title = String(raw.title || '').trim().slice(0, 120);
   const category = String(raw.category || 'other');
@@ -1069,7 +1096,9 @@ function cleanProduct(raw, id) {
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
   const image = typeof raw.image === 'string' ? raw.image.slice(0, 2_500_000) : '';
-  return { ...raw, ...exchangeConfig, id, title, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const product = { ...raw, ...exchangeConfig, id, sellerId: resolveProductSellerId(sellerId), title, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  delete product.sellerLabel;
+  return product;
 }
 function getProduct(id) {
   const row = db.prepare('SELECT data FROM products WHERE id=?').get(Number(id));
@@ -1079,9 +1108,10 @@ function saveProduct(product) {
   db.prepare('INSERT INTO products(id,data,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at')
     .run(product.id, JSON.stringify(product), Date.now());
 }
-function listProducts(includeHidden = false) {
+function listProducts(includeHidden = false, ownerId = null) {
   const rows = db.prepare('SELECT data FROM products ORDER BY id ASC').all();
-  return rows.map(r => JSON.parse(r.data)).filter(p => includeHidden || p.active);
+  return rows.map(r => presentProduct(JSON.parse(r.data)))
+    .filter(p => (includeHidden || p.active) && (ownerId == null || Number(p.sellerId) === Number(ownerId)));
 }
 function getTonAddress() {
   return db.prepare('SELECT value FROM settings WHERE key=?').get('tonAddress')?.value || DEFAULT_TON_ADDRESS;
@@ -1794,10 +1824,10 @@ function transitionOrder(order, expectedStatus, nextStatus, timestampField = '',
   }
 }
 function orderBelongsTo(orderId, user, guestHash = '') {
-  const row = db.prepare('SELECT user_id, guest_token_hash FROM orders WHERE id=?').get(orderId);
+  const row = db.prepare("SELECT user_id, guest_token_hash, json_extract(data,'$.sellerId') AS seller_id FROM orders WHERE id=?").get(orderId);
   if (!row) return false;
   if (user?.role === 'admin') return true;
-  if (user && row.user_id === user.id) return true;
+  if (user && (Number(row.user_id) === Number(user.id) || Number(row.seller_id) === Number(user.id))) return true;
   return !!guestHash && !!row.guest_token_hash && safeEqual(row.guest_token_hash, guestHash);
 }
 function getContactLinks() {
@@ -3144,18 +3174,32 @@ async function routeApi(req, res, url) {
   }
 
   if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: listProducts(user?.role === 'admin') });
+  if (pathname === '/api/seller/products' && method === 'GET') {
+    requireAuth(user);
+    checkRateLimit(req, 'seller-products-read', 30, 60_000);
+    return sendJson(res, 200, { products: listProducts(true, user.id) });
+  }
   if (pathname === '/api/products' && method === 'POST') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-create', 10, 60_000);
     const body = await readBody(req);
+    const raw = body.product;
+    if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    if (!isOwner) {
+      if (raw.category === 'crypto' || raw.special) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
+      const count = Number(db.prepare("SELECT COUNT(*) AS n FROM products WHERE json_extract(data,'$.sellerId')=?").get(user.id).n);
+      if (count >= 50) return sendJson(res, 429, { error: 'Можно разместить не более 50 объявлений. Удалите старые, чтобы добавить новые.' });
+    }
     const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM products').get().id;
-    const product = cleanProduct(body.product, maxId + 1);
+    const product = cleanProduct(raw, maxId + 1, user.id);
     db.exec('BEGIN IMMEDIATE');
     try {
       saveProduct(product);
-      recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
+      if (isOwner) recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
-    return sendJson(res, 201, { product });
+    return sendJson(res, 201, { product: presentProduct(product) });
   }
   if (pathname === '/api/products/import' && method === 'PUT') {
     requireAdmin(user);
@@ -3169,7 +3213,7 @@ async function routeApi(req, res, url) {
       for (const raw of body.products) {
         const id = Number(raw.id);
         if (!Number.isSafeInteger(id) || id < 1) continue;
-        const p = cleanProduct(raw, id);
+        const p = cleanProduct(raw, id, resolveProductSellerId(raw.sellerId));
         tx.run(id, JSON.stringify(p), now);
         changedIds.push(id);
       }
@@ -3180,29 +3224,38 @@ async function routeApi(req, res, url) {
   }
   const productMatch = pathname.match(/^\/api\/products\/(\d+)$/);
   if (productMatch && method === 'PUT') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-update', 30, 60_000);
     const id = Number(productMatch[1]);
     const previousProduct = getProduct(id);
     if (!previousProduct) return sendJson(res, 404, { error: 'Объявление не найдено' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    const previousSellerId = resolveProductSellerId(previousProduct.sellerId);
+    if (!isOwner && previousSellerId !== Number(user.id)) return sendJson(res, 403, { error: 'Можно изменять только собственные объявления' });
     const body = await readBody(req);
-    const product = cleanProduct(body.product, id);
+    if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
+    if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
+    const product = cleanProduct(body.product, id, previousSellerId);
     db.exec('BEGIN IMMEDIATE');
     try {
       saveProduct(product);
-      recordAdminAudit(user.id, 'product_updated', 'product', id, previousProduct, product);
+      if (isOwner) recordAdminAudit(user.id, 'product_updated', 'product', id, previousProduct, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
-    return sendJson(res, 200, { product });
+    return sendJson(res, 200, { product: presentProduct(product) });
   }
   if (productMatch && method === 'DELETE') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-delete', 20, 60_000);
     const id = Number(productMatch[1]);
     const previousProduct = getProduct(id);
     if (!previousProduct) return sendJson(res, 404, { error: 'Объявление не найдено' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    if (!isOwner && resolveProductSellerId(previousProduct.sellerId) !== Number(user.id)) return sendJson(res, 403, { error: 'Можно удалять только собственные объявления' });
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM products WHERE id=?').run(id);
-      recordAdminAudit(user.id, 'product_deleted', 'product', id, previousProduct, {});
+      if (isOwner) recordAdminAudit(user.id, 'product_deleted', 'product', id, previousProduct, {});
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     return sendJson(res, 200, { ok: true });
@@ -3246,12 +3299,16 @@ async function routeApi(req, res, url) {
       rows = db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC').all();
     } else if (user) {
       rows = guestHash
-        ? db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR o.guest_token_hash=? ORDER BY o.created_at DESC').all(user.id, guestHash)
-        : db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? ORDER BY o.created_at DESC').all(user.id);
+        ? db.prepare("SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR json_extract(o.data,'$.sellerId')=? OR o.guest_token_hash=? ORDER BY o.created_at DESC").all(user.id, user.id, guestHash)
+        : db.prepare("SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR json_extract(o.data,'$.sellerId')=? ORDER BY o.created_at DESC").all(user.id, user.id);
     } else if (guestHash) {
       rows = db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.guest_token_hash=? ORDER BY o.created_at DESC').all(guestHash);
     } else rows = [];
-    const result = rows.map(r => ({ ...JSON.parse(r.data), buyerEmail: r.buyer_email || '' }));
+    const result = rows.map(r => {
+      const order = JSON.parse(r.data);
+      const isBuyer = Boolean(user && Number(r.user_id) === Number(user.id));
+      return { ...order, buyerUserId: r.user_id == null ? null : Number(r.user_id), buyerEmail: user?.role === 'admin' || isBuyer ? (r.buyer_email || '') : '' };
+    });
     return sendJson(res, 200, { orders: result });
   }
   if (pathname === '/api/orders' && method === 'POST') {
@@ -3302,21 +3359,23 @@ async function routeApi(req, res, url) {
     } else if (type === 'service') {
       const product = getProduct(Number(body.productId));
       if (!product || !product.active || product.category === 'crypto') return sendJson(res, 404, { error: 'Товар или услуга не найдены' });
+      const sellerId = resolveProductSellerId(product.sellerId);
+      const sellerLabel = sellerId === OWNER_USER_ID ? 'Major' : String(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
       if (product.special === 'stars') {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, quantity, details: `${quantity} Stars → @${username}`, rubAmount: Math.round(quantity * 1.5) };
+        extra = { productId: product.id, productTitle: product.title, username, quantity, details: `${quantity} Stars → @${username}`, rubAmount: Math.round(quantity * 1.5), sellerId, sellerLabel };
       } else if (product.special === 'premium') {
         const months = Number(body.months);
         const premiumPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
         if (!Object.hasOwn(premiumPrices, months)) return sendJson(res, 400, { error: 'Выберите срок Premium: 3, 6, 12 или 24 месяца' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, months, details: `Telegram Premium ${months} мес. → @${username}`, rubAmount: premiumPrices[months] };
+        extra = { productId: product.id, productTitle: product.title, username, months, details: `Telegram Premium ${months} мес. → @${username}`, rubAmount: premiumPrices[months], sellerId, sellerLabel };
       } else {
         const details = String(body.details || 'Покупатель просит связаться для оформления заказа').trim().slice(0, 1000);
-        extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null };
+        extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null, sellerId, sellerLabel };
       }
       const serviceOrder = {
         id: randomOrderId(), type: 'service', ...extra, buyerContact, network: '—', wallet: username ? `@${username}` : '—',
@@ -3360,9 +3419,11 @@ async function routeApi(req, res, url) {
       }
     }
     if (method === 'POST' && action === 'complete') {
-      requireAdmin(user);
+      requireAuth(user);
+      const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+      if (!isOwner && Number(order.sellerId) !== Number(user.id)) return sendJson(res, 403, { error: 'Завершить можно только заявку по собственному объявлению' });
       if (order.type !== 'service' || order.status !== 'new') return sendJson(res, 409, { error: 'Эту заявку нельзя завершить в текущем статусе' });
-      const completedOrder = transitionOrder(order, 'new', 'completed', 'fulfilledAt', user.id, 'admin');
+      const completedOrder = transitionOrder(order, 'new', 'completed', 'fulfilledAt', user.id, isOwner ? 'admin' : 'seller');
       if (!completedOrder) return sendJson(res, 409, { error: 'Статус заявки уже изменился' });
       return sendJson(res, 200, { order: completedOrder });
     }
