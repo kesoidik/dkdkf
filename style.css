@@ -1403,3 +1403,61 @@ body {
 
 .product-title-brand--discord { background: #5865F2; }
 .product-title-brand--discord.is-fallback::after { content: "D"; }
+
+
+/* Brand icons sit beside seller details, where the card has more room. */
+.product-service-title .product-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.product-seller-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 9px 12px;
+  margin-top: 9px;
+}
+.product-seller-row .product-seller {
+  margin-top: 0;
+  min-width: 0;
+}
+.product-brand-icons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.product-title-brand--meta {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  flex: 0 0 38px;
+  border-radius: 9px;
+}
+.product-title-brand--meta img {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  object-fit: contain;
+}
+.product-title-brand--meta.product-title-brand--usdt img { padding: 0; }
+.product-title-brand--meta.product-title-brand--valorant img { padding: 4px; }
+.product-title-brand--meta.product-title-brand--cs2 img { padding: 0; }
+.product-title-brand--meta.product-title-brand--eldenring img { padding: 1px; }
+@media (max-width: 560px) {
+  .product-brand-icons { gap: 6px; }
+  .product-title-brand--meta {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    flex-basis: 32px;
+  }
+}
