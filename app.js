@@ -584,9 +584,10 @@ function renderProducts() {
         ${getProductImageMarkup(p)}
       </div>
       <div class='product-body'>
+        ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
         <div class='product-meta-row'>
           <div class='product-meta-info'>
-        <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
+        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff).toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') : p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
             <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
           </div>
           <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
@@ -2130,10 +2131,11 @@ function renderSellerOrders() {
       <div class="seller-listing-meta">Заказ ${escapeHtml(order.id)} · ${new Date(Number(order.createdAt)).toLocaleString()}</div>
       <div class="seller-order-contact">Контакт покупателя: <strong>${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
       ${order.details ? `<p>${escapeHtml(order.details)}</p>` : ''}
+      ${order.aiProduct && order.status === 'new' ? '<p class="ai-product-notice">Не завершайте заказ, пока не получите оплату. После подтверждения покупатель сможет скачать файл.</p>' : ''}
       ${order.buyerUserId ? `<div class="seller-listing-meta">ID покупателя: ${Number(order.buyerUserId)}</div>` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
       <div class="seller-listing-actions">
         <button type="button" class="btn btn-outline" onclick="showOrderHistory('${escapeHtml(order.id)}')">История</button>
-        ${order.status === 'new' ? `<button type="button" class="btn btn-primary" data-seller-order-complete="${escapeHtml(order.id)}">Отметить выполненным</button>` : ''}
+        ${order.status === 'new' ? `<button type="button" class="btn btn-primary" data-seller-order-complete="${escapeHtml(order.id)}">${order.aiProduct ? 'Подтвердить оплату и открыть скачивание' : 'Отметить выполненным'}</button>` : ''}
       </div>
     </article>`);
   list.querySelectorAll('[data-seller-order-complete]').forEach(button => button.addEventListener('click', async () => {
