@@ -86,8 +86,7 @@ db.exec(`
     order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
     rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
     body TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL,
-    UNIQUE(user_id, product_id)
+    created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS review_media (
@@ -196,6 +195,41 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS balance_ledger_no_delete
     BEFORE DELETE ON balance_ledger BEGIN SELECT RAISE(ABORT, 'balance ledger is immutable'); END;
 `);
+
+
+// BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
+// to one-review-per-order. Keep review_media rows and all existing reviews intact.
+{
+  const reviewTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='product_reviews'").get()?.sql || '';
+  if (/UNIQUE\s*\(\s*user_id\s*,\s*product_id\s*\)/i.test(reviewTableSql)) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(`
+        CREATE TABLE product_reviews_rebuild (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          product_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+          rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+          body TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        );
+        INSERT INTO product_reviews_rebuild(id,product_id,user_id,order_id,rating,body,created_at)
+          SELECT id,product_id,user_id,order_id,rating,body,created_at FROM product_reviews;
+        DROP TABLE product_reviews;
+        ALTER TABLE product_reviews_rebuild RENAME TO product_reviews;
+        CREATE INDEX idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
+      `);
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch {}
+      db.exec('PRAGMA foreign_keys = ON');
+      throw error;
+    }
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 // BERSERK_DEPOSIT_PAYMENT_AMOUNT_V1: add a nullable exact-payment field for existing databases.
 const depositColumnNames = new Set(db.prepare('PRAGMA table_info(deposit_requests)').all().map(column => column.name));
@@ -1850,10 +1884,12 @@ function validateReviewMedia(raw,index) {
   throw Object.assign(new Error('Поддерживаются JPEG, PNG, GIF, WebP или одно видео MP4'),{status:400});
 }
 function reviewPurchaseFor(userId,productId) {
-  return db.prepare(`SELECT id,data FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=?
-    AND ((json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
-      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent'))
-    ORDER BY created_at DESC LIMIT 1`).get(userId,productId)||null;
+  return db.prepare(`SELECT o.id,o.data FROM orders o
+    WHERE o.user_id=? AND CAST(json_extract(o.data,'$.productId') AS INTEGER)=?
+      AND ((json_extract(o.data,'$.type')='service' AND json_extract(o.data,'$.status')='completed')
+        OR (json_extract(o.data,'$.type')='crypto_product' AND json_extract(o.data,'$.status')='usdt_sent'))
+      AND NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)
+    ORDER BY o.created_at DESC,o.id DESC LIMIT 1`).get(userId,productId)||null;
 }
 
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
@@ -3260,11 +3296,11 @@ async function routeApi(req, res, url) {
     const reviews=rows.map(row=>({...row,attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
       .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
     const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
-    const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=?').get(productId,user.id);
+    const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=? LIMIT 1').get(productId,user.id);
     const isOwnProduct=user&&resolveProductSellerId(product.sellerId)===Number(user.id);
-    const purchase=user&&!existing&&!isOwnProduct?reviewPurchaseFor(user.id,productId):null;
-    return sendJson(res,200,{reviews,summary,canReview:Boolean(purchase),alreadyReviewed:Boolean(existing),signedIn:Boolean(user),
-      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':isOwnProduct?'Нельзя оставлять отзыв на собственный товар.':existing?'Вы уже оставили отзыв на этот товар.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
+    const purchase=user&&!isOwnProduct?reviewPurchaseFor(user.id,productId):null;
+    return sendJson(res,200,{reviews,summary,canReview:Boolean(purchase),alreadyReviewed:Boolean(existing&&!purchase),signedIn:Boolean(user),
+      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':isOwnProduct?'Нельзя оставлять отзыв на собственный товар.':!purchase&&existing?'Вы уже оставили отзывы за все завершённые покупки этого товара.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
   }
   if(reviewMatch&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'product-review-create',5,60*60_000);
@@ -3283,15 +3319,14 @@ async function routeApi(req, res, url) {
     if(media.reduce((n,x)=>n+x.buffer.length,0)>24*1024*1024)return sendJson(res,413,{error:'Общий размер вложений не должен превышать 24 МБ'});
     db.exec('BEGIN IMMEDIATE');
     try{
-      if(db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=?').get(productId,user.id)){db.exec('ROLLBACK');return sendJson(res,409,{error:'Вы уже оставили отзыв на этот товар'});}
       const purchase=reviewPurchaseFor(user.id,productId);
-      if(!purchase){db.exec('ROLLBACK');return sendJson(res,403,{error:'Отзыв доступен только после завершённой покупки этого товара'});}
+      if(!purchase){db.exec('ROLLBACK');return sendJson(res,403,{error:'Для нового отзыва нужна ещё одна завершённая покупка этого товара'});}
       const now=Date.now(),insert=db.prepare('INSERT INTO product_reviews(product_id,user_id,order_id,rating,body,created_at) VALUES(?,?,?,?,?,?)')
         .run(productId,user.id,purchase.id,rating,reviewText,now),reviewId=Number(insert.lastInsertRowid);
       const add=db.prepare('INSERT INTO review_media(review_id,mime_type,file_name,data,created_at) VALUES(?,?,?,?,?)');
       for(const file of media)add.run(reviewId,file.mime,file.name,file.buffer,now);
       db.exec('COMMIT');return sendJson(res,201,{ok:true,reviewId});
-    }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'На этот товар уже есть ваш отзыв'});throw e;}
+    }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'За эту покупку отзыв уже оставлен'});throw e;}
   }
   const mediaMatch=pathname.match(/^\/api\/review-media\/(\d+)$/);
   if(mediaMatch&&method==='GET'){
