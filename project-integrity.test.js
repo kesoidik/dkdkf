@@ -26,7 +26,7 @@ test('deposit and admin endpoints remain wired to the frontend', () => {
     assert.ok(app.includes(route), 'missing frontend call ' + route);
   }
   assert.ok(app.includes('function depositNetworkLabel(network)'), 'missing GRAM display-label helper');
-  assert.ok(app.includes('const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));'), 'buyer history must exclude incoming seller requests');
+  assert.ok(app.includes('const ownOrders = orders;'), 'order history must use server-scoped user_id results');
   assert.ok(server.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_payment_amount_unique'), 'deposit amount index must be idempotent');
   assert.ok(server.includes('users_primary_email_not_backup_insert'), 'primary and backup emails must not overlap');
   assert.ok(server.includes('Buffer.concat(chunks).toString(\'utf8\')'), 'request readers must decode complete UTF-8 buffers');

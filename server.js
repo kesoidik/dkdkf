@@ -3312,11 +3312,10 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, { orders: result });
   }
   if (pathname === '/api/orders' && method === 'POST') {
-    // New authenticated sessions cannot create account-linked purchases for two hours.
-    // Guest checkout is intentionally unaffected after logout.
-    if (user) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
     const body = await readBody(req, 16_000);
     const type = String(body.type || '');
+    // Financial purchases remain age-gated; community seller inquiries are not payments.
+    if (user && type !== 'service') requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
     const network = String(body.network || '');
     const wallet = String(body.wallet || '').trim();
     const buyerContact = String(body.buyerContact || '').trim().slice(0, 120);
@@ -3360,6 +3359,7 @@ async function routeApi(req, res, url) {
       const product = getProduct(Number(body.productId));
       if (!product || !product.active || product.category === 'crypto') return sendJson(res, 404, { error: 'Товар или услуга не найдены' });
       const sellerId = resolveProductSellerId(product.sellerId);
+      if (user && sellerId === OWNER_USER_ID) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
       const sellerLabel = sellerId === OWNER_USER_ID ? 'Major' : String(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
       if (product.special === 'stars') {
