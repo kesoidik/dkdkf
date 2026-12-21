@@ -134,3 +134,15 @@ test('2FA fields and passkey recovery request a code only when 2FA is enabled', 
   assert.ok(!server.includes('Для безопасного восстановления сначала должна быть включена двухфакторная аутентификация'),
     'passkey recovery must remain available when TOTP is disabled');
 });
+
+
+test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
+  const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
+  assert.ok(app.includes('ID владельца:'), 'catalog must show the seller owner ID');
+  assert.ok(app.includes('sellerProductServiceTitle'), 'seller form must edit service title');
+  assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
+  assert.ok(html.includes('id="sellerProductServiceTitle"'), 'seller form must contain service title field');
+  assert.ok(css.includes('grid-template-columns: repeat(5, minmax(0, 1fr))'), 'desktop catalog must show five cards per row');
+  assert.ok(css.includes('@media (max-width: 620px)'), 'catalog must adapt to mobile screens');
+});
