@@ -432,6 +432,22 @@ function getProductServiceBrand(product) {
   const allText = [nameText, product?.description, product?.special]
     .map(value => String(value || '')).join(' ').normalize('NFC');
 
+  // Specific coding tools are checked before their parent brands.
+  if (/claude[\s-]*code|claudecode/i.test(nameText)) return 'claudecode';
+  if (/codex[\s-]*code|codexcode|\bcodex\b/i.test(nameText)) return 'codexcode';
+  if (/qwen[\s-]*code|qwencode/i.test(nameText)) return 'qwencode';
+  if (/open[\s-]*code|opencode/i.test(nameText)) return 'opencode';
+  if (/antigravity/i.test(nameText)) return 'antigravity';
+  if (/cursor/i.test(nameText)) return 'cursor';
+  if (/\bglm\b|zhipu|z\.ai|chatglm/i.test(nameText)) return 'glm';
+  if (/tencent|hunyuan|腾讯|混元/i.test(nameText)) return 'tencent';
+  if (/deepseek/i.test(nameText)) return 'deepseek';
+  if (/gemini/i.test(nameText)) return 'gemini';
+  if (/qwen|tongyi|千问/i.test(nameText)) return 'qwen';
+  if (/chat[\s-]*gpt|chatgpt|openai/i.test(nameText)) return 'chatgpt';
+  if (/grok/i.test(nameText)) return 'grok';
+  if (/claude|anthropic/i.test(nameText)) return 'claude';
+
   if (/elden[\s-]*ring|элден\s*ринг/i.test(nameText)) return 'eldenring';
   if (/counter[\s-]*strike|counterstrike|\bcs\s*2\b|\bcs2\b|кс\s*2|кс2|контр-?страйк/i.test(nameText)) return 'cs2';
   if (/valorant|валорант/i.test(nameText)) return 'valorant';
@@ -441,7 +457,6 @@ function getProductServiceBrand(product) {
   if (/steam|стим/i.test(nameText)) return 'steam';
   return '';
 }
-
 function getProductTitleBrandMarkup(product, size = 'card') {
   const brand = getProductServiceBrand(product);
   if (!brand) return '';
@@ -452,7 +467,21 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
     eldenring: { label: 'Elden Ring', src: 'https://images.seeklogo.com/logo-png/43/1/elden-ring-logo-png_seeklogo-431290.png' },
     cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
-    discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' }
+    discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' },
+    grok: { label: 'Grok', src: 'https://cdn.simpleicons.org/grok/ffffff' },
+    claude: { label: 'Claude', src: 'https://cdn.simpleicons.org/claude/ffffff' },
+    chatgpt: { label: 'ChatGPT', src: 'https://cdn.simpleicons.org/openai/ffffff' },
+    qwen: { label: 'Qwen', src: 'https://cdn.simpleicons.org/qwen/ffffff' },
+    gemini: { label: 'Gemini', src: 'https://cdn.simpleicons.org/googlegemini/ffffff' },
+    deepseek: { label: 'DeepSeek', src: 'https://cdn.simpleicons.org/deepseek/ffffff' },
+    qwencode: { label: 'Qwen Code', src: 'https://cdn.simpleicons.org/qwen/ffffff' },
+    glm: { label: 'GLM / Z.ai', src: 'https://cdn.simpleicons.org/zai/ffffff' },
+    tencent: { label: 'Tencent', src: 'https://www.tencent.com/favicon.ico' },
+    cursor: { label: 'Cursor', src: 'https://cdn.simpleicons.org/cursor/ffffff' },
+    antigravity: { label: 'Antigravity', src: 'https://cdn.simpleicons.org/antigravity/ffffff' },
+    opencode: { label: 'OpenCode', src: 'https://cdn.simpleicons.org/opencode/ffffff' },
+    claudecode: { label: 'Claude Code', src: 'https://cdn.simpleicons.org/claudecode/ffffff' },
+    codexcode: { label: 'Codex Code', src: 'https://cdn.simpleicons.org/codex/ffffff' }
   };
   const icon = icons[brand];
   const iconClass = `product-title-brand product-title-brand--${brand} product-title-brand--${size}`;
