@@ -1163,6 +1163,61 @@ function saveProduct(product) {
   db.prepare('INSERT INTO products(id,data,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at')
     .run(product.id, JSON.stringify(product), Date.now());
 }
+// Seller reputation and product liquidity are derived only from completed orders
+// and verified-purchase reviews; no client-supplied rating fields are trusted.
+function sellerMarketplaceSnapshot() {
+  const profiles = new Map();
+  const listingRows = db.prepare(`SELECT CAST(json_extract(data,'$.sellerId') AS INTEGER) AS sellerId,COUNT(*) AS listingCount
+    FROM products GROUP BY sellerId`).all();
+  const reviewRows = db.prepare(`SELECT CAST(json_extract(p.data,'$.sellerId') AS INTEGER) AS sellerId,
+      COUNT(r.id) AS reviewCount,ROUND(AVG(r.rating),2) AS averageRating
+    FROM products p LEFT JOIN product_reviews r ON r.product_id=p.id
+    GROUP BY sellerId`).all();
+  const salesRows = db.prepare(`SELECT CAST(json_extract(data,'$.sellerId') AS INTEGER) AS sellerId,COUNT(*) AS salesCount
+    FROM orders WHERE json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed'
+    GROUP BY sellerId`).all();
+  const demandRows = db.prepare(`SELECT CAST(json_extract(data,'$.productId') AS INTEGER) AS productId,
+      COUNT(*) AS demandCount,
+      SUM(CASE WHEN json_extract(data,'$.status')='completed' THEN 1 ELSE 0 END) AS salesCount
+    FROM orders WHERE json_extract(data,'$.type')='service' AND json_extract(data,'$.status') IN ('new','completed')
+    GROUP BY productId`).all();
+  const reviewMap = new Map(reviewRows.map(row=>[Number(row.sellerId),row]));
+  const salesMap = new Map(salesRows.map(row=>[Number(row.sellerId),Number(row.salesCount)||0]));
+  for (const row of listingRows) {
+    const sellerId=Number(row.sellerId),reviews=reviewMap.get(sellerId);
+    const reviewCount=Number(reviews?.reviewCount)||0,averageRating=Number(reviews?.averageRating)||0;
+    const salesCount=salesMap.get(sellerId)||0;
+    let level='beginner',levelLabel='Новичок',listingLimit=3,priority=1;
+    if(sellerId===OWNER_USER_ID){level='owner';levelLabel='Владелец';listingLimit=null;priority=4;}
+    else if(salesCount>=10&&reviewCount>=5&&averageRating>=4.7){level='top';levelLabel='Топ-продавец';listingLimit=30;priority=3;}
+    else if(salesCount>=3&&reviewCount>=2&&averageRating>=4.5){level='trusted';levelLabel='Надёжный продавец';listingLimit=10;priority=2;}
+    profiles.set(sellerId,{sellerId,level,levelLabel,listingLimit,priority,listingCount:Number(row.listingCount)||0,
+      salesCount,reviewCount,averageRating});
+  }
+  const productActivity=new Map(demandRows.map(row=>[Number(row.productId),{
+    demandCount:Number(row.demandCount)||0,salesCount:Number(row.salesCount)||0
+  }]));
+  return {profiles,productActivity};
+}
+function sellerProfileFor(sellerId,snapshot=sellerMarketplaceSnapshot()) {
+  const id=Number(sellerId),existing=snapshot.profiles.get(id);
+  if(existing)return existing;
+  if(id===OWNER_USER_ID)return {sellerId:id,level:'owner',levelLabel:'Владелец',listingLimit:null,priority:4,listingCount:0,salesCount:0,reviewCount:0,averageRating:0};
+  return {sellerId:id,level:'beginner',levelLabel:'Новичок',listingLimit:3,priority:1,listingCount:0,salesCount:0,reviewCount:0,averageRating:0};
+}
+function catalogProducts(products) {
+  const snapshot=sellerMarketplaceSnapshot();
+  return products.map(product=>{
+    const profile=sellerProfileFor(product.sellerId,snapshot),activity=snapshot.productActivity.get(Number(product.id))||{demandCount:0,salesCount:0};
+    return {...product,sellerLevel:profile.level,sellerLevelLabel:profile.levelLabel,
+      sellerRating:profile.averageRating,sellerReviewCount:profile.reviewCount,sellerSalesCount:profile.salesCount,
+      sellerListingCount:profile.listingCount,sellerListingLimit:profile.listingLimit,
+      productSalesCount:activity.salesCount,productDemandCount:activity.demandCount,
+      sellerPriority:profile.priority};
+  }).sort((a,b)=>b.sellerPriority-a.sellerPriority||b.sellerRating-a.sellerRating||
+    b.productSalesCount-a.productSalesCount||b.sellerReviewCount-a.sellerReviewCount||
+    b.productDemandCount-a.productDemandCount||b.id-a.id);
+}
 function listProducts(includeHidden = false, ownerId = null) {
   const rows = db.prepare('SELECT data FROM products ORDER BY id ASC').all();
   return rows.map(r => presentProduct(JSON.parse(r.data)))
@@ -3338,11 +3393,12 @@ async function routeApi(req, res, url) {
     return res.end(file.data);
   }
 
-  if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: listProducts(user?.role === 'admin') });
+  if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: catalogProducts(listProducts(user?.role === 'admin')) });
   if (pathname === '/api/seller/products' && method === 'GET') {
     requireAuth(user);
     checkRateLimit(req, 'seller-products-read', 30, 60_000);
-    return sendJson(res, 200, { products: listProducts(true, user.id) });
+    const snapshot=sellerMarketplaceSnapshot();
+    return sendJson(res, 200, { products: listProducts(true, user.id), sellerProfile:sellerProfileFor(user.id,snapshot) });
   }
   if (pathname === '/api/products' && method === 'POST') {
     requireAuth(user);
@@ -3351,15 +3407,18 @@ async function routeApi(req, res, url) {
     const raw = body.product;
     if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
-    if (!isOwner) {
-      if (raw.category === 'crypto' || raw.special) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
-      const count = Number(db.prepare("SELECT COUNT(*) AS n FROM products WHERE json_extract(data,'$.sellerId')=?").get(user.id).n);
-      if (count >= 50) return sendJson(res, 429, { error: 'Можно разместить не более 50 объявлений. Удалите старые, чтобы добавить новые.' });
-    }
+    if (!isOwner && (raw.category === 'crypto' || raw.special)) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
     const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM products').get().id;
     const product = cleanProduct(raw, maxId + 1, user.id);
     db.exec('BEGIN IMMEDIATE');
     try {
+      if (!isOwner) {
+        const profile=sellerProfileFor(user.id),count=Number(db.prepare("SELECT COUNT(*) AS n FROM products WHERE CAST(json_extract(data,'$.sellerId') AS INTEGER)=?").get(user.id).n);
+        if (count >= profile.listingLimit) {
+          db.exec('ROLLBACK');
+          return sendJson(res, 429, { error: 'Лимит уровня «'+profile.levelLabel+'» — '+profile.listingLimit+' объявления. Выполняйте заказы и получайте отзывы за покупки, чтобы повысить уровень.' });
+        }
+      }
       saveProduct(product);
       if (isOwner) recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
       db.exec('COMMIT');
