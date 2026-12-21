@@ -1229,3 +1229,72 @@ body {
 .review-body{margin:10px 0 0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}.review-body a{color:var(--accent);text-decoration:underline}
 .review-media-grid{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}.review-media{display:block;max-width:100%;width:auto;max-height:220px;border-radius:8px;object-fit:contain;background:#000}.review-media-grid a{max-width:100%}
 @media(max-width:600px){.product-reviews-host{padding:0 14px 18px}.review-card-head time{margin-left:0}}
+
+
+/* Playerok-inspired compact marketplace catalog */
+.products-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.product-card {
+  width: auto;
+  min-width: 0;
+  flex-shrink: 1;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+}
+.product-service-title {
+  min-height: 42px;
+  padding: 11px 12px 8px;
+  color: var(--text);
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+.product-image {
+  height: auto;
+  aspect-ratio: 1 / .82;
+  flex: 0 0 auto;
+  font-size: 2.4rem;
+}
+.product-image img { object-fit: cover; }
+.product-body {
+  padding: 11px 12px 13px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 7px;
+}
+.product-price {
+  font-size: 1.08rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.product-seller {
+  margin-top: auto;
+  padding-top: 5px;
+  font-size: .72rem;
+}
+.product-seller strong { color: var(--text); font-weight: 700; }
+@media (max-width: 1200px) {
+  .products-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+}
+@media (max-width: 900px) {
+  .products-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+}
+@media (max-width: 620px) {
+  .products-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .product-service-title { min-height: 38px; padding: 9px 10px 7px; font-size: .82rem; }
+  .product-body { padding: 9px 10px 11px; }
+  .product-price { font-size: 1rem; }
+}
+@media (max-width: 360px) {
+  .products-grid { grid-template-columns: 1fr; }
+}
