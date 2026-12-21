@@ -39,6 +39,20 @@ let sellerProfile = null;
 let editingSellerProductId = null;
 let activeReviewProductId = null;
 
+document.addEventListener('load', event => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.matches('.product-title-brand img')) return;
+  image.parentElement.classList.add('is-loaded');
+}, true);
+
+document.addEventListener('error', event => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.matches('.product-title-brand img')) return;
+  const wrapper = image.parentElement;
+  image.remove();
+  wrapper.classList.add('is-fallback');
+}, true);
+
 // BERSERK_DEVICE_KEY_BINDING_V1: private keys are stored in this browser's IndexedDB.
 const BM_DEVICE_KEY_DB_NAME = 'berserk-market-device-keys-v1';
 const BM_DEVICE_KEY_STORE = 'sessionKeys';
@@ -468,24 +482,25 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     eldenring: { label: 'Elden Ring', src: 'https://images.seeklogo.com/logo-png/43/1/elden-ring-logo-png_seeklogo-431290.png' },
     cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
     discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' },
-    grok: { label: 'Grok', src: 'https://cdn.simpleicons.org/grok/ffffff' },
-    claude: { label: 'Claude', src: 'https://cdn.simpleicons.org/claude/ffffff' },
-    chatgpt: { label: 'ChatGPT', src: 'https://cdn.simpleicons.org/openai/ffffff' },
-    qwen: { label: 'Qwen', src: 'https://cdn.simpleicons.org/qwen/ffffff' },
-    gemini: { label: 'Gemini', src: 'https://cdn.simpleicons.org/googlegemini/ffffff' },
-    deepseek: { label: 'DeepSeek', src: 'https://cdn.simpleicons.org/deepseek/ffffff' },
-    qwencode: { label: 'Qwen Code', src: 'https://cdn.simpleicons.org/qwen/ffffff' },
-    glm: { label: 'GLM / Z.ai', src: 'https://cdn.simpleicons.org/zai/ffffff' },
-    tencent: { label: 'Tencent', src: 'https://www.tencent.com/favicon.ico' },
-    cursor: { label: 'Cursor', src: 'https://cdn.simpleicons.org/cursor/ffffff' },
-    antigravity: { label: 'Antigravity', src: 'https://cdn.simpleicons.org/antigravity/ffffff' },
-    opencode: { label: 'OpenCode', src: 'https://cdn.simpleicons.org/opencode/ffffff' },
-    claudecode: { label: 'Claude Code', src: 'https://cdn.simpleicons.org/claudecode/ffffff' },
-    codexcode: { label: 'Codex Code', src: 'https://cdn.simpleicons.org/codex/ffffff' }
+    grok: { label: 'Grok', src: 'https://grok.com/images/favicon-light.png', fallback: 'G' },
+    claude: { label: 'Claude', src: 'https://cdn.simpleicons.org/claude/ffffff', fallback: 'C' },
+    chatgpt: { label: 'ChatGPT', src: 'https://chatgpt.com/favicon.ico', fallback: 'GPT' },
+    qwen: { label: 'Qwen', src: 'https://cdn.simpleicons.org/qwen/ffffff', fallback: 'Q' },
+    gemini: { label: 'Gemini', src: 'https://cdn.simpleicons.org/googlegemini/ffffff', fallback: 'G' },
+    deepseek: { label: 'DeepSeek', src: 'https://cdn.simpleicons.org/deepseek/ffffff', fallback: 'DS' },
+    qwencode: { label: 'Qwen Code', src: 'https://cdn.simpleicons.org/qwen/ffffff', fallback: 'QC' },
+    glm: { label: 'GLM / Z.ai', src: 'https://cdn.simpleicons.org/zdotai/ffffff', fallback: 'GLM' },
+    tencent: { label: 'Tencent', src: 'https://cdn.simpleicons.org/tencenthy/ffffff', fallback: 'T' },
+    cursor: { label: 'Cursor', src: 'https://cdn.simpleicons.org/cursor/ffffff', fallback: 'C' },
+    antigravity: { label: 'Antigravity', src: 'https://antigravity.google/favicon.ico', fallback: 'A' },
+    opencode: { label: 'OpenCode', src: 'https://cdn.simpleicons.org/opencode/ffffff', fallback: 'OC' },
+    claudecode: { label: 'Claude Code', src: 'https://cdn.simpleicons.org/claudecode/ffffff', fallback: 'CC' },
+    codexcode: { label: 'Codex Code', src: 'https://chatgpt.com/favicon.ico', fallback: 'CX' }
   };
   const icon = icons[brand];
   const iconClass = `product-title-brand product-title-brand--${brand} product-title-brand--${size}`;
-  return `<span class="${iconClass}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
+  const fallbackText = icon.fallback || icon.label.slice(0, 2).toUpperCase();
+  return `<span class="${iconClass}" role="img" aria-label="${icon.label}"><span class="product-title-brand-fallback" aria-hidden="true">${escapeHtml(fallbackText)}</span><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
 }
 
 function getProductTitleMarkup(product, title, size = 'card') {
