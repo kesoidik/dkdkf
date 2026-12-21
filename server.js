@@ -1781,9 +1781,9 @@ function cleanDepositWallets(raw) {
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
 function randomMemo() { return crypto.randomBytes(8).toString('hex').toUpperCase(); }
 function getOrder(id) {
-  const row = db.prepare('SELECT o.data, u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.id=?').get(id);
+  const row = db.prepare('SELECT data,user_id FROM orders WHERE id=?').get(id);
   if (!row) return null;
-  return { ...JSON.parse(row.data), buyerEmail: row.buyer_email || '' };
+  return { ...JSON.parse(row.data), buyerUserId: row.user_id == null ? null : Number(row.user_id) };
 }
 function appendOrderEvent(orderId, actorUserId, actorType, eventType, fromStatus, toStatus, details = {}, createdAt = Date.now()) {
   db.prepare(`INSERT INTO order_events(order_id,actor_user_id,actor_type,event_type,from_status,to_status,details,created_at)
