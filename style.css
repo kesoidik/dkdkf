@@ -1568,3 +1568,10 @@ body {
 .ai-product-form-fields input[type=file]{width:100%;max-width:100%;color:var(--text-muted);font:inherit}
 .ai-product-form-fields .form-hint{margin:7px 0 0;line-height:1.45}
 @media(max-width:560px){.ai-tariff-filters{gap:6px;padding:10px}.ai-tariff-filter{padding:7px 10px}.ai-product-card-tag{margin-top:-2px}}
+
+
+/* AI product model labels */
+.ai-product-model-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 12px;padding:10px 12px;border:1px solid rgba(99,160,255,.24);border-radius:9px;background:rgba(72,132,235,.07);color:var(--text-muted);font-size:.84rem}
+.ai-product-model-info strong{color:var(--text);font-weight:750}
+.ai-product-card-model{margin:-1px 0 3px;color:var(--text-muted);font-size:.73rem;line-height:1.35;overflow-wrap:anywhere}
+.ai-product-form-fields input[type=text]{width:100%;max-width:100%;}
