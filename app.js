@@ -26,6 +26,7 @@ function getProductNetworks(product) {
 
 let products = [];
 let currentCategory = 'all';
+let currentAiTier = 'all';
 let searchQuery = '';
 let isAdmin = false;
 let editingId = null;
@@ -519,11 +520,57 @@ function getProductImageMarkup(product) {
 }
 
 // ===================== RENDER CATALOG =====================
+function syncAiProductFields(kind) {
+  const seller = kind === 'seller', category = document.getElementById(seller ? 'sellerProductCategory' : 'productCategory'), tariff = document.getElementById(seller ? 'sellerProductAiTariff' : 'productAiTariff'), price = document.getElementById(seller ? 'sellerProductPrice' : 'productPrice'), box = document.getElementById(seller ? 'sellerAiProductFields' : 'adminAiProductFields');
+  if (!category || !price || !box) return;
+  const visible = category.value === 'ai'; if (seller) box.hidden = !visible; else box.style.display = visible ? 'block' : 'none';
+  if (visible && tariff && tariff.value === 'FREE') { price.value = '0'; price.disabled = true; } else price.disabled = false;
+}
+function validateAiFileSelection(inputId, statusId) {
+  const input = document.getElementById(inputId), status = document.getElementById(statusId), file = input && input.files && input.files[0]; if (!file) return;
+  const ext = file.name.toLowerCase().split('.').pop();
+  if (!['txt', 'md'].includes(ext)) { input.value = ''; if (status) status.textContent = 'Поддерживаются только .txt и .md'; showToast('Выберите текстовый файл .txt или .md.', 'error'); return; }
+  if (file.size < 1 || file.size > 2 * 1024 * 1024) { input.value = ''; if (status) status.textContent = 'Файл должен быть от 1 байта до 2 МБ.'; showToast('Размер файла должен быть не больше 2 МБ.', 'error'); return; }
+  if (status) status.textContent = 'Выбран файл: ' + file.name + ' · ' + formatPrice(file.size) + ' байт';
+}
+async function readAiUploadFromInput(inputId) {
+  const input = document.getElementById(inputId), file = input && input.files && input.files[0]; if (!file) return null;
+  if (file.size < 1 || file.size > 2 * 1024 * 1024) throw new Error('Файл должен быть от 1 байта до 2 МБ.');
+  const ext = file.name.toLowerCase().split('.').pop(); if (!['txt', 'md'].includes(ext)) throw new Error('Поддерживаются только текстовые файлы .txt и .md.');
+  const result = await fileAsDataUrl(file), encoded = String(result.data || '').split(',').pop(); if (!encoded) throw new Error('Не удалось прочитать текстовый файл.');
+  return { name: file.name, data: encoded };
+}
+async function downloadAiProductFile(product) {
+  const endpoint = '/api/products/' + encodeURIComponent(product.id) + '/ai-file', headers = {};
+  try { const proof = await bmCreateDeviceRequestProof(endpoint, 'GET', null, ''); if (proof) headers['X-BM-Device-Proof'] = JSON.stringify(proof);
+    const response = await fetch(endpoint, { method: 'GET', headers, credentials: 'same-origin' });
+    if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(payload.error || 'Не удалось скачать файл.'); }
+    const blob = await response.blob(), objectUrl = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = objectUrl; link.download = product.aiFileName || 'ai-product.txt'; document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500); showToast('Файл подготовлен к скачиванию.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось скачать файл.', 'error'); }
+}
+function getAiBuyerOrders(product) { return orders.filter(order => order.type === 'service' && order.aiProduct && Number(order.productId) === Number(product.id) && (!currentUser || Number(order.sellerId) !== Number(currentUser.id))); }
+function renderAiProductModal(product, body) {
+  const tariff = String(product.aiTariff || 'FREE').toUpperCase(), isSeller = Boolean(currentUser && Number(product.sellerId) === Number(currentUser.id)), buyerOrders = getAiBuyerOrders(product);
+  const completed = buyerOrders.find(order => order.status === 'completed'), pending = buyerOrders.find(order => order.status === 'new'), isFree = tariff === 'FREE', canDownload = isSeller || isFree || Boolean(completed), tierClass = 'ai-tier--' + tariff.toLowerCase();
+  let actionHtml = '';
+  if (canDownload) actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' + (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
+  else if (pending) actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button><p class="ai-product-notice">Заявка отправлена. После получения оплаты продавец подтвердит заказ, и здесь появится скачивание.</p>';
+  else actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' + formatPrice(product.price) + ' ₽</button>';
+  body.innerHTML = '<div class="product-modal-service-visual">' + getProductImageMarkup(product, 'modal') + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
+  document.getElementById('productModal').classList.add('open');
+  document.getElementById('aiProductDownloadBtn')?.addEventListener('click', () => downloadAiProductFile(product));
+  document.getElementById('aiProductRefreshBtn')?.addEventListener('click', async () => { const button = document.getElementById('aiProductRefreshBtn'); if (button) button.disabled = true; try { await loadOrders(); renderAiProductModal(product, body); } catch (error) { showToast(error.message || 'Не удалось обновить заказ.', 'error'); } });
+  document.getElementById('aiProductBuyBtn')?.addEventListener('click', async () => { const buyerContact = requestBuyerContact(); if (!buyerContact) return; const button = document.getElementById('aiProductBuyBtn'); if (button) button.disabled = true; try { await createServiceOrder({ product, buyerContact, details: 'Покупка ИИ-продукта, тариф ' + tariff + '. Продавец связывается для получения оплаты.' }); renderAiProductModal(product, body); showToast('Заявка отправлена продавцу. После оплаты он откроет скачивание.', 'success'); } catch (error) { showToast(error.message || 'Не удалось оформить покупку.', 'error'); if (button) button.disabled = false; } });
+}
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
   let filtered = products.filter(p => p.active);
   if (currentCategory !== 'all') filtered = filtered.filter(p => p.category === currentCategory);
+  if (currentCategory === 'ai' && currentAiTier !== 'all') filtered = filtered.filter(p => String(p.aiTariff || '').toUpperCase() === currentAiTier);
+  const tierFilters = document.getElementById('aiTariffFilters'); if (tierFilters) tierFilters.hidden = currentCategory !== 'ai';
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
     filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
@@ -550,12 +597,12 @@ function renderProducts() {
   grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', () => openProductModal(parseInt(card.dataset.id))));
 }
 function getCategoryName(cat) {
-  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
+  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮' };
+  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
   return map[cat] || '📦';
 }
 
@@ -760,14 +807,8 @@ function setupNavigation() {
 
 // ===================== FILTERS & SEARCH =====================
 function setupFilters() {
-  document.querySelectorAll('.filter-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentCategory = btn.dataset.category;
-      renderProducts();
-    });
-  });
+  document.querySelectorAll('.filter-btn').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); currentCategory = btn.dataset.category; if (currentCategory !== 'ai') { currentAiTier = 'all'; document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b.dataset.aiTier === 'all')); } renderProducts(); }));
+  document.querySelectorAll('.ai-tariff-filter').forEach(btn => btn.addEventListener('click', () => { currentAiTier = btn.dataset.aiTier || 'all'; document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b === btn)); renderProducts(); }));
 }
 
 function setupSearch() {
@@ -3191,6 +3232,7 @@ function openProductModal(id) {
   loadProductReviews(id);
 
   // Community listings are inquiry-only; site-owner payment settings never apply to them.
+  if (p.category === 'ai') { renderAiProductModal(p, body); return; }
   if (p.isCommunitySeller) {
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
