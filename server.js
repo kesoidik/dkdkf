@@ -1132,9 +1132,10 @@ function validateWallet(value, network) {
 function cleanProduct(raw, id, sellerId = OWNER_USER_ID) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректное объявление'), { status: 400 });
   const title = String(raw.title || '').trim().slice(0, 120);
+  const serviceTitle = String(raw.serviceTitle || title).trim().slice(0, 80);
   const category = String(raw.category || 'other');
   const price = Number(raw.price);
-  if (!title || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'other'].includes(category)) {
+  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'other'].includes(category)) {
     throw Object.assign(new Error('Проверьте название, категорию и цену'), { status: 400 });
   }
   const networks = [...new Set((Array.isArray(raw.networks) ? raw.networks : []).filter(n => NETWORKS.includes(n)))];
@@ -1150,7 +1151,7 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID) {
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
   const image = typeof raw.image === 'string' ? raw.image.slice(0, 2_500_000) : '';
-  const product = { ...raw, ...exchangeConfig, id, sellerId: resolveProductSellerId(sellerId), title, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const product = { ...raw, ...exchangeConfig, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
   delete product.sellerLabel;
   return product;
 }
