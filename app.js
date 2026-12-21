@@ -585,9 +585,10 @@ function renderProducts() {
       </div>
       <div class='product-body'>
         ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
+        ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
         <div class='product-meta-row'>
           <div class='product-meta-info'>
-        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff).toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') : p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
+        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') : p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
             <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
           </div>
           <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
