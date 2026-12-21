@@ -425,6 +425,35 @@ async function saveSettings() {
   settings = { tonAddress: data.tonAddress, contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : settings.contactLinks || [], depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : settings.depositWallets || [] };
 }
 
+function getProductServiceBrand(product) {
+  const category = String(product?.category || '').trim().toLowerCase();
+  const searchText = [product?.serviceTitle, product?.title, product?.description, product?.special]
+    .map(value => String(value || '')).join(' ');
+  if (category === 'telegram' || /telegram|телеграм|(^|[^a-z0-9])тг($|[^a-z0-9])/i.test(searchText)) return 'telegram';
+  if (/steam|стим/i.test(searchText)) return 'steam';
+  return '';
+}
+
+function getProductServiceIconMarkup(product, variant = 'hero') {
+  const brand = getProductServiceBrand(product);
+  if (!brand) return '';
+  const icons = {
+    telegram: { label: 'Telegram', src: 'https://cdn.simpleicons.org/telegram/ffffff' },
+    steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' }
+  };
+  const icon = icons[brand];
+  return `<span class="product-brand-icon product-brand-icon--${brand} product-brand-icon--${variant}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
+}
+
+function getProductImageMarkup(product, context = 'card') {
+  const image = String(product?.image || '').trim();
+  const brandIcon = getProductServiceIconMarkup(product, image ? 'badge' : (context === 'modal' ? 'modal' : 'hero'));
+  if (image) {
+    return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">${brandIcon}`;
+  }
+  return brandIcon || getCategoryEmoji(product?.category);
+}
+
 // ===================== RENDER CATALOG =====================
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
@@ -441,11 +470,11 @@ function renderProducts() {
     <div class='product-card' data-id='${p.id}'>
       <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${escapeHtml(p.serviceTitle || p.title)}</div>
       <div class='product-image'>
-        ${p.image ? `<img src='${escapeHtml(p.image)}' alt='${escapeHtml(p.title)}' onerror="this.parentElement.innerHTML='🎮'">` : getCategoryEmoji(p.category)}
+        ${getProductImageMarkup(p)}
       </div>
       <div class='product-body'>
         <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
-        <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
+        <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
       </div>
     </div>
   `).join('');
@@ -891,6 +920,10 @@ function setupAccount() {
     const title = document.getElementById('authTitle');
     const button = document.getElementById('authSubmitBtn');
     const toggle = document.getElementById('authModeToggle');
+    const displayNameGroup = document.getElementById('authDisplayNameGroup');
+    const displayNameInput = document.getElementById('authDisplayName');
+    if (displayNameGroup) displayNameGroup.style.display = authRegisterMode ? '' : 'none';
+    if (displayNameInput) displayNameInput.required = authRegisterMode;
     title.textContent = authRegisterMode ? 'Создать аккаунт' : 'Вход в аккаунт';
     button.textContent = authRegisterMode ? 'Зарегистрироваться' : 'Войти';
     toggle.textContent = authRegisterMode ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться';
@@ -902,13 +935,19 @@ function setupAccount() {
     event.preventDefault();
     const email = document.getElementById('authEmail').value.trim();
     const password = document.getElementById('authPassword').value;
+    const displayNameInput = document.getElementById('authDisplayName');
+    const displayName = String(displayNameInput?.value || '').normalize('NFC').trim();
     const button = document.getElementById('authSubmitBtn');
     button.disabled = true;
     try {
       const wasRegister = authRegisterMode;
+      if (wasRegister && (displayName.length < 2 || displayName.length > 32)) throw new Error('Укажите имя пользователя длиной от 2 до 32 символов.');
       const deviceKeyPair = await bmCreateLoginDeviceKey();
-      const endpoint = authRegisterMode ? '/api/auth/register' : '/api/auth/login';
-      let result = await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ email, password, devicePublicKey: deviceKeyPair.publicKey }) });
+      const endpoint = wasRegister ? '/api/auth/register' : '/api/auth/login';
+      let result = await apiRequest(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({ email, password, devicePublicKey: deviceKeyPair.publicKey, ...(wasRegister ? { displayName } : {}) })
+      });
       if (!wasRegister && result.twoFactorRequired) {
         const code = window.prompt('Введите шестизначный код из приложения-аутентификатора или один резервный код:');
         if (code === null) throw new Error('Вход отменён. Полноценная сессия не создавалась.');
@@ -927,6 +966,9 @@ function setupAccount() {
         document.getElementById('authTitle').textContent = 'Вход в аккаунт';
         document.getElementById('authSubmitBtn').textContent = 'Войти';
         document.getElementById('authModeToggle').textContent = 'Нет аккаунта? Зарегистрироваться';
+        if (displayNameInput) { displayNameInput.value = ''; displayNameInput.required = false; }
+        const displayNameGroup = document.getElementById('authDisplayNameGroup');
+        if (displayNameGroup) displayNameGroup.style.display = 'none';
       }
       if (currentUser.isAdmin) { await loadProducts(); await migrateLegacyProducts(); }
       await loadOrders();
@@ -981,8 +1023,10 @@ function refreshAccountUI() {
   if (nav) nav.textContent = currentUser ? 'Аккаунт' : 'Войти';
   const email = document.getElementById('accountEmail');
   const accountId = document.getElementById('accountStableId');
+  const displayNameLabel = document.getElementById('accountDisplayName');
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
+  if (displayNameLabel) displayNameLabel.textContent = currentUser ? (currentUser.displayName || 'Имя пользователя не указано') : '';
   if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
   if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Пользователь') : '';
   if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
@@ -1049,6 +1093,10 @@ async function loadAccountProfile() {
     const profile = await apiRequest('/api/auth/profile');
     nameInput.value = String(profile.displayName || '');
     bioInput.value = String(profile.bio || '');
+    currentUser.displayName = String(profile.displayName || '');
+    const displayNameLabel = document.getElementById('accountDisplayName');
+    if (displayNameLabel) displayNameLabel.textContent = currentUser.displayName || 'Имя пользователя не указано';
+    if (!currentUser.displayName && status) status.textContent = 'Укажите имя пользователя, чтобы оно отображалось в ваших объявлениях.';
     const primary = document.getElementById('accountPrimaryEmailCurrent');
     const backup = document.getElementById('accountBackupEmailCurrent');
     const backupState = document.getElementById('accountBackupEmailState');
@@ -1139,10 +1187,10 @@ async function saveAccountProfile() {
   const bioInput = document.getElementById('accountProfileBio');
   const status = document.getElementById('accountProfileStatus');
   const button = document.getElementById('accountProfileSaveBtn');
-  const displayName = String(nameInput?.value || '').trim();
+  const displayName = String(nameInput?.value || '').normalize('NFC').trim();
   const bio = String(bioInput?.value || '').trim();
-  if (displayName && (displayName.length < 2 || displayName.length > 32)) {
-    showToast('Имя профиля должно содержать от 2 до 32 символов.', 'error');
+  if (displayName.length < 2 || displayName.length > 32) {
+    showToast('Имя пользователя обязательно: от 2 до 32 символов.', 'error');
     nameInput?.focus();
     return;
   }
@@ -1159,6 +1207,10 @@ async function saveAccountProfile() {
     });
     if (nameInput) nameInput.value = result.displayName || '';
     if (bioInput) bioInput.value = result.bio || '';
+    if (currentUser) currentUser.displayName = result.displayName || '';
+    const displayNameLabel = document.getElementById('accountDisplayName');
+    if (displayNameLabel) displayNameLabel.textContent = currentUser?.displayName || '';
+    try { await refreshProducts(); } catch (refreshError) { console.warn('Не удалось обновить каталог после смены имени:', refreshError); }
     if (status) status.textContent = 'Изменения сохранены.';
     showToast('Профиль обновлён.', 'success');
   } catch (error) {
@@ -3070,9 +3122,9 @@ function openProductModal(id) {
   loadProductReviews(id);
 
   // Community listings are inquiry-only; site-owner payment settings never apply to them.
-  if (p.sellerLabel && p.sellerLabel !== 'Major') {
+  if (p.isCommunitySeller) {
     body.innerHTML = `
-      <div style="text-align:center;margin-bottom:18px;font-size:2.6rem;">${p.image ? `<img src="${escapeHtml(p.image)}" alt="" style="max-width:100%;max-height:190px;border-radius:10px;">` : getCategoryEmoji(p.category)}</div>
+      <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
       <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
       <h2 style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
       <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
@@ -3095,7 +3147,7 @@ function openProductModal(id) {
 
   if (p.special === 'stars') {
     body.innerHTML = `
-      <div style="text-align:center;margin-bottom:16px;font-size:3rem;">⭐</div>
+      <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
       <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">Telegram Stars</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">От 50 до 10 000 Stars. Только цифры и латинский username.</p>
@@ -3146,7 +3198,7 @@ function openProductModal(id) {
 
   if (p.special === 'premium') {
     body.innerHTML = `
-      <div style="text-align:center;margin-bottom:16px;font-size:3rem;">✈️</div>
+      <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
       <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">Telegram Premium</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">Выберите срок подписки</p>
@@ -3590,9 +3642,7 @@ return;
   // Default product modal
   const tonPay = p.priceTon != null && p.priceTon > 0 ? formatTon(p.priceTon) + ' GRAM' : null;
   body.innerHTML = `
-    <div style="text-align:center;margin-bottom:20px;font-size:3rem;">
-      ${p.image ? `<img src="${escapeHtml(p.image)}" style="max-width:100%;max-height:200px;border-radius:8px;" onerror="this.parentElement.innerHTML='${getCategoryEmoji(p.category)}'">` : getCategoryEmoji(p.category)}
-    </div>
+    <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
     <div class="product-category">${getCategoryName(p.category)}</div>
     <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
     <div class="product-price" style="margin-bottom:16px;">

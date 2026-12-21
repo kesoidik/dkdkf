@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-dark-navy-seller-label"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-profile-names-service-icons"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -32,6 +32,31 @@ test('catalog cards use the Playerok-style service, image, price and seller hier
   assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.ok(css.includes('@media (max-width:1023px)'));
 });
+
+test('registration requires a profile name and marketplace sellers resolve the current profile name', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html');
+  assert.ok(server.includes('const displayName = String(body.displayName ??'), 'registration must read a display name');
+  assert.ok(server.includes('display_name,created_at') && server.includes('displayName.length < 2 || displayName.length > 32'), 'registration must validate and persist a mandatory name');
+  assert.ok(server.includes('SELECT u.id, u.email, u.role, u.display_name'), 'authenticated user data must include the current profile name');
+  assert.ok(server.includes('function sellerDisplayName(sellerId)'), 'seller names must be resolved from the users table');
+  assert.ok(server.includes('sellerLabel: sellerDisplayName(sellerId)'), 'product responses must use the live seller profile name');
+  assert.ok(server.includes('currentSellerLabel'), 'order history must use the seller current profile name');
+  assert.ok(server.includes('isCommunitySeller: sellerId !== OWNER_USER_ID'), 'community listing status must not depend on the seller display name');
+  assert.ok(html.includes('id="authDisplayName"') && html.includes('id="authDisplayNameGroup"'), 'signup form must contain the name field');
+  assert.ok(app.includes("...(wasRegister ? { displayName } : {})"), 'signup must submit the profile name');
+  assert.ok(app.includes('Имя пользователя обязательно'), 'profile changes must not clear the required name');
+});
+
+test('Telegram and Steam listings display their official service marks in cards and product details', () => {
+  const app = read('app.js'), css = read('style.css');
+  assert.ok(app.includes('function getProductServiceBrand(product)'), 'missing service-brand detection');
+  assert.ok(app.includes('https://cdn.simpleicons.org/telegram/ffffff'), 'Telegram logo must use a white brand mark');
+  assert.ok(app.includes('https://cdn.simpleicons.org/steam/ffffff'), 'Steam logo must use a white brand mark');
+  assert.ok(app.includes('${getProductImageMarkup(p)}'), 'catalog cards must use service-aware visuals');
+  assert.ok(app.includes('product-modal-service-visual'), 'product details must also show service marks');
+  assert.ok(css.includes('background: #229ED9;') && css.includes('product-brand-icon--steam'), 'service marks must use their brand backgrounds');
+});
+
 test('deposit and admin endpoints remain wired to the frontend', () => {
   const server = read('server.js'), app = read('app.js'), html = read('index.html');
   for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
@@ -66,7 +91,7 @@ test('marketplace catalog uses five desktop columns and ranks sellers by verifie
   assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
   assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
   assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
-  assert.ok(app.includes("Продавец: <strong>\${escapeHtml(p.sellerLabel || 'Major')}</strong>"), 'cards must show only the seller label');
+  assert.ok(app.includes("Продавец: <strong>\${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong>"), 'cards must show only the seller label');
   const cardRender = app.slice(app.indexOf('function renderProducts()'), app.indexOf('\nfunction getCategoryName'));
   assert.ok(!cardRender.includes('product-reputation'), 'catalog cards must not show seller level or rating badges');
   assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');

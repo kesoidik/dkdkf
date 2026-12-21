@@ -784,9 +784,20 @@ function ensureProductSellerOwnership() {
   }
 }
 ensureProductSellerOwnership();
+function sellerDisplayName(sellerId) {
+  const account = db.prepare('SELECT display_name FROM users WHERE id=?').get(Number(sellerId));
+  const displayName = String(account?.display_name || '').normalize('NFC').trim();
+  if (displayName) return displayName;
+  return Number(sellerId) === OWNER_USER_ID ? 'Major' : 'Новый продавец';
+}
 function presentProduct(product) {
   const sellerId = resolveProductSellerId(product.sellerId);
-  return { ...product, sellerId, sellerLabel: sellerId === OWNER_USER_ID ? 'Major' : String(sellerId) };
+  return {
+    ...product,
+    sellerId,
+    sellerLabel: sellerDisplayName(sellerId),
+    isCommunitySeller: sellerId !== OWNER_USER_ID
+  };
 }
 function cookieValue(req, name) {
   const cookies = String(req.headers.cookie || '').split(';');
@@ -991,6 +1002,7 @@ function publicUser(user) {
     id: user.id,
     accountId: `BM-${String(user.id).padStart(8, '0')}`,
     email: user.email,
+    displayName: String(user.display_name || (Number(user.id) === OWNER_USER_ID ? 'Major' : '')),
     role: user.role,
     isAdmin: user.role === 'admin',
     isRootSession: Boolean(user.root_session_id && user.session_id && user.root_session_id === user.session_id),
@@ -1023,7 +1035,7 @@ function getUser(req) {
   const token = cookieValue(req, 'bm_session');
   if (!token) return null;
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const row = db.prepare(`SELECT u.id, u.email, u.role, u.root_session_id, s.id AS session_id, s.created_at AS session_created_at, s.device_public_key FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL`).get(tokenHash, Date.now());
+  const row = db.prepare(`SELECT u.id, u.email, u.role, u.display_name, u.root_session_id, s.id AS session_id, s.created_at AS session_created_at, s.device_public_key FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND s.revoked_at IS NULL`).get(tokenHash, Date.now());
   if (!row) return null;
   // Only the configured owner email can retain the administrator role.
   // Matching email alone must never silently elevate an existing customer account.
@@ -2653,13 +2665,13 @@ async function routeApi(req, res, url) {
     const body = await readBody(req, 8_000);
     const displayName = String(body.displayName ?? '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim();
     const bio = String(body.bio ?? '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim();
-    if (displayName.length > 32 || (displayName && displayName.length < 2)) {
-      return sendJson(res, 400, { error: 'Имя профиля должно содержать от 2 до 32 символов или быть пустым.' });
+    if (displayName.length < 2 || displayName.length > 32) {
+      return sendJson(res, 400, { error: 'Имя пользователя обязательно и должно содержать от 2 до 32 символов.' });
     }
     if (bio.length > 240) return sendJson(res, 400, { error: 'Описание профиля не должно превышать 240 символов.' });
     const now = Date.now();
     const result = db.prepare('UPDATE users SET display_name=?,bio=? WHERE id=?')
-      .run(displayName || null, bio || null, user.id);
+      .run(displayName, bio || null, user.id);
     if (!result.changes) return sendJson(res, 404, { error: 'Аккаунт не найден.' });
     logSecurityEvent(req, user.id, 'profile_updated', { displayNameChanged: true, bioLength: bio.length });
     return sendJson(res, 200, { ok: true, displayName, bio, updatedAt: now });
@@ -3127,15 +3139,17 @@ async function routeApi(req, res, url) {
     const devicePublicKey = validateBrowserDevicePublicKey(body.devicePublicKey);
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
+    const displayName = String(body.displayName ?? '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return sendJson(res, 400, { error: 'Введите корректный email' });
     if (password.length < 10 || password.length > 200) return sendJson(res, 400, { error: 'Пароль должен содержать минимум 10 символов' });
+    if (displayName.length < 2 || displayName.length > 32) return sendJson(res, 400, { error: 'Укажите имя пользователя длиной от 2 до 32 символов.' });
     if (!OWNER_USER_ID && OWNER_EMAIL && email === OWNER_EMAIL) {
       return sendJson(res, 403, { error: 'Аккаунт владельца уже создаётся сервером. Войдите с настроенными данными.' });
     }
     if (db.prepare('SELECT 1 FROM users WHERE LOWER(backup_email)=?').get(email)) return sendJson(res, 409, { error: 'Этот email уже указан как резервный адрес другого аккаунта.' });
     const role = 'customer';
     try {
-      const result = db.prepare('INSERT INTO users(email,password_hash,role,created_at) VALUES(?,?,?,?)').run(email, hashPassword(password), role, Date.now());
+      const result = db.prepare('INSERT INTO users(email,password_hash,role,display_name,created_at) VALUES(?,?,?,?,?)').run(email, hashPassword(password), role, displayName, Date.now());
       const token = crypto.randomBytes(32).toString('base64url');
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
       const expiresAt = Date.now() + SESSION_DAYS * 86400000;
@@ -3143,7 +3157,7 @@ async function routeApi(req, res, url) {
       db.prepare('INSERT INTO sessions(id,token_hash,user_id,expires_at,created_at,device_name,user_agent,ip_address,last_seen_at,device_public_key,device_key_created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
         .run(details.id, tokenHash, Number(result.lastInsertRowid), expiresAt, Date.now(), details.deviceName, details.userAgent, details.ipAddress, Date.now(), devicePublicKey, Date.now());
       db.prepare('UPDATE users SET root_session_id=? WHERE id=? AND root_session_id IS NULL').run(details.id, Number(result.lastInsertRowid));
-      const created = db.prepare('SELECT id,email,role,root_session_id FROM users WHERE id=?').get(Number(result.lastInsertRowid));
+      const created = db.prepare('SELECT id,email,role,display_name,root_session_id FROM users WHERE id=?').get(Number(result.lastInsertRowid));
       created.session_id = details.id;
       linkGuestOrdersToUser(req, created.id);
       logSecurityEvent(req, created.id, 'account_registered');
@@ -3181,7 +3195,7 @@ async function routeApi(req, res, url) {
     const devicePublicKey = validateBrowserDevicePublicKey(body.devicePublicKey);
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const row = db.prepare('SELECT id,email,password_hash,role,login_locked,totp_enabled,root_session_id FROM users WHERE email=?').get(email);
+    const row = db.prepare('SELECT id,email,password_hash,role,display_name,login_locked,totp_enabled,root_session_id FROM users WHERE email=?').get(email);
     if (!row || !verifyPassword(password, row.password_hash)) { logSecurityEvent(req, row?.id || null, 'login_failed', { stage: 'password' }); return sendJson(res, 401, { error: 'Неверный email или пароль' }); }
     if (Number(row.login_locked) === 1) { logSecurityEvent(req, row.id, 'login_blocked'); return sendJson(res, 403, { error: 'Новые входы в этот аккаунт запрещены. Используйте уже открытую сессию, чтобы изменить настройку.' }); }
     if (Number(row.totp_enabled) === 1) {
@@ -3220,7 +3234,7 @@ async function routeApi(req, res, url) {
     const attemptUpdate = db.prepare('UPDATE auth_challenges SET attempts=attempts+1 WHERE token_hash=? AND attempts<5 AND expires_at>?')
       .run(challengeHash, Date.now());
     if (!attemptUpdate.changes) return sendJson(res, 429, { error: 'Слишком много попыток. Войдите заново.' });
-    const account = db.prepare('SELECT id,email,role,login_locked,totp_enabled,root_session_id FROM users WHERE id=?').get(challenge.user_id);
+    const account = db.prepare('SELECT id,email,role,display_name,login_locked,totp_enabled,root_session_id FROM users WHERE id=?').get(challenge.user_id);
     if (!account || Number(account.totp_enabled) !== 1) {
       db.prepare('DELETE FROM auth_challenges WHERE token_hash=?').run(challengeHash);
       return sendJson(res, 401, { error: 'Подтверждение 2FA больше недоступно. Войдите заново.' });
@@ -3534,7 +3548,16 @@ async function routeApi(req, res, url) {
     const result = rows.map(r => {
       const order = JSON.parse(r.data);
       const isBuyer = Boolean(user && Number(r.user_id) === Number(user.id));
-      return { ...order, buyerUserId: r.user_id == null ? null : Number(r.user_id), buyerEmail: user?.role === 'admin' || isBuyer ? (r.buyer_email || '') : '' };
+      const sellerId = Number(order.sellerId);
+      const currentSellerLabel = Number.isSafeInteger(sellerId) && sellerId > 0
+        ? sellerDisplayName(resolveProductSellerId(sellerId))
+        : '';
+      return {
+        ...order,
+        ...(currentSellerLabel ? { sellerLabel: currentSellerLabel } : {}),
+        buyerUserId: r.user_id == null ? null : Number(r.user_id),
+        buyerEmail: user?.role === 'admin' || isBuyer ? (r.buyer_email || '') : ''
+      };
     });
     return sendJson(res, 200, { orders: result });
   }
@@ -3587,7 +3610,7 @@ async function routeApi(req, res, url) {
       if (!product || !product.active || product.category === 'crypto') return sendJson(res, 404, { error: 'Товар или услуга не найдены' });
       const sellerId = resolveProductSellerId(product.sellerId);
       if (user && sellerId === OWNER_USER_ID) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
-      const sellerLabel = sellerId === OWNER_USER_ID ? 'Major' : String(sellerId);
+      const sellerLabel = sellerDisplayName(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
       if (product.special === 'stars') {
         const quantity = Number(body.quantity);

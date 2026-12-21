@@ -1219,3 +1219,81 @@ body {
 .product-service-title { overflow-wrap:anywhere; }
 @media (min-width:1024px) { .products-grid { grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; } }
 @media (max-width:1023px) and (min-width:821px) { .products-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+
+/* Official service marks for Telegram and Steam marketplace listings */
+.product-image {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.product-image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.product-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  overflow: hidden;
+  box-shadow: 0 5px 18px rgba(0,0,0,.28);
+}
+.product-brand-icon img {
+  display: block;
+  width: 68%;
+  height: 68%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+.product-brand-icon--telegram {
+  background: #229ED9;
+}
+.product-brand-icon--steam {
+  background: linear-gradient(145deg, #171a21, #2a475e);
+}
+.product-brand-icon--hero {
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+}
+.product-brand-icon--badge {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  right: 10px;
+  width: 42px;
+  height: 42px;
+  border: 2px solid rgba(255,255,255,.82);
+  border-radius: 14px;
+}
+.product-brand-icon--modal {
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
+}
+.product-modal-service-visual {
+  position: relative;
+  min-height: 180px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 2.6rem;
+}
+.product-modal-service-visual > img {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+.product-modal-service-visual .product-brand-icon--badge {
+  top: 8px;
+  right: 8px;
+}
