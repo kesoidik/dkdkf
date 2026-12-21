@@ -435,6 +435,7 @@ function getProductServiceBrand(product) {
   if (/elden[\s-]*ring|элден\s*ринг/i.test(nameText)) return 'eldenring';
   if (/counter[\s-]*strike|counterstrike|\bcs\s*2\b|\bcs2\b|кс\s*2|кс2|контр-?страйк/i.test(nameText)) return 'cs2';
   if (/valorant|валорант/i.test(nameText)) return 'valorant';
+  if (/discord|дискорд/i.test(nameText)) return 'discord';
   if (product?.special === 'usdt' || /\busdt\b|\btether\b|тезер/i.test(allText)) return 'usdt';
   if (category === 'telegram' || /telegram|телеграм|(^|[^a-z0-9])тг($|[^a-z0-9])/i.test(allText)) return 'telegram';
   if (/steam|стим/i.test(nameText)) return 'steam';
@@ -450,7 +451,8 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png' },
     valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
     eldenring: { label: 'Elden Ring', src: 'https://images.gamebanana.com/img/ss/tools/sgi_sd_image_65e245fc3a101.webp' },
-    cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' }
+    cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
+    discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' }
   };
   const icon = icons[brand];
   return `<span class="product-title-brand product-title-brand--${brand} product-title-brand--${size}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
@@ -3164,7 +3166,7 @@ function openProductModal(id) {
 
   if (p.special === 'stars') {
     body.innerHTML = `
-      <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
+      <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
       <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Stars', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">От 50 до 10 000 Stars. Только цифры и латинский username.</p>
@@ -3215,7 +3217,7 @@ function openProductModal(id) {
 
   if (p.special === 'premium') {
     body.innerHTML = `
-      <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
+      <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
       <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Premium', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">Выберите срок подписки</p>
