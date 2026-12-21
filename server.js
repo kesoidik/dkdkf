@@ -3261,17 +3261,15 @@ async function routeApi(req, res, url) {
       .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
     const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
     const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=?').get(productId,user.id);
-    const isOwnProduct=user&&resolveProductSellerId(product.sellerId)===Number(user.id);
-    const purchase=user&&!existing&&!isOwnProduct?reviewPurchaseFor(user.id,productId):null;
+    const purchase=user&&!existing?reviewPurchaseFor(user.id,productId):null;
     return sendJson(res,200,{reviews,summary,canReview:Boolean(purchase),alreadyReviewed:Boolean(existing),signedIn:Boolean(user),
-      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':isOwnProduct?'Нельзя оставлять отзыв на собственный товар.':existing?'Вы уже оставили отзыв на этот товар.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
+      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':existing?'Вы уже оставили отзыв на этот товар.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
   }
   if(reviewMatch&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'product-review-create',5,60*60_000);
     const productId=Number(reviewMatch[1]);
-    const reviewProduct=getProduct(productId);if(!reviewProduct)return sendJson(res,404,{error:'Товар не найден'});
-    if(resolveProductSellerId(reviewProduct.sellerId)===Number(user.id))return sendJson(res,403,{error:'Нельзя оставлять отзыв на собственный товар'});
-    const body=await readBody(req,36_000_000),rating=Number(body.rating),reviewText=String(body.text||'').trim();
+    if(!getProduct(productId))return sendJson(res,404,{error:'Товар не найден'});
+    const body=await readBody(req,30_000_000),rating=Number(body.rating),reviewText=String(body.text||'').trim();
     if(!Number.isInteger(rating)||rating<1||rating>5)return sendJson(res,400,{error:'Выберите оценку от 1 до 5 звёзд'});
     if(reviewText.length>3000)return sendJson(res,400,{error:'Текст отзыва не должен превышать 3000 символов'});
     const raw=Array.isArray(body.attachments)?body.attachments:[];

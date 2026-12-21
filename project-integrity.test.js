@@ -20,7 +20,7 @@ test('HTML loads frontend assets and has unique static IDs', () => {
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
-  const server = read('server.js'), app = read('app.js');
+  const server = read('server.js'), app = read('app.js'), html = read('index.html');
   for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
     assert.ok(server.includes(route), 'missing server route ' + route);
     assert.ok(app.includes(route), 'missing frontend call ' + route);
