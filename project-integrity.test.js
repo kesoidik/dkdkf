@@ -74,6 +74,7 @@ test('native deposit wallets are validated with their recipient address for ever
 test('account dashboard is organized into accessible independent sections', () => {
   const html = read('index.html');
   const app = read('app.js');
+  const server = read('server.js');
   const expected = ['overview','deposits','profile','security','sessions','activity','listings','orders'];
   const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
   const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
