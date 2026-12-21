@@ -1400,3 +1400,6 @@ body {
     flex-basis: 24px;
   }
 }
+
+.product-title-brand--discord { background: #5865F2; }
+.product-title-brand--discord.is-fallback::after { content: "D"; }
