@@ -22,14 +22,14 @@ test('HTML loads frontend assets and has unique static IDs', () => {
 test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
   const app = read('app.js'), css = read('style.css'), html = read('index.html');
   const start = app.indexOf('function renderProducts()');
-  const end = app.indexOf('\\nfunction getCategoryName', start);
+  const end = app.indexOf('\nfunction getCategoryName', start);
   const render = app.slice(start, end);
   assert.ok(render.indexOf('product-service-title') < render.indexOf('product-image'));
   assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
   assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
   assert.ok(render.includes('p.serviceTitle || p.title'));
   assert.ok(html.includes('id="sellerProductServiceTitle"'));
-  assert.match(css, /grid-template-columns:repeat\\(5,minmax\\(0,1fr\\)\\)/);
+  assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.ok(css.includes('@media (max-width:1023px)'));
 });
 test('deposit and admin endpoints remain wired to the frontend', () => {
