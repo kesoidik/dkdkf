@@ -79,6 +79,25 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
   CREATE INDEX IF NOT EXISTS idx_orders_guest_token_hash ON orders(guest_token_hash);
+  CREATE TABLE IF NOT EXISTS product_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+    body TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS review_media (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL REFERENCES product_reviews(id) ON DELETE CASCADE,
+    mime_type TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_review_media_review ON review_media(review_id, id);
   CREATE TABLE IF NOT EXISTS order_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -176,6 +195,41 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS balance_ledger_no_delete
     BEFORE DELETE ON balance_ledger BEGIN SELECT RAISE(ABORT, 'balance ledger is immutable'); END;
 `);
+
+
+// BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
+// to one-review-per-order. Keep review_media rows and all existing reviews intact.
+{
+  const reviewTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='product_reviews'").get()?.sql || '';
+  if (/UNIQUE\s*\(\s*user_id\s*,\s*product_id\s*\)/i.test(reviewTableSql)) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(`
+        CREATE TABLE product_reviews_rebuild (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          product_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+          rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+          body TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        );
+        INSERT INTO product_reviews_rebuild(id,product_id,user_id,order_id,rating,body,created_at)
+          SELECT id,product_id,user_id,order_id,rating,body,created_at FROM product_reviews;
+        DROP TABLE product_reviews;
+        ALTER TABLE product_reviews_rebuild RENAME TO product_reviews;
+        CREATE INDEX idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
+      `);
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch {}
+      db.exec('PRAGMA foreign_keys = ON');
+      throw error;
+    }
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 // BERSERK_DEPOSIT_PAYMENT_AMOUNT_V1: add a nullable exact-payment field for existing databases.
 const depositColumnNames = new Set(db.prepare('PRAGMA table_info(deposit_requests)').all().map(column => column.name));
@@ -707,6 +761,33 @@ function bootstrapOwnerAccount() {
   console.log(`Аккаунт владельца проверен: ID ${OWNER_USER_ID}`);
 }
 bootstrapOwnerAccount();
+
+// BERSERK_MARKETPLACE_SELLERS_V1
+function resolveProductSellerId(value) {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) return OWNER_USER_ID;
+  return db.prepare('SELECT id FROM users WHERE id=?').get(id) ? id : OWNER_USER_ID;
+}
+function ensureProductSellerOwnership() {
+  const rows = db.prepare('SELECT id,data FROM products').all();
+  const update = db.prepare('UPDATE products SET data=?,updated_at=? WHERE id=?');
+  const now = Date.now();
+  for (const row of rows) {
+    let product;
+    try { product = JSON.parse(row.data); } catch { continue; }
+    const sellerId = resolveProductSellerId(product.sellerId);
+    if (Number(product.sellerId) !== sellerId || Object.hasOwn(product, 'sellerLabel')) {
+      product.sellerId = sellerId;
+      delete product.sellerLabel;
+      update.run(JSON.stringify(product), now, row.id);
+    }
+  }
+}
+ensureProductSellerOwnership();
+function presentProduct(product) {
+  const sellerId = resolveProductSellerId(product.sellerId);
+  return { ...product, sellerId, sellerLabel: sellerId === OWNER_USER_ID ? 'Major' : String(sellerId) };
+}
 function cookieValue(req, name) {
   const cookies = String(req.headers.cookie || '').split(';');
   for (const item of cookies) {
@@ -1048,12 +1129,13 @@ function validateWallet(value, network) {
   }
   return false;
 }
-function cleanProduct(raw, id) {
+function cleanProduct(raw, id, sellerId = OWNER_USER_ID) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректное объявление'), { status: 400 });
   const title = String(raw.title || '').trim().slice(0, 120);
+  const serviceTitle = String(raw.serviceTitle || title).trim().slice(0, 80);
   const category = String(raw.category || 'other');
   const price = Number(raw.price);
-  if (!title || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'other'].includes(category)) {
+  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'other'].includes(category)) {
     throw Object.assign(new Error('Проверьте название, категорию и цену'), { status: 400 });
   }
   const networks = [...new Set((Array.isArray(raw.networks) ? raw.networks : []).filter(n => NETWORKS.includes(n)))];
@@ -1069,7 +1151,9 @@ function cleanProduct(raw, id) {
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
   const image = typeof raw.image === 'string' ? raw.image.slice(0, 2_500_000) : '';
-  return { ...raw, ...exchangeConfig, id, title, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const product = { ...raw, ...exchangeConfig, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  delete product.sellerLabel;
+  return product;
 }
 function getProduct(id) {
   const row = db.prepare('SELECT data FROM products WHERE id=?').get(Number(id));
@@ -1079,9 +1163,68 @@ function saveProduct(product) {
   db.prepare('INSERT INTO products(id,data,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at')
     .run(product.id, JSON.stringify(product), Date.now());
 }
-function listProducts(includeHidden = false) {
+// Seller reputation and product liquidity are derived only from completed orders
+// and verified-purchase reviews; no client-supplied rating fields are trusted.
+function sellerMarketplaceSnapshot() {
+  const profiles = new Map();
+  const listingRows = db.prepare(`SELECT COALESCE(CAST(json_extract(data,'$.sellerId') AS INTEGER),?) AS sellerId,COUNT(*) AS listingCount
+    FROM products GROUP BY sellerId`).all(OWNER_USER_ID);
+  const reviewRows = db.prepare(`SELECT COALESCE(CAST(json_extract(p.data,'$.sellerId') AS INTEGER),?) AS sellerId,
+      COUNT(r.id) AS reviewCount,ROUND(AVG(r.rating),2) AS averageRating
+    FROM products p LEFT JOIN product_reviews r ON r.product_id=p.id
+    GROUP BY sellerId`).all(OWNER_USER_ID);
+  const salesRows = db.prepare(`SELECT COALESCE(CAST(json_extract(data,'$.sellerId') AS INTEGER),?) AS sellerId,COUNT(*) AS salesCount
+    FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
+      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent')
+    GROUP BY sellerId`).all(OWNER_USER_ID);
+  const demandRows = db.prepare(`SELECT CAST(json_extract(data,'$.productId') AS INTEGER) AS productId,
+      COUNT(*) AS demandCount,
+      SUM(CASE WHEN (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
+        OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent') THEN 1 ELSE 0 END) AS salesCount
+    FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status') IN ('new','completed'))
+      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status') IN ('awaiting_payment','paid','usdt_sent'))
+    GROUP BY productId`).all();
+  const reviewMap = new Map(reviewRows.map(row=>[Number(row.sellerId),row]));
+  const salesMap = new Map(salesRows.map(row=>[Number(row.sellerId),Number(row.salesCount)||0]));
+  for (const row of listingRows) {
+    const sellerId=Number(row.sellerId),reviews=reviewMap.get(sellerId);
+    const reviewCount=Number(reviews?.reviewCount)||0,averageRating=Number(reviews?.averageRating)||0;
+    const salesCount=salesMap.get(sellerId)||0;
+    let level='beginner',levelLabel='Новичок',listingLimit=3,priority=1;
+    if(sellerId===OWNER_USER_ID){level='owner';levelLabel='Владелец';listingLimit=null;priority=4;}
+    else if(salesCount>=10&&reviewCount>=5&&averageRating>=4.7){level='top';levelLabel='Топ-продавец';listingLimit=30;priority=3;}
+    else if(salesCount>=3&&reviewCount>=2&&averageRating>=4.5){level='trusted';levelLabel='Надёжный продавец';listingLimit=10;priority=2;}
+    profiles.set(sellerId,{sellerId,level,levelLabel,listingLimit,priority,listingCount:Number(row.listingCount)||0,
+      salesCount,reviewCount,averageRating});
+  }
+  const productActivity=new Map(demandRows.map(row=>[Number(row.productId),{
+    demandCount:Number(row.demandCount)||0,salesCount:Number(row.salesCount)||0
+  }]));
+  return {profiles,productActivity};
+}
+function sellerProfileFor(sellerId,snapshot=sellerMarketplaceSnapshot()) {
+  const id=Number(sellerId),existing=snapshot.profiles.get(id);
+  if(existing)return existing;
+  if(id===OWNER_USER_ID)return {sellerId:id,level:'owner',levelLabel:'Владелец',listingLimit:null,priority:4,listingCount:0,salesCount:0,reviewCount:0,averageRating:0};
+  return {sellerId:id,level:'beginner',levelLabel:'Новичок',listingLimit:3,priority:1,listingCount:0,salesCount:0,reviewCount:0,averageRating:0};
+}
+function catalogProducts(products) {
+  const snapshot=sellerMarketplaceSnapshot();
+  return products.map(product=>{
+    const profile=sellerProfileFor(product.sellerId,snapshot),activity=snapshot.productActivity.get(Number(product.id))||{demandCount:0,salesCount:0};
+    return {...product,sellerLevel:profile.level,sellerLevelLabel:profile.levelLabel,
+      sellerRating:profile.averageRating,sellerReviewCount:profile.reviewCount,sellerSalesCount:profile.salesCount,
+      sellerListingCount:profile.listingCount,sellerListingLimit:profile.listingLimit,
+      productSalesCount:activity.salesCount,productDemandCount:activity.demandCount,
+      sellerPriority:profile.priority};
+  }).sort((a,b)=>b.sellerPriority-a.sellerPriority||b.sellerRating-a.sellerRating||
+    b.productSalesCount-a.productSalesCount||b.sellerReviewCount-a.sellerReviewCount||
+    b.productDemandCount-a.productDemandCount||b.id-a.id);
+}
+function listProducts(includeHidden = false, ownerId = null) {
   const rows = db.prepare('SELECT data FROM products ORDER BY id ASC').all();
-  return rows.map(r => JSON.parse(r.data)).filter(p => includeHidden || p.active);
+  return rows.map(r => presentProduct(JSON.parse(r.data)))
+    .filter(p => (includeHidden || p.active) && (ownerId == null || Number(p.sellerId) === Number(ownerId)));
 }
 function getTonAddress() {
   return db.prepare('SELECT value FROM settings WHERE key=?').get('tonAddress')?.value || DEFAULT_TON_ADDRESS;
@@ -1748,12 +1891,72 @@ function cleanDepositWallets(raw) {
     return { network, asset, address, ...(tokenAddress ? { tokenAddress } : {}), ...(assetDecimals !== null ? { decimals: assetDecimals } : {}), enabled: item?.enabled !== false };
   });
 }
+// BERSERK_PRODUCT_REVIEWS_V1: verified-purchase reviews and bounded media.
+function mp4DurationSeconds(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 24 || buffer.toString('ascii',4,8)!=='ftyp') return null;
+  let moovStart=-1,moovEnd=-1;
+  for(let o=0;o+8<=buffer.length;){
+    let size=buffer.readUInt32BE(o),h=8;
+    if(size===1){if(o+16>buffer.length)return null;const n=buffer.readBigUInt64BE(o+8);if(n>BigInt(Number.MAX_SAFE_INTEGER))return null;size=Number(n);h=16;}
+    else if(size===0)size=buffer.length-o;
+    if(size<h||o+size>buffer.length)return null;
+    if(buffer.toString('ascii',o+4,o+8)==='moov'){moovStart=o+h;moovEnd=o+size;break;}o+=size;
+  }
+  if(moovStart<0)return null;
+  for(let o=moovStart;o+8<=moovEnd;){
+    let size=buffer.readUInt32BE(o),h=8;
+    if(size===1){if(o+16>moovEnd)return null;const n=buffer.readBigUInt64BE(o+8);if(n>BigInt(Number.MAX_SAFE_INTEGER))return null;size=Number(n);h=16;}
+    else if(size===0)size=moovEnd-o;
+    if(size<h||o+size>moovEnd)return null;
+    if(buffer.toString('ascii',o+4,o+8)==='mvhd'){
+      const p=o+h,v=buffer[p];
+      if(v===0&&p+20<=o+size){const scale=buffer.readUInt32BE(p+12),duration=buffer.readUInt32BE(p+16);return scale?duration/scale:null;}
+      if(v===1&&p+32<=o+size){const scale=buffer.readUInt32BE(p+20),duration=buffer.readBigUInt64BE(p+24);return scale?Number(duration)/scale:null;}
+      return null;
+    }o+=size;
+  }return null;
+}
+function validateReviewMedia(raw,index) {
+  if(!raw||typeof raw!=='object')throw Object.assign(new Error('Некорректное вложение'),{status:400});
+  const mime=String(raw.type||'').toLowerCase(),encoded=String(raw.data||'');
+  const match=encoded.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i);
+  if(!match||match[1].toLowerCase()!==mime)throw Object.assign(new Error('Некорректный формат файла'),{status:400});
+  const buffer=Buffer.from(match[2],'base64');
+  if(!buffer.length||buffer.toString('base64')!==match[2])throw Object.assign(new Error('Повреждённый файл'),{status:400});
+  const name=path.basename(String(raw.name||('attachment-'+(index+1)))).replace(/[\r\n"]/g,'').slice(0,120)||('attachment-'+(index+1));
+  if(mime.startsWith('image/')){
+    if(buffer.length>4*1024*1024)throw Object.assign(new Error('Каждое изображение должно быть не больше 4 МБ'),{status:413});
+    const valid=(mime==='image/jpeg'&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)||
+      (mime==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||
+      (mime==='image/gif'&&['GIF87a','GIF89a'].includes(buffer.toString('ascii',0,6)))||
+      (mime==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP');
+    if(!valid)throw Object.assign(new Error('Поддерживаются только настоящие JPEG, PNG, GIF и WebP изображения'),{status:400});
+    return {mime,name,buffer,kind:'image'};
+  }
+  if(mime==='video/mp4'){
+    if(buffer.length>24*1024*1024)throw Object.assign(new Error('Видео должно быть не больше 24 МБ'),{status:413});
+    const duration=mp4DurationSeconds(buffer);
+    if(!Number.isFinite(duration))throw Object.assign(new Error('Не удалось проверить длительность MP4. Пересохраните видео.'),{status:400});
+    if(duration>30)throw Object.assign(new Error('Максимальная длительность видео — 30 секунд'),{status:400});
+    return {mime,name,buffer,kind:'video',duration};
+  }
+  throw Object.assign(new Error('Поддерживаются JPEG, PNG, GIF, WebP или одно видео MP4'),{status:400});
+}
+function reviewPurchaseFor(userId,productId) {
+  return db.prepare(`SELECT o.id,o.data FROM orders o
+    WHERE o.user_id=? AND CAST(json_extract(o.data,'$.productId') AS INTEGER)=?
+      AND ((json_extract(o.data,'$.type')='service' AND json_extract(o.data,'$.status')='completed')
+        OR (json_extract(o.data,'$.type')='crypto_product' AND json_extract(o.data,'$.status')='usdt_sent'))
+      AND NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)
+    ORDER BY o.created_at DESC,o.id DESC LIMIT 1`).get(userId,productId)||null;
+}
+
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
 function randomMemo() { return crypto.randomBytes(8).toString('hex').toUpperCase(); }
 function getOrder(id) {
-  const row = db.prepare('SELECT o.data, u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.id=?').get(id);
+  const row = db.prepare('SELECT data,user_id FROM orders WHERE id=?').get(id);
   if (!row) return null;
-  return { ...JSON.parse(row.data), buyerEmail: row.buyer_email || '' };
+  return { ...JSON.parse(row.data), buyerUserId: row.user_id == null ? null : Number(row.user_id) };
 }
 function appendOrderEvent(orderId, actorUserId, actorType, eventType, fromStatus, toStatus, details = {}, createdAt = Date.now()) {
   db.prepare(`INSERT INTO order_events(order_id,actor_user_id,actor_type,event_type,from_status,to_status,details,created_at)
@@ -1794,10 +1997,10 @@ function transitionOrder(order, expectedStatus, nextStatus, timestampField = '',
   }
 }
 function orderBelongsTo(orderId, user, guestHash = '') {
-  const row = db.prepare('SELECT user_id, guest_token_hash FROM orders WHERE id=?').get(orderId);
+  const row = db.prepare("SELECT user_id, guest_token_hash, json_extract(data,'$.sellerId') AS seller_id FROM orders WHERE id=?").get(orderId);
   if (!row) return false;
   if (user?.role === 'admin') return true;
-  if (user && row.user_id === user.id) return true;
+  if (user && (Number(row.user_id) === Number(user.id) || Number(row.seller_id) === Number(user.id))) return true;
   return !!guestHash && !!row.guest_token_hash && safeEqual(row.guest_token_hash, guestHash);
 }
 function getContactLinks() {
@@ -3143,19 +3346,87 @@ async function routeApi(req, res, url) {
     }
   }
 
-  if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: listProducts(user?.role === 'admin') });
+  const reviewMatch=pathname.match(/^\/api\/products\/(\d+)\/reviews$/);
+  if(reviewMatch&&method==='GET'){
+    const productId=Number(reviewMatch[1]),product=getProduct(productId);
+    if(!product)return sendJson(res,404,{error:'Товар не найден'});
+    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt
+      FROM product_reviews r WHERE r.product_id=? ORDER BY r.created_at DESC LIMIT 100`).all(productId);
+    const reviews=rows.map(row=>({...row,attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
+      .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
+    const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
+    const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=? LIMIT 1').get(productId,user.id);
+    const isOwnProduct=user&&resolveProductSellerId(product.sellerId)===Number(user.id);
+    const purchase=user&&!isOwnProduct?reviewPurchaseFor(user.id,productId):null;
+    return sendJson(res,200,{reviews,summary,canReview:Boolean(purchase),alreadyReviewed:Boolean(existing&&!purchase),signedIn:Boolean(user),
+      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':isOwnProduct?'Нельзя оставлять отзыв на собственный товар.':!purchase&&existing?'Вы уже оставили отзывы за все завершённые покупки этого товара.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
+  }
+  if(reviewMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'product-review-create',5,60*60_000);
+    const productId=Number(reviewMatch[1]);
+    const reviewProduct=getProduct(productId);if(!reviewProduct)return sendJson(res,404,{error:'Товар не найден'});
+    if(resolveProductSellerId(reviewProduct.sellerId)===Number(user.id))return sendJson(res,403,{error:'Нельзя оставлять отзыв на собственный товар'});
+    const body=await readBody(req,36_000_000),rating=Number(body.rating),reviewText=String(body.text||'').trim();
+    if(!Number.isInteger(rating)||rating<1||rating>5)return sendJson(res,400,{error:'Выберите оценку от 1 до 5 звёзд'});
+    if(reviewText.length>3000)return sendJson(res,400,{error:'Текст отзыва не должен превышать 3000 символов'});
+    const raw=Array.isArray(body.attachments)?body.attachments:[];
+    if(!reviewText&&!raw.length)return sendJson(res,400,{error:'Добавьте текст или вложение к отзыву'});
+    if(raw.length>5)return sendJson(res,400,{error:'Можно добавить не более 5 изображений или одно видео'});
+    let media;try{media=raw.map(validateReviewMedia);}catch(e){return sendJson(res,e.status||400,{error:e.message});}
+    if(media.some(x=>x.kind==='video')&&(media.length!==1||raw.length!==1))return sendJson(res,400,{error:'Видео можно добавить только одно, без изображений'});
+    if(media.some(x=>x.kind==='image')&&media.some(x=>x.kind==='video'))return sendJson(res,400,{error:'Нельзя смешивать изображения и видео в одном отзыве'});
+    if(media.reduce((n,x)=>n+x.buffer.length,0)>24*1024*1024)return sendJson(res,413,{error:'Общий размер вложений не должен превышать 24 МБ'});
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const purchase=reviewPurchaseFor(user.id,productId);
+      if(!purchase){db.exec('ROLLBACK');return sendJson(res,403,{error:'Для нового отзыва нужна ещё одна завершённая покупка этого товара'});}
+      const now=Date.now(),insert=db.prepare('INSERT INTO product_reviews(product_id,user_id,order_id,rating,body,created_at) VALUES(?,?,?,?,?,?)')
+        .run(productId,user.id,purchase.id,rating,reviewText,now),reviewId=Number(insert.lastInsertRowid);
+      const add=db.prepare('INSERT INTO review_media(review_id,mime_type,file_name,data,created_at) VALUES(?,?,?,?,?)');
+      for(const file of media)add.run(reviewId,file.mime,file.name,file.buffer,now);
+      db.exec('COMMIT');return sendJson(res,201,{ok:true,reviewId});
+    }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'За эту покупку отзыв уже оставлен'});throw e;}
+  }
+  const mediaMatch=pathname.match(/^\/api\/review-media\/(\d+)$/);
+  if(mediaMatch&&method==='GET'){
+    const file=db.prepare('SELECT mime_type,file_name,data FROM review_media WHERE id=?').get(Number(mediaMatch[1]));
+    if(!file)return sendJson(res,404,{error:'Файл не найден'});
+    res.writeHead(200,{'Content-Type':file.mime_type,'Content-Length':file.data.length,'Content-Disposition':"inline; filename*=UTF-8''"+encodeURIComponent(file.file_name),
+      'X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=31536000, immutable'});
+    return res.end(file.data);
+  }
+
+  if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: catalogProducts(listProducts(user?.role === 'admin')) });
+  if (pathname === '/api/seller/products' && method === 'GET') {
+    requireAuth(user);
+    checkRateLimit(req, 'seller-products-read', 30, 60_000);
+    const snapshot=sellerMarketplaceSnapshot();
+    return sendJson(res, 200, { products: listProducts(true, user.id), sellerProfile:sellerProfileFor(user.id,snapshot) });
+  }
   if (pathname === '/api/products' && method === 'POST') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-create', 10, 60_000);
     const body = await readBody(req);
+    const raw = body.product;
+    if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    if (!isOwner && (raw.category === 'crypto' || raw.special)) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
     const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM products').get().id;
-    const product = cleanProduct(body.product, maxId + 1);
+    const product = cleanProduct(raw, maxId + 1, user.id);
     db.exec('BEGIN IMMEDIATE');
     try {
+      if (!isOwner) {
+        const profile=sellerProfileFor(user.id),count=Number(db.prepare("SELECT COUNT(*) AS n FROM products WHERE CAST(json_extract(data,'$.sellerId') AS INTEGER)=?").get(user.id).n);
+        if (count >= profile.listingLimit) {
+          db.exec('ROLLBACK');
+          return sendJson(res, 429, { error: 'Лимит уровня «'+profile.levelLabel+'» — '+profile.listingLimit+' объявления. Выполняйте заказы и получайте отзывы за покупки, чтобы повысить уровень.' });
+        }
+      }
       saveProduct(product);
-      recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
+      if (isOwner) recordAdminAudit(user.id, 'product_created', 'product', product.id, {}, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
-    return sendJson(res, 201, { product });
+    return sendJson(res, 201, { product: presentProduct(product) });
   }
   if (pathname === '/api/products/import' && method === 'PUT') {
     requireAdmin(user);
@@ -3169,7 +3440,7 @@ async function routeApi(req, res, url) {
       for (const raw of body.products) {
         const id = Number(raw.id);
         if (!Number.isSafeInteger(id) || id < 1) continue;
-        const p = cleanProduct(raw, id);
+        const p = cleanProduct(raw, id, resolveProductSellerId(raw.sellerId));
         tx.run(id, JSON.stringify(p), now);
         changedIds.push(id);
       }
@@ -3180,29 +3451,38 @@ async function routeApi(req, res, url) {
   }
   const productMatch = pathname.match(/^\/api\/products\/(\d+)$/);
   if (productMatch && method === 'PUT') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-update', 30, 60_000);
     const id = Number(productMatch[1]);
     const previousProduct = getProduct(id);
     if (!previousProduct) return sendJson(res, 404, { error: 'Объявление не найдено' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    const previousSellerId = resolveProductSellerId(previousProduct.sellerId);
+    if (!isOwner && previousSellerId !== Number(user.id)) return sendJson(res, 403, { error: 'Можно изменять только собственные объявления' });
     const body = await readBody(req);
-    const product = cleanProduct(body.product, id);
+    if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
+    if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
+    const product = cleanProduct(body.product, id, previousSellerId);
     db.exec('BEGIN IMMEDIATE');
     try {
       saveProduct(product);
-      recordAdminAudit(user.id, 'product_updated', 'product', id, previousProduct, product);
+      if (isOwner) recordAdminAudit(user.id, 'product_updated', 'product', id, previousProduct, product);
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
-    return sendJson(res, 200, { product });
+    return sendJson(res, 200, { product: presentProduct(product) });
   }
   if (productMatch && method === 'DELETE') {
-    requireAdmin(user);
+    requireAuth(user);
+    checkRateLimit(req, 'products-delete', 20, 60_000);
     const id = Number(productMatch[1]);
     const previousProduct = getProduct(id);
     if (!previousProduct) return sendJson(res, 404, { error: 'Объявление не найдено' });
+    const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+    if (!isOwner && resolveProductSellerId(previousProduct.sellerId) !== Number(user.id)) return sendJson(res, 403, { error: 'Можно удалять только собственные объявления' });
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare('DELETE FROM products WHERE id=?').run(id);
-      recordAdminAudit(user.id, 'product_deleted', 'product', id, previousProduct, {});
+      if (isOwner) recordAdminAudit(user.id, 'product_deleted', 'product', id, previousProduct, {});
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     return sendJson(res, 200, { ok: true });
@@ -3246,20 +3526,23 @@ async function routeApi(req, res, url) {
       rows = db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id ORDER BY o.created_at DESC').all();
     } else if (user) {
       rows = guestHash
-        ? db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR o.guest_token_hash=? ORDER BY o.created_at DESC').all(user.id, guestHash)
-        : db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? ORDER BY o.created_at DESC').all(user.id);
+        ? db.prepare("SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR json_extract(o.data,'$.sellerId')=? OR o.guest_token_hash=? ORDER BY o.created_at DESC").all(user.id, user.id, guestHash)
+        : db.prepare("SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.user_id=? OR json_extract(o.data,'$.sellerId')=? ORDER BY o.created_at DESC").all(user.id, user.id);
     } else if (guestHash) {
       rows = db.prepare('SELECT o.id,o.data,o.user_id,u.email AS buyer_email FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE o.guest_token_hash=? ORDER BY o.created_at DESC').all(guestHash);
     } else rows = [];
-    const result = rows.map(r => ({ ...JSON.parse(r.data), buyerEmail: r.buyer_email || '' }));
+    const result = rows.map(r => {
+      const order = JSON.parse(r.data);
+      const isBuyer = Boolean(user && Number(r.user_id) === Number(user.id));
+      return { ...order, buyerUserId: r.user_id == null ? null : Number(r.user_id), buyerEmail: user?.role === 'admin' || isBuyer ? (r.buyer_email || '') : '' };
+    });
     return sendJson(res, 200, { orders: result });
   }
   if (pathname === '/api/orders' && method === 'POST') {
-    // New authenticated sessions cannot create account-linked purchases for two hours.
-    // Guest checkout is intentionally unaffected after logout.
-    if (user) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
     const body = await readBody(req, 16_000);
     const type = String(body.type || '');
+    // Financial purchases remain age-gated; community seller inquiries are not payments.
+    if (user && type !== 'service') requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
     const network = String(body.network || '');
     const wallet = String(body.wallet || '').trim();
     const buyerContact = String(body.buyerContact || '').trim().slice(0, 120);
@@ -3302,21 +3585,24 @@ async function routeApi(req, res, url) {
     } else if (type === 'service') {
       const product = getProduct(Number(body.productId));
       if (!product || !product.active || product.category === 'crypto') return sendJson(res, 404, { error: 'Товар или услуга не найдены' });
+      const sellerId = resolveProductSellerId(product.sellerId);
+      if (user && sellerId === OWNER_USER_ID) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
+      const sellerLabel = sellerId === OWNER_USER_ID ? 'Major' : String(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
       if (product.special === 'stars') {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, quantity, details: `${quantity} Stars → @${username}`, rubAmount: Math.round(quantity * 1.5) };
+        extra = { productId: product.id, productTitle: product.title, username, quantity, details: `${quantity} Stars → @${username}`, rubAmount: Math.round(quantity * 1.5), sellerId, sellerLabel };
       } else if (product.special === 'premium') {
         const months = Number(body.months);
         const premiumPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
         if (!Object.hasOwn(premiumPrices, months)) return sendJson(res, 400, { error: 'Выберите срок Premium: 3, 6, 12 или 24 месяца' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, months, details: `Telegram Premium ${months} мес. → @${username}`, rubAmount: premiumPrices[months] };
+        extra = { productId: product.id, productTitle: product.title, username, months, details: `Telegram Premium ${months} мес. → @${username}`, rubAmount: premiumPrices[months], sellerId, sellerLabel };
       } else {
         const details = String(body.details || 'Покупатель просит связаться для оформления заказа').trim().slice(0, 1000);
-        extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null };
+        extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null, sellerId, sellerLabel };
       }
       const serviceOrder = {
         id: randomOrderId(), type: 'service', ...extra, buyerContact, network: '—', wallet: username ? `@${username}` : '—',
@@ -3360,9 +3646,11 @@ async function routeApi(req, res, url) {
       }
     }
     if (method === 'POST' && action === 'complete') {
-      requireAdmin(user);
+      requireAuth(user);
+      const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
+      if (!isOwner && Number(order.sellerId) !== Number(user.id)) return sendJson(res, 403, { error: 'Завершить можно только заявку по собственному объявлению' });
       if (order.type !== 'service' || order.status !== 'new') return sendJson(res, 409, { error: 'Эту заявку нельзя завершить в текущем статусе' });
-      const completedOrder = transitionOrder(order, 'new', 'completed', 'fulfilledAt', user.id, 'admin');
+      const completedOrder = transitionOrder(order, 'new', 'completed', 'fulfilledAt', user.id, isOwner ? 'admin' : 'seller');
       if (!completedOrder) return sendJson(res, 409, { error: 'Статус заявки уже изменился' });
       return sendJson(res, 200, { order: completedOrder });
     }

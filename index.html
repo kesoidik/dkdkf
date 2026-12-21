@@ -4,21 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261221-solid-blue-background">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-  <!-- Live Berserk background video -->
-  <div class="bg-wrapper" aria-hidden="true">
-    <video class="bg-video" id="bgVideo" autoplay muted loop playsinline
-      preload="auto" disablepictureinpicture
-      poster="assets/berserker-bg.webp">
-      <source src="assets/berserker-bg.webm" type="video/webm">
-    </video>
-  </div>
-
-  <!-- Header: logo left, search + nav right (no solid bar over head) -->
+  <!-- Header: logo left, search + nav right -->
   <header class="header">
     <div class="container header-inner">
       <div class="logo">
@@ -108,6 +99,7 @@
               <button type="button" class="account-nav-button" data-account-tab="security" aria-current="false"><span class="account-nav-icon" aria-hidden="true">◇</span><span>Безопасность</span></button>
               <button type="button" class="account-nav-button" data-account-tab="sessions" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▣</span><span>Сессии</span></button>
               <button type="button" class="account-nav-button" data-account-tab="activity" aria-current="false"><span class="account-nav-icon" aria-hidden="true">≡</span><span>История безопасности</span></button>
+              <button type="button" class="account-nav-button" data-account-tab="listings" aria-current="false"><span class="account-nav-icon" aria-hidden="true">◇</span><span>Мои объявления</span></button>
               <button type="button" class="account-nav-button" data-account-tab="orders" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▤</span><span>Мои заказы</span></button>
             </nav>
             <main class="account-main" id="accountMain">
@@ -119,6 +111,7 @@
                   <button type="button" class="account-shortcut" data-account-tab="security"><span class="account-shortcut-icon">◇</span><strong>Безопасность</strong><span>Пароль, почта, 2FA и ключи доступа</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="sessions"><span class="account-shortcut-icon">▣</span><strong>Устройства и сессии</strong><span>Проверить активные входы и завершить лишние</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="activity"><span class="account-shortcut-icon">≡</span><strong>История безопасности</strong><span>Предупреждения и журнал входов</span></button>
+                  <button type="button" class="account-shortcut" data-account-tab="listings"><span class="account-shortcut-icon">◇</span><strong>Мои объявления</strong><span>Выставить товар и получать заявки покупателей</span></button>
                   <button type="button" class="account-shortcut" data-account-tab="orders"><span class="account-shortcut-icon">▤</span><strong>Мои заказы</strong><span>Статусы, детали и история заказов</span></button>
                 </div>
               </section>
@@ -307,6 +300,40 @@
               <p id="securityEventsStatus" role="status" aria-live="polite" style="color:var(--text-muted);font-size:.82rem;margin:10px 0;">Загрузка событий…</p>
               <div id="securityEventsList" style="display:grid;gap:8px;"></div>
             </div>
+              </section>
+              <section id="accountListingsPanel" class="account-tab-panel" data-account-panel="listings" hidden>
+                <div class="account-panel-heading">
+                  <h3>Мои объявления</h3>
+                  <p>Публикуйте свои товары и управляйте ими. На карточках указывается ваш ID продавца.</p>
+                </div>
+                <div class="seller-panel-toolbar">
+                  <div><strong>Ваши товары</strong><p id="sellerListingsStatus" class="seller-help">Уровень: Новичок · Лимит: 3 объявления.</p>
+                  <p class="seller-help">Новичок — 3 объявления. Надёжный продавец — 10 (от 3 продаж и 2 отзывов со средней оценкой 4,5). Топ-продавец — 30 (от 10 продаж и 5 отзывов со средней оценкой 4,7). Владелец — без ограничений. Уровень обновляется автоматически.</p></div>
+                  <button type="button" id="sellerNewProductBtn" class="btn btn-primary">+ Добавить товар</button>
+                </div>
+                <div id="sellerProductFormWrap" class="seller-form glass" hidden>
+                  <h3 id="sellerProductFormTitle">Новое объявление</h3>
+                  <form id="sellerProductForm">
+                    <div class="form-group"><label for="sellerProductServiceTitle">Название сервиса / приложения *</label><input id="sellerProductServiceTitle" maxlength="80" required placeholder="Например: Steam, Telegram, Discord"></div>
+                    <div class="form-row">
+                      <div class="form-group"><label for="sellerProductTitle">Название объявления *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Например: Аккаунт с играми"></div>
+                      <div class="form-group"><label for="sellerProductPrice">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="1" required placeholder="1500"></div>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="other">Другое</option></select></div>
+                      <div class="form-group"><label for="sellerProductActive">Публикация</label><select id="sellerProductActive"><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></div>
+                    </div>
+                    <div class="form-group"><label for="sellerProductDescription">Описание</label><textarea id="sellerProductDescription" rows="3" maxlength="4000" placeholder="Описание товара, состояние и условия продажи"></textarea></div>
+                    <div class="form-group"><label for="sellerProductImage">Ссылка на фото</label><input id="sellerProductImage" type="url" maxlength="2500" placeholder="https://..."></div>
+                    <div class="form-actions"><button type="submit" id="sellerProductSaveBtn" class="btn btn-primary">Сохранить</button><button type="button" id="sellerProductCancelBtn" class="btn btn-outline">Отмена</button></div>
+                  </form>
+                </div>
+                <div id="sellerListingsList" class="seller-listings-list"><p class="empty-state">Здесь появятся ваши объявления.</p></div>
+                <div class="seller-orders-section">
+                  <div class="seller-panel-toolbar"><div><strong>Заявки покупателей</strong><p class="seller-help">Контакты покупателей по вашим объявлениям.</p></div><button type="button" id="sellerOrdersRefreshBtn" class="btn btn-outline">Обновить</button></div>
+                  <div id="sellerOrdersList" class="seller-orders-list"><p class="empty-state">Новых заявок пока нет.</p></div>
+                </div>
+                <p class="seller-help">Для товаров сторонних продавцов оплата и доставка согласуются напрямую с продавцом. Общий кошелёк Berserk Market к таким объявлениям не относится.</p>
               </section>
               <section id="accountOrdersPanel" class="account-tab-panel" data-account-panel="orders" hidden><h3 style="margin:24px 0 12px;">Мои заказы</h3>
           <div id="myOrdersList"><p class="empty-state">Заказов пока нет.</p></div>
@@ -580,6 +607,7 @@
     <div class="modal-content glass">
       <button class="modal-close" id="modalClose">&times;</button>
       <div class="modal-body" id="modalBody"></div>
+      <div id="productReviews" class="product-reviews-host"></div>
     </div>
   </div>
 
@@ -617,6 +645,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261207-account-sections"></script>
+  <script src="app.js?v=20261221-playerok-catalog-cards"></script>
 </body>
 </html>

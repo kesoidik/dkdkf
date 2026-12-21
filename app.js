@@ -34,6 +34,10 @@ function getTonAddress() { return settings.tonAddress || DEFAULT_TON_ADDRESS; }
 let orders = [];
 let activePaymentPoll = null;
 let currentUser = null;
+let sellerProducts = [];
+let sellerProfile = null;
+let editingSellerProductId = null;
+let activeReviewProductId = null;
 
 // BERSERK_DEVICE_KEY_BINDING_V1: private keys are stored in this browser's IndexedDB.
 const BM_DEVICE_KEY_DB_NAME = 'berserk-market-device-keys-v1';
@@ -410,6 +414,7 @@ async function loadOrders() {
   orders = Array.isArray(data.orders) ? data.orders : [];
   if (isAdmin) renderOrdersTable();
   renderMyOrders();
+  renderSellerOrders();
   return orders;
 }
 
@@ -424,59 +429,33 @@ async function saveSettings() {
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
-
   let filtered = products.filter(p => p.active);
-
-  if (currentCategory !== 'all') {
-    filtered = filtered.filter(p => p.category === currentCategory);
-  }
-
+  if (currentCategory !== 'all') filtered = filtered.filter(p => p.category === currentCategory);
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(p =>
-      p.title.toLowerCase().includes(q) ||
-      (p.description || '').toLowerCase().includes(q)
-    );
+    filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
   }
-
-  if (filtered.length === 0) {
-    grid.innerHTML = '';
-    empty.style.display = 'block';
-    return;
-  }
-
+  if (filtered.length === 0) { grid.innerHTML = ''; empty.style.display = 'block'; return; }
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
-    <div class="product-card" data-id="${p.id}">
-      <div class="product-image">
-        ${p.image
-          ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" onerror="this.parentElement.innerHTML='🎮'">`
-          : getCategoryEmoji(p.category)}
+    <div class='product-card' data-id='${p.id}'>
+      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${escapeHtml(p.serviceTitle || p.title)}</div>
+      <div class='product-image'>
+        ${p.image ? `<img src='${escapeHtml(p.image)}' alt='${escapeHtml(p.title)}' onerror="this.parentElement.innerHTML='🎮'">` : getCategoryEmoji(p.category)}
       </div>
-      <div class="product-body">
-        <div class="product-category">${getCategoryName(p.category)}</div>
-        <div class="product-title">${escapeHtml(p.title)}</div>
-        <div class="product-price">${
-          p.special === 'stars' ? 'от 75 ₽' :
-          p.special === 'premium' ? 'от 1290 ₽' :
-          p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() :
-          (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') +
-          formatPrice(p.price) + ' <span>₽</span>'
-        }</div>
-        ${p.category === 'crypto' && getProductNetworks(p).length ? `<div style="margin-top:7px;color:var(--text-muted);font-size:0.76rem;">Сети: ${getProductNetworks(p).map(depositNetworkLabel).join(' · ')}</div>` : ''}
+      <div class='product-body'>
+        <div class='product-price'>${p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
+        <div class='product-seller'>ID владельца: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
+        <div class='product-reputation'>
+          <span class='seller-level seller-level-${escapeHtml(p.sellerLevel || 'beginner')}'>${escapeHtml(p.sellerLevelLabel || 'Новичок')}</span>
+          ${Number(p.sellerReviewCount)>0 ? `<span class='seller-rating'>★ ${Number(p.sellerRating).toFixed(1)} · ${Number(p.sellerReviewCount)} отзывов</span>` : '<span class="seller-rating">Новый продавец</span>'}
+          ${Number(p.productSalesCount)>0 ? `<span class='seller-sales'>Продано: ${Number(p.productSalesCount)}</span>` : ''}
+        </div>
       </div>
     </div>
   `).join('');
-
-  // Click handlers
-  grid.querySelectorAll('.product-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const id = parseInt(card.dataset.id);
-      openProductModal(id);
-    });
-  });
+  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', () => openProductModal(parseInt(card.dataset.id))));
 }
-
 function getCategoryName(cat) {
   const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
   return map[cat] || cat;
@@ -541,6 +520,7 @@ async function createServiceOrder({ product, username = '', quantity, months, de
   const order = result.order;
   orders.unshift(order);
   renderMyOrders();
+  renderSellerOrders();
   if (isAdmin) renderOrdersTable();
   return order;
 }
@@ -877,6 +857,7 @@ function setAccountTab(tab) {
     }
   });
   activeAccountTab = tab;
+  if (tab === 'listings' && currentUser) loadSellerWorkspace();
 }
 
 function setupAccount() {
@@ -885,6 +866,18 @@ function setupAccount() {
     if (!trigger || !document.getElementById('accountDashboard')?.contains(trigger)) return;
     setAccountTab(trigger.getAttribute('data-account-tab'));
   });
+  document.getElementById('sellerNewProductBtn')?.addEventListener('click', () => openSellerProductForm());
+  document.getElementById('sellerProductCancelBtn')?.addEventListener('click', closeSellerProductForm);
+  document.getElementById('sellerProductForm')?.addEventListener('submit', saveSellerProduct);
+  document.getElementById('sellerListingsList')?.addEventListener('click', handleSellerListingClick);
+  document.getElementById('sellerOrdersRefreshBtn')?.addEventListener('click', async () => {
+    const button = document.getElementById('sellerOrdersRefreshBtn');
+    if (button) button.disabled = true;
+    try { await loadOrders(); }
+    catch (error) { showToast(error.message || 'Не удалось обновить заявки', 'error'); }
+    finally { if (button) button.disabled = false; }
+  });
+
   document.getElementById('depositCreateBtn')?.addEventListener('click', createDepositRequest);
   document.getElementById('depositHistoryMoreBtn')?.addEventListener('click', loadMoreUserDeposits);
   ['userDepositPeriod','userDepositState','userDepositNetwork'].forEach(id => document.getElementById(id)?.addEventListener('change', loadDepositPanel));
@@ -996,7 +989,8 @@ function refreshAccountUI() {
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
-  if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Покупатель') : '';
+  if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Пользователь') : '';
+  if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
   if (currentUser) {
     loadAccountProfile();
@@ -1815,9 +1809,227 @@ function renderMyOrders() {
   const statusRu = { new: 'Заявка принята', awaiting_payment: 'Ожидает оплату GRAM', paid: 'GRAM получен · ожидает выдачи', usdt_sent: 'Токен отправлен', completed: 'Выполнено', cancelled: 'Отменён' };
   // GET /api/orders is already scoped by immutable user_id (and the guest-order token).
   // Do not filter by mutable email: that would hide guest-linked orders from the account.
-  const ownOrders = orders;
+  const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));
   if (!ownOrders.length) { container.innerHTML = '<p class="empty-state">У вас пока нет заказов.</p>'; return; }
   container.innerHTML = `<div class="admin-table-wrap glass"><table class="admin-table"><thead><tr><th>Заказ</th><th>Товар</th><th>Сеть</th><th>Сумма GRAM</th><th>Статус</th><th>История</th></tr></thead><tbody>${ownOrders.map(order => `<tr><td><code>${escapeHtml(order.id)}</code></td><td>${escapeHtml(order.productTitle || (order.type === 'usdt' ? 'USDT' : 'Крипто-заказ'))}${order.details ? `<br><small>${escapeHtml(order.details)}</small>` : ''}</td><td>${escapeHtml(depositNetworkLabel(order.network || '—'))}</td><td>${order.tonAmount ? `${formatTon(order.tonAmount)} GRAM` : (order.rubAmount ? `${formatPrice(order.rubAmount)} ₽` : '—')}</td><td>${statusRu[order.status] || escapeHtml(order.status)}</td><td><button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${order.id}')">Открыть</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+
+// ===================== COMMUNITY SELLER WORKSPACE =====================
+async function loadSellerWorkspace() {
+  if (!currentUser) return;
+  const status = document.getElementById('sellerListingsStatus');
+  if (status) status.textContent = 'Загружаем ваши объявления…';
+  try {
+    const data = await apiRequest('/api/seller/products');
+    sellerProducts = Array.isArray(data.products) ? data.products : [];
+    sellerProfile = data.sellerProfile || null;
+    renderSellerListings();
+    renderSellerOrders();
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить объявления.';
+    const list = document.getElementById('sellerListingsList');
+    if (list) list.innerHTML = '<p class="empty-state">Не удалось загрузить ваши объявления.</p>';
+  }
+}
+function renderSellerListings() {
+  const list = document.getElementById('sellerListingsList');
+  const status = document.getElementById('sellerListingsStatus');
+  if (!list) return;
+  if (!currentUser) { list.innerHTML = '<p class="empty-state">Войдите в аккаунт, чтобы продавать товары.</p>'; if (status) status.textContent = ''; return; }
+  const limit=sellerProfile?.listingLimit;
+  const level=sellerProfile?.levelLabel||'Новичок';
+  if (status) status.textContent = 'Уровень: '+level+' · Объявлений: '+sellerProducts.length+' / '+(limit==null?'∞':limit)+
+    (sellerProfile?.salesCount?' · Продаж: '+sellerProfile.salesCount:'')+
+    (sellerProfile?.reviewCount?' · Рейтинг: '+Number(sellerProfile.averageRating).toFixed(1)+' ('+sellerProfile.reviewCount+')':'');
+  const newButton=document.getElementById('sellerNewProductBtn');
+  if(newButton){newButton.disabled=limit!=null&&sellerProducts.length>=limit;newButton.title=newButton.disabled?'Достигнут лимит уровня '+level:'';}
+  if (!sellerProducts.length) {
+    list.innerHTML = '<p class="empty-state">У вас пока нет объявлений. Нажмите «Добавить товар», чтобы выставить первый.</p>';
+    return;
+  }
+  list.innerHTML = sellerProducts.map(product => {
+    const protectedListing = Boolean(product.special) || product.category === 'crypto';
+    const price = product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу';
+    return `
+      <article class="seller-listing">
+        <div class="seller-listing-main">
+          <div class="product-category">${escapeHtml(getCategoryName(product.category))}</div>
+          <strong>${escapeHtml(product.title)}</strong>
+          <div class="seller-listing-meta">#${product.id} · ${price} · <span class="${product.active ? 'seller-state-active' : 'seller-state-hidden'}">${product.active ? 'Опубликовано' : 'Скрыто'}</span></div>
+        </div>
+        <div class="seller-listing-actions">
+          ${protectedListing ? '<span class="form-hint">Управляется в админ-панели</span>' : `
+            <button type="button" class="btn btn-outline" data-seller-edit="${product.id}">Изменить</button>
+            <button type="button" class="btn btn-outline" data-seller-toggle="${product.id}">${product.active ? 'Скрыть' : 'Опубликовать'}</button>
+            <button type="button" class="btn btn-outline" data-seller-delete="${product.id}">Удалить</button>
+          `}
+        </div>
+      </article>`;
+  }).join('');
+}
+function openSellerProductForm(product = null) {
+  const wrap = document.getElementById('sellerProductFormWrap');
+  const form = document.getElementById('sellerProductForm');
+  if (!wrap || !form) return;
+  editingSellerProductId = product ? Number(product.id) : null;
+  document.getElementById('sellerProductFormTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
+  document.getElementById('sellerProductTitle').value = product?.title || '';
+  document.getElementById('sellerProductServiceTitle').value = product?.serviceTitle || product?.title || '';
+  document.getElementById('sellerProductPrice').value = product?.price ?? '';
+  document.getElementById('sellerProductCategory').value = product?.category || 'games';
+  document.getElementById('sellerProductDescription').value = product?.description || '';
+  document.getElementById('sellerProductImage').value = product?.image && !String(product.image).startsWith('data:') ? product.image : '';
+  document.getElementById('sellerProductActive').value = product ? String(product.active !== false) : 'true';
+  wrap.hidden = false;
+  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function closeSellerProductForm() {
+  const wrap = document.getElementById('sellerProductFormWrap');
+  const form = document.getElementById('sellerProductForm');
+  if (wrap) wrap.hidden = true;
+  if (form) form.reset();
+  editingSellerProductId = null;
+}
+async function saveSellerProduct(event) {
+  event.preventDefault();
+  const title = document.getElementById('sellerProductTitle').value.trim();
+  const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
+  const price = Number(document.getElementById('sellerProductPrice').value);
+  const category = document.getElementById('sellerProductCategory').value;
+  const description = document.getElementById('sellerProductDescription').value.trim();
+  const image = document.getElementById('sellerProductImage').value.trim();
+  const active = document.getElementById('sellerProductActive').value === 'true';
+  if (!title || title.length > 120 || !serviceTitle || serviceTitle.length > 80 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
+    showToast('Проверьте название и цену товара.', 'error');
+    return;
+  }
+  if (image && !/^https?:\/\//i.test(image)) {
+    showToast('Для фото укажите ссылку, начинающуюся с http:// или https://.', 'error');
+    return;
+  }
+  const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
+  const product = { ...(existing || {}), title, serviceTitle, price, category, description, image, active };
+  const button = document.getElementById('sellerProductSaveBtn');
+  if (button) button.disabled = true;
+  try {
+    const endpoint = editingSellerProductId ? '/api/products/' + editingSellerProductId : '/api/products';
+    const result = await apiRequest(endpoint, { method: editingSellerProductId ? 'PUT' : 'POST', body: JSON.stringify({ product }) });
+    showToast(editingSellerProductId ? 'Объявление обновлено' : 'Товар опубликован', 'success');
+    closeSellerProductForm();
+    await loadSellerWorkspace();
+    await refreshProducts();
+  } catch (error) {
+    showToast(error.message || 'Не удалось сохранить объявление.', 'error');
+  } finally { if (button) button.disabled = false; }
+}
+async function handleSellerListingClick(event) {
+  const button = event.target.closest('button[data-seller-edit],button[data-seller-toggle],button[data-seller-delete]');
+  if (!button) return;
+  const id = Number(button.getAttribute('data-seller-edit') || button.getAttribute('data-seller-toggle') || button.getAttribute('data-seller-delete'));
+  if (!Number.isSafeInteger(id) || id < 1) return;
+  const product = sellerProducts.find(item => Number(item.id) === id);
+  if (!product) return;
+  if (button.hasAttribute('data-seller-edit')) { openSellerProductForm(product); return; }
+  if (button.hasAttribute('data-seller-delete')) {
+    if (!window.confirm('Удалить объявление «' + product.title + '»?')) return;
+    button.disabled = true;
+    try {
+      await apiRequest('/api/products/' + id, { method: 'DELETE' });
+      await loadSellerWorkspace();
+      await refreshProducts();
+      showToast('Объявление удалено', 'success');
+    } catch (error) { showToast(error.message || 'Не удалось удалить объявление.', 'error'); button.disabled = false; }
+    return;
+  }
+  button.disabled = true;
+  try {
+    await apiRequest('/api/products/' + id, { method: 'PUT', body: JSON.stringify({ product: { ...product, active: !product.active } }) });
+    await loadSellerWorkspace();
+    await refreshProducts();
+  } catch (error) { showToast(error.message || 'Не удалось изменить публикацию.', 'error'); button.disabled = false; }
+}
+function renderSellerOrders() {
+  const list = document.getElementById('sellerOrdersList');
+  if (!list) return;
+  if (!currentUser) { list.innerHTML = '<p class="empty-state">Войдите в аккаунт, чтобы получать заявки.</p>'; return; }
+  const incoming = orders.filter(order => Number(order.sellerId) === Number(currentUser.id));
+  if (!incoming.length) { list.innerHTML = '<p class="empty-state">Заявок по вашим объявлениям пока нет.</p>'; return; }
+  const states = { new: 'Новая заявка', completed: 'Выполнено', cancelled: 'Отменено' };
+  list.innerHTML = incoming.map(order => `
+    <article class="seller-order">
+      <div class="seller-order-head"><strong>${escapeHtml(order.productTitle || 'Объявление')}</strong><span>${escapeHtml(states[order.status] || order.status)}</span></div>
+      <div class="seller-listing-meta">Заказ ${escapeHtml(order.id)} · ${new Date(Number(order.createdAt)).toLocaleString()}</div>
+      <div class="seller-order-contact">Контакт покупателя: <strong>${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
+      ${order.details ? `<p>${escapeHtml(order.details)}</p>` : ''}
+      ${order.buyerUserId ? `<div class="seller-listing-meta">ID покупателя: ${Number(order.buyerUserId)}</div>` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
+      <div class="seller-listing-actions">
+        <button type="button" class="btn btn-outline" onclick="showOrderHistory('${escapeHtml(order.id)}')">История</button>
+        ${order.status === 'new' ? `<button type="button" class="btn btn-primary" data-seller-order-complete="${escapeHtml(order.id)}">Отметить выполненным</button>` : ''}
+      </div>
+    </article>`);
+  list.querySelectorAll('[data-seller-order-complete]').forEach(button => button.addEventListener('click', async () => {
+    const id = button.getAttribute('data-seller-order-complete');
+    button.disabled = true;
+    try {
+      await apiRequest('/api/orders/' + encodeURIComponent(id) + '/complete', { method: 'POST', body: '{}' });
+      await loadOrders();
+      showToast('Заявка отмечена выполненной', 'success');
+    } catch (error) { showToast(error.message || 'Не удалось завершить заявку.', 'error'); button.disabled = false; }
+  }));
+}
+
+// ===================== PRODUCT REVIEWS =====================
+function reviewStars(rating){
+ const n=Math.max(0,Math.min(5,Number(rating)||0));
+ return '<span class="review-stars" aria-label="'+n+' из 5">'+'★'.repeat(n)+'<span>'+'☆'.repeat(5-n)+'</span></span>';
+}
+function reviewTextHtml(value){
+ return escapeHtml(String(value||'')).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+async function loadProductReviews(productId){
+ activeReviewProductId=Number(productId);const root=document.getElementById('productReviews');if(!root)return;
+ root.innerHTML='<p class="seller-help">Загружаем отзывы…</p>';
+ try{const data=await apiRequest('/api/products/'+productId+'/reviews');if(activeReviewProductId===Number(productId))renderProductReviews(productId,data);}
+ catch{if(activeReviewProductId===Number(productId))root.innerHTML='<p class="seller-help">Не удалось загрузить отзывы.</p>';}
+}
+function renderProductReviews(productId,data){
+ const root=document.getElementById('productReviews');if(!root)return;
+ const summary=data.summary||{count:0,average:0};
+ const cards=(data.reviews||[]).map(r=>{
+  const media=(r.attachments||[]).map(f=>f.type.startsWith('video/')
+   ?'<video class="review-media" controls preload="metadata" src="'+escapeHtml(f.url)+'"></video>'
+   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name)+'"></a>').join('');
+  return '<article class="review-card"><div class="review-card-head"><strong>User #'+Number(r.userId)+'</strong>'+reviewStars(r.rating)+'<time>'+new Date(Number(r.createdAt)).toLocaleDateString()+'</time></div>'+
+   (r.body?'<p class="review-body">'+reviewTextHtml(r.body)+'</p>':'')+(media?'<div class="review-media-grid">'+media+'</div>':'')+'</article>';
+ }).join('');
+ const form=data.canReview?'<form id="productReviewForm" class="review-form"><h4>Оставить отзыв о покупке</h4>'+
+  '<label for="reviewRating">Ваша оценка</label><select id="reviewRating" required><option value="5">★★★★★ — Отлично</option><option value="4">★★★★☆ — Хорошо</option><option value="3">★★★☆☆ — Нормально</option><option value="2">★★☆☆☆ — Плохо</option><option value="1">★☆☆☆☆ — Ужасно</option></select>'+
+  '<label for="reviewText">Текст и ссылки</label><textarea id="reviewText" maxlength="3000" rows="4" placeholder="Расскажите о покупке…"></textarea>'+
+  '<label for="reviewFiles">До 5 фото или одно видео MP4 до 30 секунд</label><input id="reviewFiles" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" multiple>'+
+  '<p class="seller-help">До 4 МБ на фото, до 24 МБ на видео. В одном отзыве — фото или видео.</p><button class="btn btn-primary" type="submit" id="reviewSubmitBtn">Опубликовать отзыв</button></form>'
+  :'<p class="review-gate">'+escapeHtml(data.reason||'Отзыв пока недоступен.')+'</p>';
+ root.innerHTML='<section class="product-reviews-section"><div class="review-section-head"><h3>Отзывы покупателей</h3><div>'+
+  (summary.count?reviewStars(Math.round(Number(summary.average)))+' <strong>'+Number(summary.average).toFixed(1)+'/5</strong>':'Пока нет отзывов')+
+  ' <span class="seller-help">('+Number(summary.count)+')</span></div></div>'+form+
+  '<div class="review-list">'+(cards||'<p class="seller-help">Пока нет отзывов.</p>')+'</div></section>';
+ document.getElementById('productReviewForm')?.addEventListener('submit',e=>submitProductReview(e,productId));
+ document.getElementById('reviewFiles')?.addEventListener('change',e=>{
+  const files=[...e.target.files],ok=files.length<=5&&(files.every(f=>f.type.startsWith('image/'))||(files.length===1&&files[0].type==='video/mp4'));
+  if(!ok){e.target.value='';showToast('Выберите до 5 фото или одно MP4-видео.','error');return;}
+  if(files.some(f=>f.size>(f.type==='video/mp4'?24:4)*1024*1024)){e.target.value='';showToast('Файл превышает допустимый размер.','error');}
+ });
+}
+function fileAsDataUrl(file){
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({name:file.name,type:file.type,data:reader.result});reader.onerror=()=>reject(new Error('Не удалось прочитать файл '+file.name));reader.readAsDataURL(file);});
+}
+async function submitProductReview(event,productId){
+ event.preventDefault();const button=document.getElementById('reviewSubmitBtn'),files=[...(document.getElementById('reviewFiles')?.files||[])];if(button)button.disabled=true;
+ try{
+  const attachments=await Promise.all(files.map(fileAsDataUrl));
+  await apiRequest('/api/products/'+productId+'/reviews',{method:'POST',body:JSON.stringify({rating:Number(document.getElementById('reviewRating').value),text:document.getElementById('reviewText').value,attachments})});
+  showToast('Отзыв опубликован','success');await loadProductReviews(productId);
+ }catch(e){showToast(e.message||'Не удалось опубликовать отзыв','error');if(button)button.disabled=false;}
 }
 
 // ===================== ADMIN =====================
@@ -2860,6 +3072,31 @@ function openProductModal(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
   const body = document.getElementById('modalBody');
+  loadProductReviews(id);
+
+  // Community listings are inquiry-only; site-owner payment settings never apply to them.
+  if (p.sellerLabel && p.sellerLabel !== 'Major') {
+    body.innerHTML = `
+      <div style="text-align:center;margin-bottom:18px;font-size:2.6rem;">${p.image ? `<img src="${escapeHtml(p.image)}" alt="" style="max-width:100%;max-height:190px;border-radius:10px;">` : getCategoryEmoji(p.category)}</div>
+      <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
+      <h2 style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
+      <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
+      <div class="product-price" style="margin-bottom:14px;">${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу'}</div>
+      <p style="color:var(--text-muted);line-height:1.6;margin-bottom:14px;">${escapeHtml(p.description || 'Нет описания')}</p>
+      <p style="color:var(--text-muted);font-size:.84rem;margin-bottom:14px;">Это объявление стороннего продавца. Оплату, наличие и доставку необходимо согласовать непосредственно с продавцом. Не переводите средства на общий кошелёк сайта по этому объявлению.</p>
+      <button class="btn btn-primary" style="width:100%;" id="communitySellerContactBtn">Отправить заявку продавцу</button>
+    `;
+    document.getElementById('productModal').classList.add('open');
+    document.getElementById('communitySellerContactBtn').addEventListener('click', async () => {
+      const buyerContact = requestBuyerContact(); if (!buyerContact) return;
+      try {
+        const order = await createServiceOrder({ product: p, buyerContact, details: 'Покупатель отправил заявку. Свяжитесь для уточнения наличия, оплаты и доставки.' });
+        showToast('Заявка ' + order.id + ' отправлена продавцу', 'success');
+        closeModal();
+      } catch (error) { showToast(error.message || 'Не удалось отправить заявку.', 'error'); }
+    });
+    return;
+  }
 
   if (p.special === 'stars') {
     body.innerHTML = `
@@ -3402,3 +3639,237 @@ window.quickPrice = quickPrice;
 window.toggleActive = toggleActive;
 window.deleteProduct = deleteProduct;
 window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDeposit;
+
+function getCategoryName(cat) {
+  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
+  return map[cat] || cat;
+}
+
+function getCategoryEmoji(cat) {
+  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮' };
+  return map[cat] || '📦';
+}
+
+function formatPrice(n) {
+  return new Intl.NumberFormat('ru-RU').format(n);
+}
+function formatTon(n) {
+  return new Intl.NumberFormat('ru-RU', {
+    maximumFractionDigits: 4
+  }).format(Number(n) || 0);
+}
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function requestBuyerContact() {
+  const previous = localStorage.getItem('bm_buyer_contact') || '';
+  const value = window.prompt('Оставьте контакт для связи по заказу (Telegram @username, email или телефон):', previous);
+  if (value === null) return '';
+  const contact = value.trim().slice(0, 120);
+  if (contact.length < 3) { showToast('Укажите корректный контакт для связи', 'error'); return ''; }
+  localStorage.setItem('bm_buyer_contact', contact);
+  return contact;
+}
+
+async function createUsdtOrder({ usd, network, wallet, buyerContact }) {
+  const result = await apiRequest('/api/orders', {
+    method: 'POST', body: JSON.stringify({ type: 'usdt', usd, network, wallet, buyerContact })
+  });
+  const order = result.order;
+  orders.unshift(order);
+  renderMyOrders();
+  return order;
+}
+
+async function createCryptoProductOrder({ product, network, wallet, buyerContact }) {
+  const result = await apiRequest('/api/orders', {
+    method: 'POST', body: JSON.stringify({ type: 'crypto_product', productId: product.id, network, wallet, buyerContact })
+  });
+  const order = result.order;
+  orders.unshift(order);
+  renderMyOrders();
+  return order;
+}
+
+async function createServiceOrder({ product, username = '', quantity, months, details, buyerContact }) {
+  const result = await apiRequest('/api/orders', {
+    method: 'POST', body: JSON.stringify({ type: 'service', productId: product.id, username, quantity, months, details, buyerContact })
+  });
+  const order = result.order;
+  orders.unshift(order);
+  renderMyOrders();
+  renderSellerOrders();
+  if (isAdmin) renderOrdersTable();
+  return order;
+}
+
+async function updateOrder(id, patch) {
+  const result = await apiRequest(`/api/orders/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify(patch)
+  });
+  const updated = result.order;
+  const index = orders.findIndex(order => order.id === id);
+  if (index >= 0) orders[index] = updated; else orders.unshift(updated);
+  if (isAdmin) renderOrdersTable();
+  renderMyOrders();
+  return updated;
+}
+
+function stopPaymentPoll() {
+  if (activePaymentPoll) {
+    clearInterval(activePaymentPoll);
+    activePaymentPoll = null;
+  }
+}
+
+function startPaymentPoll(orderId, onPaid, onTick) {
+  stopPaymentPoll();
+  const order = orders.find(o => o.id === orderId);
+  if (!order) return;
+  let tries = 0;
+  let checking = false;
+  const tick = async () => {
+    if (checking) return;
+    checking = true;
+    tries++;
+    if (onTick) onTick(tries);
+    try {
+      const data = await apiRequest(`/api/orders/${encodeURIComponent(orderId)}/check-payment`, { method: 'POST' });
+      const updated = data.order;
+      const index = orders.findIndex(o => o.id === orderId);
+      if (index >= 0) orders[index] = updated;
+      else orders.unshift(updated);
+      renderMyOrders();
+      if (updated.status === 'paid' || updated.status === 'usdt_sent') {
+        stopPaymentPoll();
+        if (onPaid) onPaid({ hash: updated.txHash, valueTon: updated.tonAmount });
+      }
+    } catch (e) {
+      console.warn('server payment check', e);
+      if (onTick) onTick(tries, e.message || 'ошибка сети');
+    } finally {
+      checking = false;
+    }
+    if (tries > 120) stopPaymentPoll();
+  };
+  tick();
+  activePaymentPoll = setInterval(tick, 7000);
+}
+
+function renderOrdersTable() {
+  const tbody = document.getElementById('ordersTableBody');
+  const empty = document.getElementById('ordersEmpty');
+  if (!tbody) return;
+  if (!orders.length) {
+    tbody.innerHTML = '';
+    if (empty) empty.style.display = 'block';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+  const statusRu = {
+    new: 'Новая заявка',
+    awaiting_payment: 'Ждёт GRAM',
+    paid: 'GRAM получен',
+    usdt_sent: 'Токен отправлен',
+    completed: 'Выполнено',
+    cancelled: 'Отменён'
+  };
+  tbody.innerHTML = orders.map(o => `
+    <tr>
+      <td><code>${escapeHtml(o.id)}</code>${o.memo ? `<br><span style="font-size:0.7rem;color:var(--accent);">MEMO ${escapeHtml(o.memo)}</span>` : ''}</td>
+      <td>${escapeHtml(o.productTitle || (o.type === 'usdt' ? 'Покупка USDT' : 'Крипто-товар'))}${o.type === 'usdt' ? `<br>$${formatPrice(o.usd)}` : ''}${o.rubAmount ? `<br>${formatPrice(o.rubAmount)} ₽` : ''}${o.details ? `<br><small>${escapeHtml(o.details)}</small>` : ''}<br><small>${escapeHtml(o.buyerEmail || 'Гость')}</small><br><small>Связь: ${escapeHtml(o.buyerContact || '—')}</small></td>
+      <td>${escapeHtml(o.network || '—')}</td>
+      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(o.wallet || '—')}"><code style="font-size:0.75rem;">${escapeHtml(o.wallet || '—')}</code></td>
+      <td>${o.tonAmount ? `${formatTon(o.tonAmount)} GRAM` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
+      <td>${statusRu[o.status] || o.status}</td>
+      <td style="white-space:nowrap;">
+        ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="completeServiceOrder('${o.id}')">Выполнено</button>` : ''}
+        ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="markUsdtSent('${o.id}')">Токен отправлен</button>` : ''}
+        ${o.status === 'awaiting_payment' ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="verifyOrderTon('${o.id}')">Проверить GRAM</button>` : ''}
+        ${o.txHash ? `<span style="font-size:0.7rem;color:var(--text-muted);">tx</span>` : ''}
+        <button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${o.id}')">История</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+window.markUsdtSent = async function(id) {
+  try { await updateOrder(id, { status: 'usdt_sent' }); showToast('Заказ отмечен: токен отправлен', 'success'); }
+  catch (error) { showToast(error.message, 'error'); }
+};
+
+window.completeServiceOrder = async function(id) {
+  try {
+    const result = await apiRequest(`/api/orders/${encodeURIComponent(id)}/complete`, { method: 'POST', body: '{}' });
+    const index = orders.findIndex(order => order.id === id);
+    if (index >= 0) orders[index] = result.order;
+    renderOrdersTable();
+    renderMyOrders();
+    showToast('Заявка отмечена выполненной', 'success');
+  } catch (error) { showToast(error.message, 'error'); }
+};
+
+window.verifyOrderTon = async function(id) {
+  try {
+    const data = await apiRequest(`/api/orders/${encodeURIComponent(id)}/check-payment`, { method: 'POST' });
+    const updated = data.order;
+    const index = orders.findIndex(item => item.id === id);
+    if (index >= 0) orders[index] = updated;
+    renderOrdersTable();
+    renderMyOrders();
+    if (updated.status === 'paid' || updated.status === 'usdt_sent') showToast('GRAM-платёж подтверждён сервером по блокчейну', 'success');
+    else showToast('Транзакция с точной суммой и MEMO пока не найдена', 'error');
+  } catch (error) {
+    showToast('Ошибка проверки GRAM: ' + (error.message || 'неизвестная ошибка'), 'error');
+  }
+};
+
+function renderContactLinks() {
+  const container=document.getElementById('contactLinksList'); if(!container) return;
+  const links=settings.contactLinks||[];
+  container.innerHTML=links.length ? links.map(item=>`<a class="contact-link-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(item.label)}</span><span aria-hidden="true">›</span></a>`).join('') : '<p class="empty-state">Ссылки для связи пока не добавлены.</p>';
+}
+
+// ===================== NAVIGATION =====================
+function setupNavigation() {
+  document.getElementById('contactLinksNav')?.addEventListener('click', (e) => { e.preventDefault(); renderContactLinks(); document.getElementById('contactLinksModal')?.classList.add('open'); });
+  document.getElementById('contactLinksClose')?.addEventListener('click', () => document.getElementById('contactLinksModal')?.classList.remove('open'));
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      const page = link.dataset.page;
+      navigateTo(page);
+    });
+  });
+}
+
+// ===================== FILTERS & SEARCH =====================
+function setupFilters() {
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentCategory = btn.dataset.category;
+      renderProducts();
+    });
+  });
+}
+
+function setupSearch() {
+  const input = document.getElementById('searchInput');
+  let timeout;
+  input.addEventListener('input', () => {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => {
+      searchQuery = input.value.trim();
+      renderProducts();
+    }, 250);
+  });
+}
+
