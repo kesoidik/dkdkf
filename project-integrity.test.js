@@ -29,8 +29,11 @@ test('deposit and admin endpoints remain wired to the frontend', () => {
   assert.ok(app.includes('const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));'), 'buyer history must exclude incoming seller requests');
   assert.ok(server.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_payment_amount_unique'), 'deposit amount index must be idempotent');
   assert.ok(server.includes('users_primary_email_not_backup_insert'), 'primary and backup emails must not overlap');
-  assert.ok(server.includes('UNIQUE(user_id, product_id)'), 'one review per user and product must be enforced by SQLite');
-  assert.ok(server.includes('reviewPurchaseFor(user.id,productId)'), 'reviews require a completed purchase by the author');
+  assert.ok(!/UNIQUE\\s*\\(\\s*user_id\\s*,\\s*product_id\\s*\\)/i.test(server.slice(0, server.indexOf('// BERSERK_DEPOSIT_PAYMENT_AMOUNT_V1:'))), 'reviews must not be unique per user and product');
+  assert.ok(server.includes('order_id TEXT NOT NULL UNIQUE REFERENCES orders(id)'), 'one review per purchase must be enforced by SQLite');
+  assert.ok(server.includes('NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)'), 'review eligibility must exclude purchases already reviewed');
+  assert.ok(server.includes('BERSERK_REVIEW_PER_PURCHASE_V2'), 'existing databases must migrate away from one-review-per-product uniqueness');
+  assert.ok(server.includes('reviewPurchaseFor(user.id,productId)'), 'reviews require an unused completed purchase by the author');
   assert.ok(server.includes('mp4DurationSeconds(buffer)'), 'MP4 duration must be checked on the server');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS review_media'), 'review media must be stored persistently');
   assert.ok(app.includes('function loadProductReviews(productId)'), 'product modal must load reviews');
