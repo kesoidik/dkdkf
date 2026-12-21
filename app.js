@@ -524,6 +524,8 @@ function syncAiProductFields(kind) {
   const seller = kind === 'seller', category = document.getElementById(seller ? 'sellerProductCategory' : 'productCategory'), tariff = document.getElementById(seller ? 'sellerProductAiTariff' : 'productAiTariff'), price = document.getElementById(seller ? 'sellerProductPrice' : 'productPrice'), box = document.getElementById(seller ? 'sellerAiProductFields' : 'adminAiProductFields');
   if (!category || !price || !box) return;
   const visible = category.value === 'ai'; if (seller) box.hidden = !visible; else box.style.display = visible ? 'block' : 'none';
+  const modelInput = document.getElementById(seller ? 'sellerProductAiModel' : 'productAiModel');
+  if (modelInput) { modelInput.disabled = !visible; modelInput.required = visible; }
   if (visible && tariff && tariff.value === 'FREE') { price.value = '0'; price.disabled = true; } else price.disabled = false;
 }
 function validateAiFileSelection(inputId, statusId) {
@@ -558,7 +560,7 @@ function renderAiProductModal(product, body) {
   if (canDownload) actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' + (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
   else if (pending) actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button><p class="ai-product-notice">Заявка отправлена. После получения оплаты продавец подтвердит заказ, и здесь появится скачивание.</p>';
   else actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' + formatPrice(product.price) + ' ₽</button>';
-  body.innerHTML = '<div class="product-modal-service-visual">' + getProductImageMarkup(product, 'modal') + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
+  body.innerHTML = '<div class="product-modal-service-visual">' + getProductImageMarkup(product, 'modal') + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
   document.getElementById('productModal').classList.add('open');
   document.getElementById('aiProductDownloadBtn')?.addEventListener('click', () => downloadAiProductFile(product));
   document.getElementById('aiProductRefreshBtn')?.addEventListener('click', async () => { const button = document.getElementById('aiProductRefreshBtn'); if (button) button.disabled = true; try { await loadOrders(); renderAiProductModal(product, body); } catch (error) { showToast(error.message || 'Не удалось обновить заказ.', 'error'); } });
@@ -2042,6 +2044,7 @@ function openSellerProductForm(product = null) {
   document.getElementById('sellerProductPrice').value = product?.price ?? '';
   document.getElementById('sellerProductCategory').value = product?.category || 'games';
   document.getElementById('sellerProductAiTariff').value = product?.aiTariff || 'FREE';
+  document.getElementById('sellerProductAiModel').value = product?.aiModel || '';
   document.getElementById('sellerProductAiFile').value = '';
   document.getElementById('sellerProductAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите текстовый файл до 2 МБ. Для PRO/MAX продавец подтверждает получение оплаты вручную.';
   syncAiProductFields('seller');
@@ -2064,6 +2067,7 @@ async function saveSellerProduct(event) {
   const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
   const category = document.getElementById('sellerProductCategory').value;
   const aiTariff = category === 'ai' ? document.getElementById('sellerProductAiTariff').value : '';
+  const aiModel = category === 'ai' ? document.getElementById('sellerProductAiModel').value.trim() : '';
   const price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('sellerProductPrice').value);
   const description = document.getElementById('sellerProductDescription').value.trim();
   const image = document.getElementById('sellerProductImage').value.trim();
@@ -2077,9 +2081,11 @@ async function saveSellerProduct(event) {
     return;
   }
   const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
+  if (category === 'ai' && !aiModel) { showToast('Укажите модель ИИ, для которой предназначен продукт.', 'error'); return; }
+  if (category === 'ai' && aiModel.length > 80) { showToast('Название модели должно быть не длиннее 80 символов.', 'error'); return; }
   if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
   if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
-  const product = { ...(existing || {}), title, serviceTitle, price, category, ...(category === 'ai' ? { aiTariff } : {}), description, image, active };
+  const product = { ...(existing || {}), title, serviceTitle, price, category, ...(category === 'ai' ? { aiTariff, aiModel } : {}), description, image, active };
   const button = document.getElementById('sellerProductSaveBtn');
   if (button) button.disabled = true;
   try {
@@ -2595,6 +2601,7 @@ function openForm(product = null) {
   if (tonField) tonField.value = product && product.priceTon != null ? product.priceTon : '';
   document.getElementById('productCategory').value = product ? product.category : 'games';
   document.getElementById('productAiTariff').value = product?.aiTariff || 'FREE';
+  document.getElementById('productAiModel').value = product?.aiModel || '';
   document.getElementById('productAiFile').value = '';
   document.getElementById('productAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
   syncAiProductFields('admin');
@@ -2719,6 +2726,7 @@ async function saveProduct(e) {
   const title = document.getElementById('productTitle').value.trim();
   const category = document.getElementById('productCategory').value;
   const aiTariff = category === 'ai' ? document.getElementById('productAiTariff').value : '';
+  const aiModel = category === 'ai' ? document.getElementById('productAiModel').value.trim() : '';
   const price = category === 'ai' && aiTariff === 'FREE' ? 0 : parseInt(document.getElementById('productPrice').value, 10);
   const priceTonRaw = document.getElementById('productPriceTon')?.value;
   const priceTon = priceTonRaw !== undefined && priceTonRaw !== '' ? parseFloat(priceTonRaw) : null;
@@ -2735,6 +2743,8 @@ async function saveProduct(e) {
     image = urlVal;
   }
 
+  if (category === 'ai' && !aiModel) { showToast('Укажите модель ИИ, для которой предназначен продукт.', 'error'); return; }
+  if (category === 'ai' && aiModel.length > 80) { showToast('Название модели должно быть не длиннее 80 символов.', 'error'); return; }
   if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
   if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
   if (!title || isNaN(price) || price < 0) {
@@ -2751,7 +2761,7 @@ async function saveProduct(e) {
   }
 
   const existing = editingId ? (products.find(p => p.id === editingId) || {}) : {};
-  const payload = { ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category, ...(category === 'ai' ? { aiTariff } : {}), networks, active, description, image };
+  const payload = { ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category, ...(category === 'ai' ? { aiTariff, aiModel } : {}), networks, active, description, image };
   if (existing.special === 'usdt') {
     if (category !== 'crypto') { showToast('Объявление обмена USDT должно оставаться в категории «Крипто».', 'error'); return; }
     const exchangeEnabled = !!document.getElementById('exchangeEnabled')?.checked, exchangeMinUsd = Number(document.getElementById('exchangeMinUsd')?.value), exchangeBaseTon = Number(document.getElementById('exchangeBaseTon')?.value), exchangeRateTon = Number(document.getElementById('exchangeRateTon')?.value);
