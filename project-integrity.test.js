@@ -12,13 +12,26 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-product-reviews"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-playerok-catalog-cards"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
 });
 
+test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
+  const app = read('app.js'), css = read('style.css'), html = read('index.html');
+  const start = app.indexOf('function renderProducts()');
+  const end = app.indexOf('\\nfunction getCategoryName', start);
+  const render = app.slice(start, end);
+  assert.ok(render.indexOf('product-service-title') < render.indexOf('product-image'));
+  assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
+  assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
+  assert.ok(render.includes('p.serviceTitle || p.title'));
+  assert.ok(html.includes('id="sellerProductServiceTitle"'));
+  assert.match(css, /grid-template-columns:repeat\\(5,minmax\\(0,1fr\\)\\)/);
+  assert.ok(css.includes('@media (max-width:1023px)'));
+});
 test('deposit and admin endpoints remain wired to the frontend', () => {
   const server = read('server.js'), app = read('app.js'), html = read('index.html');
   for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
