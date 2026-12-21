@@ -79,6 +79,26 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id);
   CREATE INDEX IF NOT EXISTS idx_orders_guest_token_hash ON orders(guest_token_hash);
+  CREATE TABLE IF NOT EXISTS product_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+    body TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    UNIQUE(user_id, product_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_reviews_product ON product_reviews(product_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS review_media (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL REFERENCES product_reviews(id) ON DELETE CASCADE,
+    mime_type TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_review_media_review ON review_media(review_id, id);
   CREATE TABLE IF NOT EXISTS order_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -1778,6 +1798,64 @@ function cleanDepositWallets(raw) {
     return { network, asset, address, ...(tokenAddress ? { tokenAddress } : {}), ...(assetDecimals !== null ? { decimals: assetDecimals } : {}), enabled: item?.enabled !== false };
   });
 }
+// BERSERK_PRODUCT_REVIEWS_V1: verified-purchase reviews and bounded media.
+function mp4DurationSeconds(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 24 || buffer.toString('ascii',4,8)!=='ftyp') return null;
+  let moovStart=-1,moovEnd=-1;
+  for(let o=0;o+8<=buffer.length;){
+    let size=buffer.readUInt32BE(o),h=8;
+    if(size===1){if(o+16>buffer.length)return null;const n=buffer.readBigUInt64BE(o+8);if(n>BigInt(Number.MAX_SAFE_INTEGER))return null;size=Number(n);h=16;}
+    else if(size===0)size=buffer.length-o;
+    if(size<h||o+size>buffer.length)return null;
+    if(buffer.toString('ascii',o+4,o+8)==='moov'){moovStart=o+h;moovEnd=o+size;break;}o+=size;
+  }
+  if(moovStart<0)return null;
+  for(let o=moovStart;o+8<=moovEnd;){
+    let size=buffer.readUInt32BE(o),h=8;
+    if(size===1){if(o+16>moovEnd)return null;const n=buffer.readBigUInt64BE(o+8);if(n>BigInt(Number.MAX_SAFE_INTEGER))return null;size=Number(n);h=16;}
+    else if(size===0)size=moovEnd-o;
+    if(size<h||o+size>moovEnd)return null;
+    if(buffer.toString('ascii',o+4,o+8)==='mvhd'){
+      const p=o+h,v=buffer[p];
+      if(v===0&&p+20<=o+size){const scale=buffer.readUInt32BE(p+12),duration=buffer.readUInt32BE(p+16);return scale?duration/scale:null;}
+      if(v===1&&p+32<=o+size){const scale=buffer.readUInt32BE(p+20),duration=buffer.readBigUInt64BE(p+24);return scale?Number(duration)/scale:null;}
+      return null;
+    }o+=size;
+  }return null;
+}
+function validateReviewMedia(raw,index) {
+  if(!raw||typeof raw!=='object')throw Object.assign(new Error('Некорректное вложение'),{status:400});
+  const mime=String(raw.type||'').toLowerCase(),encoded=String(raw.data||'');
+  const match=encoded.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i);
+  if(!match||match[1].toLowerCase()!==mime)throw Object.assign(new Error('Некорректный формат файла'),{status:400});
+  const buffer=Buffer.from(match[2],'base64');
+  if(!buffer.length||buffer.toString('base64')!==match[2])throw Object.assign(new Error('Повреждённый файл'),{status:400});
+  const name=path.basename(String(raw.name||('attachment-'+(index+1)))).replace(/[\r\n"]/g,'').slice(0,120)||('attachment-'+(index+1));
+  if(mime.startsWith('image/')){
+    if(buffer.length>4*1024*1024)throw Object.assign(new Error('Каждое изображение должно быть не больше 4 МБ'),{status:413});
+    const valid=(mime==='image/jpeg'&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)||
+      (mime==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||
+      (mime==='image/gif'&&['GIF87a','GIF89a'].includes(buffer.toString('ascii',0,6)))||
+      (mime==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP');
+    if(!valid)throw Object.assign(new Error('Поддерживаются только настоящие JPEG, PNG, GIF и WebP изображения'),{status:400});
+    return {mime,name,buffer,kind:'image'};
+  }
+  if(mime==='video/mp4'){
+    if(buffer.length>24*1024*1024)throw Object.assign(new Error('Видео должно быть не больше 24 МБ'),{status:413});
+    const duration=mp4DurationSeconds(buffer);
+    if(!Number.isFinite(duration))throw Object.assign(new Error('Не удалось проверить длительность MP4. Пересохраните видео.'),{status:400});
+    if(duration>30)throw Object.assign(new Error('Максимальная длительность видео — 30 секунд'),{status:400});
+    return {mime,name,buffer,kind:'video',duration};
+  }
+  throw Object.assign(new Error('Поддерживаются JPEG, PNG, GIF, WebP или одно видео MP4'),{status:400});
+}
+function reviewPurchaseFor(userId,productId) {
+  return db.prepare(`SELECT id,data FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=?
+    AND ((json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
+      OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent'))
+    ORDER BY created_at DESC LIMIT 1`).get(userId,productId)||null;
+}
+
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
 function randomMemo() { return crypto.randomBytes(8).toString('hex').toUpperCase(); }
 function getOrder(id) {
@@ -3171,6 +3249,55 @@ async function routeApi(req, res, url) {
       try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
+  }
+
+  const reviewMatch=pathname.match(/^\/api\/products\/(\d+)\/reviews$/);
+  if(reviewMatch&&method==='GET'){
+    const productId=Number(reviewMatch[1]),product=getProduct(productId);
+    if(!product)return sendJson(res,404,{error:'Товар не найден'});
+    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt
+      FROM product_reviews r WHERE r.product_id=? ORDER BY r.created_at DESC LIMIT 100`).all(productId);
+    const reviews=rows.map(row=>({...row,attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
+      .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
+    const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
+    const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=?').get(productId,user.id);
+    const purchase=user&&!existing?reviewPurchaseFor(user.id,productId):null;
+    return sendJson(res,200,{reviews,summary,canReview:Boolean(purchase),alreadyReviewed:Boolean(existing),signedIn:Boolean(user),
+      reason:!user?'Войдите в аккаунт, чтобы оставить отзыв.':existing?'Вы уже оставили отзыв на этот товар.':!purchase?'Оставить отзыв можно после завершённой покупки этого товара.':''});
+  }
+  if(reviewMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'product-review-create',5,60*60_000);
+    const productId=Number(reviewMatch[1]);
+    if(!getProduct(productId))return sendJson(res,404,{error:'Товар не найден'});
+    const body=await readBody(req,30_000_000),rating=Number(body.rating),reviewText=String(body.text||'').trim();
+    if(!Number.isInteger(rating)||rating<1||rating>5)return sendJson(res,400,{error:'Выберите оценку от 1 до 5 звёзд'});
+    if(reviewText.length>3000)return sendJson(res,400,{error:'Текст отзыва не должен превышать 3000 символов'});
+    const raw=Array.isArray(body.attachments)?body.attachments:[];
+    if(!reviewText&&!raw.length)return sendJson(res,400,{error:'Добавьте текст или вложение к отзыву'});
+    if(raw.length>5)return sendJson(res,400,{error:'Можно добавить не более 5 изображений или одно видео'});
+    let media;try{media=raw.map(validateReviewMedia);}catch(e){return sendJson(res,e.status||400,{error:e.message});}
+    if(media.some(x=>x.kind==='video')&&(media.length!==1||raw.length!==1))return sendJson(res,400,{error:'Видео можно добавить только одно, без изображений'});
+    if(media.some(x=>x.kind==='image')&&media.some(x=>x.kind==='video'))return sendJson(res,400,{error:'Нельзя смешивать изображения и видео в одном отзыве'});
+    if(media.reduce((n,x)=>n+x.buffer.length,0)>24*1024*1024)return sendJson(res,413,{error:'Общий размер вложений не должен превышать 24 МБ'});
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      if(db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=?').get(productId,user.id)){db.exec('ROLLBACK');return sendJson(res,409,{error:'Вы уже оставили отзыв на этот товар'});}
+      const purchase=reviewPurchaseFor(user.id,productId);
+      if(!purchase){db.exec('ROLLBACK');return sendJson(res,403,{error:'Отзыв доступен только после завершённой покупки этого товара'});}
+      const now=Date.now(),insert=db.prepare('INSERT INTO product_reviews(product_id,user_id,order_id,rating,body,created_at) VALUES(?,?,?,?,?,?)')
+        .run(productId,user.id,purchase.id,rating,reviewText,now),reviewId=Number(insert.lastInsertRowid);
+      const add=db.prepare('INSERT INTO review_media(review_id,mime_type,file_name,data,created_at) VALUES(?,?,?,?,?)');
+      for(const file of media)add.run(reviewId,file.mime,file.name,file.buffer,now);
+      db.exec('COMMIT');return sendJson(res,201,{ok:true,reviewId});
+    }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'На этот товар уже есть ваш отзыв'});throw e;}
+  }
+  const mediaMatch=pathname.match(/^\/api\/review-media\/(\d+)$/);
+  if(mediaMatch&&method==='GET'){
+    const file=db.prepare('SELECT mime_type,file_name,data FROM review_media WHERE id=?').get(Number(mediaMatch[1]));
+    if(!file)return sendJson(res,404,{error:'Файл не найден'});
+    res.writeHead(200,{'Content-Type':file.mime_type,'Content-Length':file.data.length,'Content-Disposition':"inline; filename*=UTF-8''"+encodeURIComponent(file.file_name),
+      'X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=31536000, immutable'});
+    return res.end(file.data);
   }
 
   if (pathname === '/api/products' && method === 'GET') return sendJson(res, 200, { products: listProducts(user?.role === 'admin') });

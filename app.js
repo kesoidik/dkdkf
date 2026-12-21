@@ -36,6 +36,7 @@ let activePaymentPoll = null;
 let currentUser = null;
 let sellerProducts = [];
 let editingSellerProductId = null;
+let activeReviewProductId = null;
 
 // BERSERK_DEVICE_KEY_BINDING_V1: private keys are stored in this browser's IndexedDB.
 const BM_DEVICE_KEY_DB_NAME = 'berserk-market-device-keys-v1';
@@ -1995,6 +1996,59 @@ function renderSellerOrders() {
   }));
 }
 
+// ===================== PRODUCT REVIEWS =====================
+function reviewStars(rating){
+ const n=Math.max(0,Math.min(5,Number(rating)||0));
+ return '<span class="review-stars" aria-label="'+n+' из 5">'+'★'.repeat(n)+'<span>'+'☆'.repeat(5-n)+'</span></span>';
+}
+function reviewTextHtml(value){
+ return escapeHtml(String(value||'')).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+async function loadProductReviews(productId){
+ activeReviewProductId=Number(productId);const root=document.getElementById('productReviews');if(!root)return;
+ root.innerHTML='<p class="seller-help">Загружаем отзывы…</p>';
+ try{const data=await apiRequest('/api/products/'+productId+'/reviews');if(activeReviewProductId===Number(productId))renderProductReviews(productId,data);}
+ catch{if(activeReviewProductId===Number(productId))root.innerHTML='<p class="seller-help">Не удалось загрузить отзывы.</p>';}
+}
+function renderProductReviews(productId,data){
+ const root=document.getElementById('productReviews');if(!root)return;
+ const summary=data.summary||{count:0,average:0};
+ const cards=(data.reviews||[]).map(r=>{
+  const media=(r.attachments||[]).map(f=>f.type.startsWith('video/')
+   ?'<video class="review-media" controls preload="metadata" src="'+escapeHtml(f.url)+'"></video>'
+   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name)+'"></a>').join('');
+  return '<article class="review-card"><div class="review-card-head"><strong>User #'+Number(r.userId)+'</strong>'+reviewStars(r.rating)+'<time>'+new Date(Number(r.createdAt)).toLocaleDateString()+'</time></div>'+
+   (r.body?'<p class="review-body">'+reviewTextHtml(r.body)+'</p>':'')+(media?'<div class="review-media-grid">'+media+'</div>':'')+'</article>';
+ }).join('');
+ const form=data.canReview?'<form id="productReviewForm" class="review-form"><h4>Оставить отзыв о покупке</h4>'+
+  '<label for="reviewRating">Ваша оценка</label><select id="reviewRating" required><option value="5">★★★★★ — Отлично</option><option value="4">★★★★☆ — Хорошо</option><option value="3">★★★☆☆ — Нормально</option><option value="2">★★☆☆☆ — Плохо</option><option value="1">★☆☆☆☆ — Ужасно</option></select>'+
+  '<label for="reviewText">Текст и ссылки</label><textarea id="reviewText" maxlength="3000" rows="4" placeholder="Расскажите о покупке…"></textarea>'+
+  '<label for="reviewFiles">До 5 фото или одно видео MP4 до 30 секунд</label><input id="reviewFiles" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4" multiple>'+
+  '<p class="seller-help">До 4 МБ на фото, до 24 МБ на видео. В одном отзыве — фото или видео.</p><button class="btn btn-primary" type="submit" id="reviewSubmitBtn">Опубликовать отзыв</button></form>'
+  :'<p class="review-gate">'+escapeHtml(data.reason||'Отзыв пока недоступен.')+'</p>';
+ root.innerHTML='<section class="product-reviews-section"><div class="review-section-head"><h3>Отзывы покупателей</h3><div>'+
+  (summary.count?reviewStars(Math.round(Number(summary.average)))+' <strong>'+Number(summary.average).toFixed(1)+'/5</strong>':'Пока нет отзывов')+
+  ' <span class="seller-help">('+Number(summary.count)+')</span></div></div>'+form+
+  '<div class="review-list">'+(cards||'<p class="seller-help">Пока нет отзывов.</p>')+'</div></section>';
+ document.getElementById('productReviewForm')?.addEventListener('submit',e=>submitProductReview(e,productId));
+ document.getElementById('reviewFiles')?.addEventListener('change',e=>{
+  const files=[...e.target.files],ok=files.length<=5&&(files.every(f=>f.type.startsWith('image/'))||(files.length===1&&files[0].type==='video/mp4'));
+  if(!ok){e.target.value='';showToast('Выберите до 5 фото или одно MP4-видео.','error');return;}
+  if(files.some(f=>f.size>(f.type==='video/mp4'?24:4)*1024*1024)){e.target.value='';showToast('Файл превышает допустимый размер.','error');}
+ });
+}
+function fileAsDataUrl(file){
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({name:file.name,type:file.type,data:reader.result});reader.onerror=()=>reject(new Error('Не удалось прочитать файл '+file.name));reader.readAsDataURL(file);});
+}
+async function submitProductReview(event,productId){
+ event.preventDefault();const button=document.getElementById('reviewSubmitBtn'),files=[...(document.getElementById('reviewFiles')?.files||[])];if(button)button.disabled=true;
+ try{
+  const attachments=await Promise.all(files.map(fileAsDataUrl));
+  await apiRequest('/api/products/'+productId+'/reviews',{method:'POST',body:JSON.stringify({rating:Number(document.getElementById('reviewRating').value),text:document.getElementById('reviewText').value,attachments})});
+  showToast('Отзыв опубликован','success');await loadProductReviews(productId);
+ }catch(e){showToast(e.message||'Не удалось опубликовать отзыв','error');if(button)button.disabled=false;}
+}
+
 // ===================== ADMIN =====================
 function setupAdmin() {
   document.getElementById('refreshAdminUsersBtn')?.addEventListener('click', loadAdminUsers);
@@ -3035,6 +3089,7 @@ function openProductModal(id) {
   const p = products.find(x => x.id === id);
   if (!p) return;
   const body = document.getElementById('modalBody');
+  loadProductReviews(id);
 
   // Community listings are inquiry-only; site-owner payment settings never apply to them.
   if (p.sellerLabel && p.sellerLabel !== 'Major') {

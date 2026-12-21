@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-community-sellers"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261221-product-reviews"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -29,6 +29,13 @@ test('deposit and admin endpoints remain wired to the frontend', () => {
   assert.ok(app.includes('const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));'), 'buyer history must exclude incoming seller requests');
   assert.ok(server.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_payment_amount_unique'), 'deposit amount index must be idempotent');
   assert.ok(server.includes('users_primary_email_not_backup_insert'), 'primary and backup emails must not overlap');
+  assert.ok(server.includes('UNIQUE(user_id, product_id)'), 'one review per user and product must be enforced by SQLite');
+  assert.ok(server.includes('reviewPurchaseFor(user.id,productId)'), 'reviews require a completed purchase by the author');
+  assert.ok(server.includes('mp4DurationSeconds(buffer)'), 'MP4 duration must be checked on the server');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS review_media'), 'review media must be stored persistently');
+  assert.ok(app.includes('function loadProductReviews(productId)'), 'product modal must load reviews');
+  assert.ok(app.includes('function submitProductReview(event,productId)'), 'review form must submit through the API');
+  assert.ok(html.includes('id="productReviews"'), 'product modal must include reviews section');
   assert.ok(server.includes('Buffer.concat(chunks).toString(\'utf8\')'), 'request readers must decode complete UTF-8 buffers');
   assert.ok(server.includes('BEGIN IMMEDIATE'), 'deposit allocation must be serialized');
   assert.match(app, /data-deposit-verify/);
