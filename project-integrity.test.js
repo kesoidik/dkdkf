@@ -57,6 +57,19 @@ test('deposit and admin endpoints remain wired to the frontend', () => {
   assert.match(app, /data-deposit-verify/);
 });
 
+test('marketplace catalog uses five desktop columns and ranks sellers by verified reputation and liquidity', () => {
+  const server = read('server.js'), app = read('app.js'), css = read('style.css');
+  assert.ok(server.includes('function sellerMarketplaceSnapshot()'), 'seller metrics must be calculated server-side');
+  assert.ok(server.includes("level='top'") && server.includes("listingLimit=30"), 'top seller level and listing cap must exist');
+  assert.ok(server.includes("level='trusted'") && server.includes("listingLimit=10"), 'trusted seller level and listing cap must exist');
+  assert.ok(server.includes("listingLimit=3"), 'new sellers must be limited to three listings');
+  assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
+  assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
+  assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
+  assert.ok(app.includes('product-reputation') && app.includes('sellerLevelLabel'), 'cards must display seller level and reputation');
+  assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
+  assert.match(css, /\.products-grid\s*\{[^}]*repeat\(5,minmax\(0,1fr\)\)/, 'desktop catalog must show five cards per row');
+});
 test('native deposit wallets are validated with their recipient address for every supported network', () => {
   const server = read('server.js');
   const start = server.indexOf('function cleanDepositWallets(raw) {');
