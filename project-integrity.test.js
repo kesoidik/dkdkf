@@ -73,9 +73,10 @@ test('marketplace catalog uses five desktop columns and ranks sellers by verifie
 test('native deposit wallets are validated with their recipient address for every supported network', () => {
   const server = read('server.js');
   const start = server.indexOf('function cleanDepositWallets(raw) {');
-  const end = server.indexOf('\nfunction randomOrderId()', start);
+  const endMarker = '\n}\n// BERSERK_PRODUCT_REVIEWS_V1:';
+  const end = server.indexOf(endMarker, start);
   assert.ok(start >= 0 && end > start, 'cleanDepositWallets must be available for regression testing');
-  const source = server.slice(start, end).trim();
+  const source = server.slice(start, end + 2).trim();
   const calls = [];
   const cleanDepositWallets = new vm.Script('(' + source + ')', { filename: 'cleanDepositWallets' })
     .runInNewContext({
@@ -169,6 +170,6 @@ test('marketplace cards use service headings, seller IDs and a responsive five-c
   assert.ok(app.includes('sellerProductServiceTitle'), 'seller form must edit service title');
   assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
   assert.ok(html.includes('id="sellerProductServiceTitle"'), 'seller form must contain service title field');
-  assert.ok(css.includes('grid-template-columns: repeat(5, minmax(0, 1fr))'), 'desktop catalog must show five cards per row');
+  assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
   assert.ok(css.includes('@media (max-width: 620px)'), 'catalog must adapt to mobile screens');
 });
