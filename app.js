@@ -427,31 +427,48 @@ async function saveSettings() {
 
 function getProductServiceBrand(product) {
   const category = String(product?.category || '').trim().toLowerCase();
-  const searchText = [product?.serviceTitle, product?.title, product?.description, product?.special]
-    .map(value => String(value || '')).join(' ');
-  if (category === 'telegram' || /telegram|телеграм|(^|[^a-z0-9])тг($|[^a-z0-9])/i.test(searchText)) return 'telegram';
-  if (/steam|стим/i.test(searchText)) return 'steam';
+  const nameText = [product?.serviceTitle, product?.title]
+    .map(value => String(value || '')).join(' ').normalize('NFC');
+  const allText = [nameText, product?.description, product?.special]
+    .map(value => String(value || '')).join(' ').normalize('NFC');
+
+  if (/elden[\s-]*ring|элден\s*ринг/i.test(nameText)) return 'eldenring';
+  if (/counter[\s-]*strike|counterstrike|\bcs\s*2\b|\bcs2\b|кс\s*2|кс2|контр-?страйк/i.test(nameText)) return 'cs2';
+  if (/valorant|валорант/i.test(nameText)) return 'valorant';
+  if (product?.special === 'usdt' || /\busdt\b|\btether\b|тезер/i.test(allText)) return 'usdt';
+  if (category === 'telegram' || /telegram|телеграм|(^|[^a-z0-9])тг($|[^a-z0-9])/i.test(allText)) return 'telegram';
+  if (/steam|стим/i.test(nameText)) return 'steam';
   return '';
 }
 
-function getProductServiceIconMarkup(product, variant = 'hero') {
+function getProductTitleBrandMarkup(product, size = 'card') {
   const brand = getProductServiceBrand(product);
   if (!brand) return '';
   const icons = {
     telegram: { label: 'Telegram', src: 'https://cdn.simpleicons.org/telegram/ffffff' },
-    steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' }
+    steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' },
+    usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png' },
+    valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
+    eldenring: { label: 'Elden Ring', src: 'https://images.gamebanana.com/img/ss/tools/sgi_sd_image_65e245fc3a101.webp' },
+    cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' }
   };
   const icon = icons[brand];
-  return `<span class="product-brand-icon product-brand-icon--${brand} product-brand-icon--${variant}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
+  return `<span class="product-title-brand product-title-brand--${brand} product-title-brand--${size}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
 }
 
-function getProductImageMarkup(product, context = 'card') {
+function getProductTitleMarkup(product, title, size = 'card') {
+  const safeTitle = escapeHtml(title || product?.title || '');
+  return `<span class="product-title-inline product-title-inline--${size}">${getProductTitleBrandMarkup(product, size)}<span class="product-title-text">${safeTitle}</span></span>`;
+}
+
+// Product photographs remain completely separate from service logos.
+// Editing product.image only changes this photograph; it never creates/removes a brand icon.
+function getProductImageMarkup(product) {
   const image = String(product?.image || '').trim();
-  const brandIcon = getProductServiceIconMarkup(product, image ? 'badge' : (context === 'modal' ? 'modal' : 'hero'));
   if (image) {
-    return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">${brandIcon}`;
+    return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">`;
   }
-  return brandIcon || getCategoryEmoji(product?.category);
+  return getCategoryEmoji(product?.category);
 }
 
 // ===================== RENDER CATALOG =====================
@@ -468,7 +485,7 @@ function renderProducts() {
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class='product-card' data-id='${p.id}'>
-      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${escapeHtml(p.serviceTitle || p.title)}</div>
+      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'>${getProductTitleMarkup(p, p.serviceTitle || p.title, 'card')}</div>
       <div class='product-image'>
         ${getProductImageMarkup(p)}
       </div>
@@ -1902,7 +1919,7 @@ function renderSellerListings() {
       <article class="seller-listing">
         <div class="seller-listing-main">
           <div class="product-category">${escapeHtml(getCategoryName(product.category))}</div>
-          <strong>${escapeHtml(product.title)}</strong>
+          <strong class="seller-listing-title">${getProductTitleMarkup(product, product.title, 'small')}</strong>
           <div class="seller-listing-meta">#${product.id} · ${price} · <span class="${product.active ? 'seller-state-active' : 'seller-state-hidden'}">${product.active ? 'Опубликовано' : 'Скрыто'}</span></div>
         </div>
         <div class="seller-listing-actions">
@@ -2433,7 +2450,7 @@ function renderAdminTable() {
   tbody.innerHTML = products.map(p => `
     <tr>
       <td>#${p.id}</td>
-      <td>${escapeHtml(p.title)}</td>
+      <td>${getProductTitleMarkup(p, p.title, 'small')}</td>
       <td>${getCategoryName(p.category)}${p.category === 'crypto' && getProductNetworks(p).length ? `<br><small style="color:var(--text-muted);">${getProductNetworks(p).map(depositNetworkLabel).join(', ')}</small>` : ''}</td>
       <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : (p.special === 'premium' ? 'от 1290 ₽' : (p.special === 'stars' ? 'от 75 ₽' : (formatPrice(p.price) + ' ₽' + (p.priceTon ? ' / ' + formatTon(p.priceTon) + ' GRAM' : ''))))}</td>
       <td>
@@ -2952,7 +2969,7 @@ function openFixedCryptoProductModal(product, body) {
   const networks = getProductNetworks(product);
   const amountTon = Number(product.priceTon);
   body.innerHTML = `
-    <h2 style="margin:0 0 6px;font-family:'Orbitron',sans-serif;text-align:center;">${escapeHtml(product.title)}</h2>
+    <h2 class="product-modal-title" style="margin:0 0 6px;font-family:'Orbitron',sans-serif;text-align:center;">${getProductTitleMarkup(product, product.title, 'modal')}</h2>
     <p style="color:var(--text-muted);text-align:center;margin:0 0 16px;font-size:0.9rem;">Оплата в GRAM · получение токена в выбранной сети</p>
     <div class="form-group" style="margin-bottom:14px;">
       <label>Сеть получения</label>
@@ -3126,7 +3143,7 @@ function openProductModal(id) {
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
       <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
-      <h2 style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
+      <h2 class="product-modal-title" style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, p.title, 'modal')}</h2>
       <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
       <div class="product-price" style="margin-bottom:14px;">${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу'}</div>
       <p style="color:var(--text-muted);line-height:1.6;margin-bottom:14px;">${escapeHtml(p.description || 'Нет описания')}</p>
@@ -3149,7 +3166,7 @@ function openProductModal(id) {
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
-      <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">Telegram Stars</h2>
+      <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Stars', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">От 50 до 10 000 Stars. Только цифры и латинский username.</p>
       <div class="form-group">
         <label>Количество Stars (50–10000)</label>
@@ -3200,7 +3217,7 @@ function openProductModal(id) {
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductServiceIconMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
-      <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">Telegram Premium</h2>
+      <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Premium', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">Выберите срок подписки</p>
       <div class="premium-options" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;">
         ${[3,6,12,24].map(m => `
@@ -3262,7 +3279,7 @@ function openProductModal(id) {
     const minimumGram = usdtToTon(exchange.minUsd, exchange);
     const enabledNetworks = getProductNetworks(p);
     body.innerHTML = `
-      <h2 style="margin:0 0 4px;font-family:'Orbitron',sans-serif;text-align:center;font-size:1.25rem;">Обмен GRAM → USDT</h2>
+      <h2 class="product-modal-title" style="margin:0 0 4px;font-family:'Orbitron',sans-serif;text-align:center;font-size:1.25rem;">${getProductTitleMarkup(p, 'Обмен GRAM → USDT', 'modal')}</h2>
       <p style="color:var(--text-muted);text-align:center;margin:0 0 14px;font-size:0.9rem;">Оплата только в GRAM · минимум $${exchange.minUsd} USDT · сети: ${enabledNetworks.join(', ')}</p>
 
       <div class="form-group" style="margin-bottom:12px;">
@@ -3644,7 +3661,7 @@ return;
   body.innerHTML = `
     <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
     <div class="product-category">${getCategoryName(p.category)}</div>
-    <h2 style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${escapeHtml(p.title)}</h2>
+    <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, p.title, 'modal')}</h2>
     <div class="product-price" style="margin-bottom:16px;">
       ${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : ''}
       ${tonPay ? (p.price > 0 ? ' · ' : '') + tonPay : (p.price > 0 ? '' : 'Цена по запросу')}

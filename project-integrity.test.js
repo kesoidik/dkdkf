@@ -57,6 +57,28 @@ test('Telegram and Steam listings display their official service marks in cards 
   assert.ok(css.includes('background: #229ED9;') && css.includes('product-brand-icon--steam'), 'service marks must use their brand backgrounds');
 });
 
+
+test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before product names', () => {
+  const app = read('app.js'), css = read('style.css'), html = read('index.html');
+  for (const brand of ['telegram','steam','usdt','valorant','eldenring','cs2']) {
+    assert.ok(app.includes(brand + ': {'), 'missing icon URL for ' + brand);
+    assert.ok(app.includes('product-title-brand--' + brand), 'missing title icon style for ' + brand);
+  }
+  assert.ok(app.includes('https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png'), 'USDT must use the green Tether logo');
+  assert.ok(app.includes('https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png'), 'Valorant must use its game mark');
+  assert.ok(app.includes('https://images.gamebanana.com/img/ss/tools/sgi_sd_image_65e245fc3a101.webp'), 'Elden Ring must use its sigil');
+  assert.ok(app.includes('https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png'), 'CS2 must use its game icon');
+  assert.ok(app.includes("getProductTitleMarkup(p, p.serviceTitle || p.title, 'card')"), 'catalog must render an inline icon before the displayed title');
+  assert.ok(app.includes("getProductTitleMarkup(product, product.title, 'small')"), 'seller and admin lists must also show inline brand icons');
+  assert.ok(app.includes("getProductTitleMarkup(p, p.title, 'modal')"), 'product details must show inline brand icons');
+  const imageHelper = app.slice(app.indexOf('function getProductImageMarkup'), app.indexOf('// ===================== RENDER CATALOG'));
+  assert.ok(!imageHelper.includes('getProductServiceBrand') && !imageHelper.includes('product-title-brand'),
+    'the product image renderer must never manage brand icon state');
+  assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
+    'brand icons must remain separate from image editing');
+  assert.ok(html.includes('20261221-inline-product-brand-icons'), 'assets must be cache-busted');
+});
+
 test('deposit and admin endpoints remain wired to the frontend', () => {
   const server = read('server.js'), app = read('app.js'), html = read('index.html');
   for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
