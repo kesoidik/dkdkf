@@ -1365,6 +1365,34 @@ body {
 .product-title-brand--valorant.is-fallback::after { content: "V"; color: #FF4655; }
 .product-title-brand--eldenring.is-fallback::after { content: "ER"; color: #D7B978; }
 .product-title-brand--cs2.is-fallback::after { content: "CS2"; color: #F5B541; font-size: .62rem; }
+
+/* AI service brand fallbacks if a remote logo cannot load. */
+.product-title-brand--grok.is-fallback::after { content: "G"; }
+.product-title-brand--claude.is-fallback::after { content: "C"; }
+.product-title-brand--chatgpt.is-fallback::after { content: "GPT"; font-size: .58rem; }
+.product-title-brand--qwen.is-fallback::after { content: "Q"; }
+.product-title-brand--gemini.is-fallback::after { content: "G"; }
+.product-title-brand--deepseek.is-fallback::after { content: "DS"; }
+.product-title-brand--qwencode.is-fallback::after { content: "QC"; }
+.product-title-brand--glm.is-fallback::after { content: "GLM"; font-size: .58rem; }
+.product-title-brand--tencent.is-fallback::after { content: "T"; }
+.product-title-brand--cursor.is-fallback::after { content: "C"; }
+.product-title-brand--antigravity.is-fallback::after { content: "A"; }
+.product-title-brand--opencode.is-fallback::after { content: "OC"; }
+.product-title-brand--claudecode.is-fallback::after { content: "CC"; }
+.product-title-brand--codexcode.is-fallback::after { content: "CX"; }
+.product-title-brand--grok { background: #171923; }
+.product-title-brand--claude, .product-title-brand--claudecode { background: #D97757; }
+.product-title-brand--chatgpt, .product-title-brand--codexcode { background: #10A37F; }
+.product-title-brand--qwen, .product-title-brand--qwencode { background: #5B4BDB; }
+.product-title-brand--gemini { background: #1A73E8; }
+.product-title-brand--deepseek { background: #176BCE; }
+.product-title-brand--glm { background: #315FEA; }
+.product-title-brand--tencent { background: #1B75D0; }
+.product-title-brand--cursor { background: #242424; }
+.product-title-brand--antigravity { background: #202124; }
+.product-title-brand--opencode { background: #252525; }
+
 .product-title-inline--small { gap: 7px; }
 .product-title-inline--small .product-title-brand {
   width: 25px;
