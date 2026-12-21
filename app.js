@@ -587,7 +587,6 @@ function renderProducts() {
       </div>
       <div class='product-body'>
         ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
-        ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
         ${p.category === 'ai' && p.aiModel ? '<div class="ai-product-card-model">Модель: ' + escapeHtml(p.aiModel) + '</div>' : ''}
         <div class='product-meta-row'>
           <div class='product-meta-info'>
