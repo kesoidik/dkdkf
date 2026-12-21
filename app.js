@@ -3639,28 +3639,6 @@ window.quickPrice = quickPrice;
 window.toggleActive = toggleActive;
 window.deleteProduct = deleteProduct;
 window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDeposit;
- + x.minUsd; })() :
-          (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') +
-          formatPrice(p.price) + ' <span>₽</span>'
-        }</div>
-        <div class="product-seller">ID владельца: <strong>${escapeHtml(p.sellerLabel || 'Major')}</strong></div>
-        <div class="product-reputation">
-          <span class="seller-level seller-level-${escapeHtml(p.sellerLevel || 'beginner')}">${escapeHtml(p.sellerLevelLabel || 'Новичок')}</span>
-          ${Number(p.sellerReviewCount)>0 ? `<span class="seller-rating">★ ${Number(p.sellerRating).toFixed(1)} · ${Number(p.sellerReviewCount)} отзывов</span>` : '<span class="seller-rating">Новый продавец</span>'}
-          ${Number(p.productSalesCount)>0 ? `<span class="seller-sales">Продано: ${Number(p.productSalesCount)}</span>` : ''}
-        </div>
-      </div>
-    </div>
-  `).join('');
-
-  // Click handlers
-  grid.querySelectorAll('.product-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const id = parseInt(card.dataset.id);
-      openProductModal(id);
-    });
-  });
-}
 
 function getCategoryName(cat) {
   const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
