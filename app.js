@@ -1003,6 +1003,9 @@ function setupAccount() {
   document.getElementById('sellerNewProductBtn')?.addEventListener('click', () => openSellerProductForm());
   document.getElementById('sellerProductCancelBtn')?.addEventListener('click', closeSellerProductForm);
   document.getElementById('sellerProductForm')?.addEventListener('submit', saveSellerProduct);
+  document.getElementById('sellerProductCategory')?.addEventListener('change', () => syncAiProductFields('seller'));
+  document.getElementById('sellerProductAiTariff')?.addEventListener('change', () => syncAiProductFields('seller'));
+  document.getElementById('sellerProductAiFile')?.addEventListener('change', () => validateAiFileSelection('sellerProductAiFile', 'sellerProductAiFileStatus'));
   document.getElementById('sellerListingsList')?.addEventListener('click', handleSellerListingClick);
   document.getElementById('sellerOrdersRefreshBtn')?.addEventListener('click', async () => {
     const button = document.getElementById('sellerOrdersRefreshBtn');
@@ -2035,6 +2038,10 @@ function openSellerProductForm(product = null) {
   document.getElementById('sellerProductServiceTitle').value = product?.serviceTitle || product?.title || '';
   document.getElementById('sellerProductPrice').value = product?.price ?? '';
   document.getElementById('sellerProductCategory').value = product?.category || 'games';
+  document.getElementById('sellerProductAiTariff').value = product?.aiTariff || 'FREE';
+  document.getElementById('sellerProductAiFile').value = '';
+  document.getElementById('sellerProductAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите текстовый файл до 2 МБ. Для PRO/MAX продавец подтверждает получение оплаты вручную.';
+  syncAiProductFields('seller');
   document.getElementById('sellerProductDescription').value = product?.description || '';
   document.getElementById('sellerProductImage').value = product?.image && !String(product.image).startsWith('data:') ? product.image : '';
   document.getElementById('sellerProductActive').value = product ? String(product.active !== false) : 'true';
@@ -2052,8 +2059,9 @@ async function saveSellerProduct(event) {
   event.preventDefault();
   const title = document.getElementById('sellerProductTitle').value.trim();
   const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
-  const price = Number(document.getElementById('sellerProductPrice').value);
   const category = document.getElementById('sellerProductCategory').value;
+  const aiTariff = category === 'ai' ? document.getElementById('sellerProductAiTariff').value : '';
+  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('sellerProductPrice').value);
   const description = document.getElementById('sellerProductDescription').value.trim();
   const image = document.getElementById('sellerProductImage').value.trim();
   const active = document.getElementById('sellerProductActive').value === 'true';
@@ -2066,12 +2074,15 @@ async function saveSellerProduct(event) {
     return;
   }
   const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
-  const product = { ...(existing || {}), title, serviceTitle, price, category, description, image, active };
+  if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
+  if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
+  const product = { ...(existing || {}), title, serviceTitle, price, category, ...(category === 'ai' ? { aiTariff } : {}), description, image, active };
   const button = document.getElementById('sellerProductSaveBtn');
   if (button) button.disabled = true;
   try {
     const endpoint = editingSellerProductId ? '/api/products/' + editingSellerProductId : '/api/products';
-    const result = await apiRequest(endpoint, { method: editingSellerProductId ? 'PUT' : 'POST', body: JSON.stringify({ product }) });
+    const aiFile = category === 'ai' ? await readAiUploadFromInput('sellerProductAiFile') : null;
+    await apiRequest(endpoint, { method: editingSellerProductId ? 'PUT' : 'POST', body: JSON.stringify({ product, ...(aiFile ? { aiFile } : {}) }) });
     showToast(editingSellerProductId ? 'Объявление обновлено' : 'Товар опубликован', 'success');
     closeSellerProductForm();
     await loadSellerWorkspace();
@@ -2204,7 +2215,9 @@ function setupAdmin() {
   document.getElementById('cancelFormBtn').addEventListener('click', closeForm);
   document.getElementById('productForm').addEventListener('submit', saveProduct);
   const categorySelect = document.getElementById('productCategory');
-  if (categorySelect) categorySelect.addEventListener('change', syncCryptoNetworkVisibility);
+  if (categorySelect) categorySelect.addEventListener('change', () => { syncCryptoNetworkVisibility(); syncAiProductFields('admin'); });
+  document.getElementById('productAiTariff')?.addEventListener('change', () => syncAiProductFields('admin'));
+  document.getElementById('productAiFile')?.addEventListener('change', () => validateAiFileSelection('productAiFile', 'productAiFileStatus'));
   document.getElementById('btnExport').addEventListener('click', exportJSON);
   document.getElementById('btnImport').addEventListener('click', () => document.getElementById('importFile').click());
   document.getElementById('importFile').addEventListener('change', importJSON);
@@ -2577,6 +2590,10 @@ function openForm(product = null) {
   const tonField = document.getElementById('productPriceTon');
   if (tonField) tonField.value = product && product.priceTon != null ? product.priceTon : '';
   document.getElementById('productCategory').value = product ? product.category : 'games';
+  document.getElementById('productAiTariff').value = product?.aiTariff || 'FREE';
+  document.getElementById('productAiFile').value = '';
+  document.getElementById('productAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
+  syncAiProductFields('admin');
   document.getElementById('productActive').value = product ? String(product.active) : 'true';
   document.getElementById('productDesc').value = product ? (product.description || '') : '';
   const selectedNetworks = product ? getProductNetworks(product) : [];
@@ -2610,7 +2627,9 @@ function closeForm() {
   editingId = null;
   currentImageData = '';
   document.getElementById('productForm').reset();
+  document.getElementById('productAiFileStatus').textContent = 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
   syncCryptoNetworkVisibility();
+  syncAiProductFields('admin');
   updateImagePreview('');
 }
 
@@ -2694,10 +2713,11 @@ function clearImage() {
 async function saveProduct(e) {
   e.preventDefault();
   const title = document.getElementById('productTitle').value.trim();
-  const price = parseInt(document.getElementById('productPrice').value, 10);
+  const category = document.getElementById('productCategory').value;
+  const aiTariff = category === 'ai' ? document.getElementById('productAiTariff').value : '';
+  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : parseInt(document.getElementById('productPrice').value, 10);
   const priceTonRaw = document.getElementById('productPriceTon')?.value;
   const priceTon = priceTonRaw !== undefined && priceTonRaw !== '' ? parseFloat(priceTonRaw) : null;
-  const category = document.getElementById('productCategory').value;
   const active = document.getElementById('productActive').value === 'true';
   const description = document.getElementById('productDesc').value.trim();
   const networks = category === 'crypto'
@@ -2711,6 +2731,8 @@ async function saveProduct(e) {
     image = urlVal;
   }
 
+  if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
+  if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
   if (!title || isNaN(price) || price < 0) {
     showToast('Заполните название и цену корректно', 'error');
     return;
@@ -2725,7 +2747,7 @@ async function saveProduct(e) {
   }
 
   const existing = editingId ? (products.find(p => p.id === editingId) || {}) : {};
-  const payload = { ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category, networks, active, description, image };
+  const payload = { ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category, ...(category === 'ai' ? { aiTariff } : {}), networks, active, description, image };
   if (existing.special === 'usdt') {
     if (category !== 'crypto') { showToast('Объявление обмена USDT должно оставаться в категории «Крипто».', 'error'); return; }
     const exchangeEnabled = !!document.getElementById('exchangeEnabled')?.checked, exchangeMinUsd = Number(document.getElementById('exchangeMinUsd')?.value), exchangeBaseTon = Number(document.getElementById('exchangeBaseTon')?.value), exchangeRateTon = Number(document.getElementById('exchangeRateTon')?.value);
@@ -2736,7 +2758,8 @@ async function saveProduct(e) {
   try {
     const endpoint = editingId ? `/api/products/${editingId}` : '/api/products';
     const method = editingId ? 'PUT' : 'POST';
-    await apiRequest(endpoint, { method, body: JSON.stringify({ product: payload }) });
+    const aiFile = category === 'ai' ? await readAiUploadFromInput('productAiFile') : null;
+    await apiRequest(endpoint, { method, body: JSON.stringify({ product: payload, ...(aiFile ? { aiFile } : {}) }) });
     await refreshProducts();
     showToast(editingId ? 'Объявление обновлено' : 'Объявление создано', 'success');
   } catch (error) { showToast(error.message, 'error'); return; }
