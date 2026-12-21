@@ -1250,3 +1250,16 @@ body {
   .product-price { font-size:.98rem; }
 }
 @media (max-width:350px) { .products-grid { grid-template-columns:1fr; } }
+
+
+/* Marketplace seller reputation and recommendation cues */
+.product-reputation { display:flex; flex-wrap:wrap; align-items:center; gap:5px 7px; margin-top:1px; font-size:.68rem; line-height:1.35; color:var(--text-muted); }
+.seller-level { display:inline-flex; align-items:center; padding:3px 6px; border-radius:5px; font-size:.64rem; font-weight:800; letter-spacing:.01em; background:rgba(255,255,255,.08); color:var(--text); }
+.seller-level-owner,.seller-level-top { color:#f5c66b; background:rgba(245,198,107,.13); }
+.seller-level-trusted { color:#86d6ad; background:rgba(134,214,173,.12); }
+.seller-rating { color:#f5c66b; }
+.seller-sales { color:var(--text-muted); }
+#sellerListingsStatus { line-height:1.6; }
+.product-service-title { overflow-wrap:anywhere; }
+@media (min-width:1024px) { .products-grid { grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; } }
+@media (max-width:1023px) and (min-width:821px) { .products-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
