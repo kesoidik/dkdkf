@@ -322,8 +322,9 @@
                 <div id="sellerProductFormWrap" class="seller-form glass" hidden>
                   <h3 id="sellerProductFormTitle">Новое объявление</h3>
                   <form id="sellerProductForm">
+                    <div class="form-group"><label for="sellerProductServiceTitle">Название сервиса / приложения *</label><input id="sellerProductServiceTitle" maxlength="80" required placeholder="Например: Steam, Telegram, Discord"></div>
                     <div class="form-row">
-                      <div class="form-group"><label for="sellerProductTitle">Название *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Название товара"></div>
+                      <div class="form-group"><label for="sellerProductTitle">Название объявления *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Например: Аккаунт с играми"></div>
                       <div class="form-group"><label for="sellerProductPrice">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="1" required placeholder="1500"></div>
                     </div>
                     <div class="form-row">
@@ -652,6 +653,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261221-review-per-purchase"></script>
+  <script src="app.js?v=20261221-playerok-catalog"></script>
 </body>
 </html>
