@@ -1869,21 +1869,21 @@ function renderSellerListings() {
   list.innerHTML = sellerProducts.map(product => {
     const protectedListing = Boolean(product.special) || product.category === 'crypto';
     const price = product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу';
-    return \`
+    return `
       <article class="seller-listing">
         <div class="seller-listing-main">
-          <div class="product-category">\${escapeHtml(getCategoryName(product.category))}</div>
-          <strong>\${escapeHtml(product.title)}</strong>
-          <div class="seller-listing-meta">#\${product.id} · \${price} · <span class="\${product.active ? 'seller-state-active' : 'seller-state-hidden'}">\${product.active ? 'Опубликовано' : 'Скрыто'}</span></div>
+          <div class="product-category">${escapeHtml(getCategoryName(product.category))}</div>
+          <strong>${escapeHtml(product.title)}</strong>
+          <div class="seller-listing-meta">#${product.id} · ${price} · <span class="${product.active ? 'seller-state-active' : 'seller-state-hidden'}">${product.active ? 'Опубликовано' : 'Скрыто'}</span></div>
         </div>
         <div class="seller-listing-actions">
-          \${protectedListing ? '<span class="form-hint">Управляется в админ-панели</span>' : \`
-            <button type="button" class="btn btn-outline" data-seller-edit="\${product.id}">Изменить</button>
-            <button type="button" class="btn btn-outline" data-seller-toggle="\${product.id}">\${product.active ? 'Скрыть' : 'Опубликовать'}</button>
-            <button type="button" class="btn btn-outline" data-seller-delete="\${product.id}">Удалить</button>
-          \`}
+          ${protectedListing ? '<span class="form-hint">Управляется в админ-панели</span>' : `
+            <button type="button" class="btn btn-outline" data-seller-edit="${product.id}">Изменить</button>
+            <button type="button" class="btn btn-outline" data-seller-toggle="${product.id}">${product.active ? 'Скрыть' : 'Опубликовать'}</button>
+            <button type="button" class="btn btn-outline" data-seller-delete="${product.id}">Удалить</button>
+          `}
         </div>
-      </article>\`;
+      </article>`;
   }).join('');
 }
 function openSellerProductForm(product = null) {
@@ -1972,19 +1972,18 @@ function renderSellerOrders() {
   const incoming = orders.filter(order => Number(order.sellerId) === Number(currentUser.id));
   if (!incoming.length) { list.innerHTML = '<p class="empty-state">Заявок по вашим объявлениям пока нет.</p>'; return; }
   const states = { new: 'Новая заявка', completed: 'Выполнено', cancelled: 'Отменено' };
-  list.innerHTML = incoming.map(order => \`
+  list.innerHTML = incoming.map(order => `
     <article class="seller-order">
-      <div class="seller-order-head"><strong>\${escapeHtml(order.productTitle || 'Объявление')}</strong><span>\${escapeHtml(states[order.status] || order.status)}</span></div>
-      <div class="seller-listing-meta">Заказ \${escapeHtml(order.id)} · \${new Date(Number(order.createdAt)).toLocaleString()}</div>
-      <div class="seller-order-contact">Контакт покупателя: <strong>\${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
-      \${order.details ? \`<p>\${escapeHtml(order.details)}</p>\` : ''}
-      \${order.buyerUserId ? \`<div class="seller-listing-meta">ID покупателя: \${Number(order.buyerUserId)}</div>\` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
+      <div class="seller-order-head"><strong>${escapeHtml(order.productTitle || 'Объявление')}</strong><span>${escapeHtml(states[order.status] || order.status)}</span></div>
+      <div class="seller-listing-meta">Заказ ${escapeHtml(order.id)} · ${new Date(Number(order.createdAt)).toLocaleString()}</div>
+      <div class="seller-order-contact">Контакт покупателя: <strong>${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
+      ${order.details ? `<p>${escapeHtml(order.details)}</p>` : ''}
+      ${order.buyerUserId ? `<div class="seller-listing-meta">ID покупателя: ${Number(order.buyerUserId)}</div>` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
       <div class="seller-listing-actions">
-        <button type="button" class="btn btn-outline" onclick="showOrderHistory('\${escapeHtml(order.id)}')">История</button>
-        \${order.status === 'new' ? \`<button type="button" class="btn btn-primary" data-seller-order-complete="\${escapeHtml(order.id)}">Отметить выполненным</button>\` : ''}
+        <button type="button" class="btn btn-outline" onclick="showOrderHistory('${escapeHtml(order.id)}')">История</button>
+        ${order.status === 'new' ? `<button type="button" class="btn btn-primary" data-seller-order-complete="${escapeHtml(order.id)}">Отметить выполненным</button>` : ''}
       </div>
-    </article>\`;
-  }).join('');
+    </article>`);
   list.querySelectorAll('[data-seller-order-complete]').forEach(button => button.addEventListener('click', async () => {
     const id = button.getAttribute('data-seller-order-complete');
     button.disabled = true;
