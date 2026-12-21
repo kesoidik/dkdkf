@@ -24,13 +24,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install dependencies with patched Nodemailer preview
-        run: |
-          npm install --save-exact nodemailer@10.6.8 --package-lock-only --ignore-scripts
-          npm ci
-      - name: Record patched Nodemailer lock metadata
-        run: |
-          node -e "const lock=require('./package-lock.json'); console.log('NODEMAILER_ROOT_VERSION='+lock.packages[''].dependencies.nodemailer); console.log('NODEMAILER_LOCK_ENTRY='+JSON.stringify(lock.packages['node_modules/nodemailer']));"
+      - name: Install dependencies
+        run: npm ci
       - name: Run test suite
         run: npm test
       - name: Report production dependency advisories
