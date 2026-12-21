@@ -3437,9 +3437,9 @@ async function routeApi(req, res, url) {
     const isSeller = Boolean(user && Number(user.id) === sellerId);
     let allowed = isOwner || isSeller || (product.aiTariff === 'FREE' && product.active !== false);
     if (!allowed && product.aiTariff !== 'FREE') {
-      const buyerOrder = user ? db.prepare("SELECT id FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed' LIMIT 1").get(Number(user.id), productId) : null;
+      const buyerOrder = user ? db.prepare("SELECT id FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.aiProduct')=1 AND json_extract(data,'$.status')='completed' LIMIT 1").get(Number(user.id), productId) : null;
       const guestHash = !user ? guestTokenHash(req) : '';
-      const guestOrder = guestHash ? db.prepare("SELECT id FROM orders WHERE guest_token_hash=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed' LIMIT 1").get(guestHash, productId) : null;
+      const guestOrder = guestHash ? db.prepare("SELECT id FROM orders WHERE guest_token_hash=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.aiProduct')=1 AND json_extract(data,'$.status')='completed' LIMIT 1").get(guestHash, productId) : null;
       allowed = Boolean(buyerOrder || guestOrder);
     }
     if (!allowed) return sendJson(res, 403, { error: product.aiTariff === 'FREE' ? 'Бесплатный файл сейчас недоступен' : 'Скачивание откроется после подтверждения заказа продавцом' });
@@ -3508,7 +3508,7 @@ async function routeApi(req, res, url) {
   if (pathname === '/api/products' && method === 'POST') {
     requireAuth(user);
     checkRateLimit(req, 'products-create', 10, 60_000);
-    const body = await readBody(req);
+    const body = await readBody(req, 8 * 1024 * 1024);
     const raw = body.product;
     if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
@@ -3564,7 +3564,7 @@ async function routeApi(req, res, url) {
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
     const previousSellerId = resolveProductSellerId(previousProduct.sellerId);
     if (!isOwner && previousSellerId !== Number(user.id)) return sendJson(res, 403, { error: 'Можно изменять только собственные объявления' });
-    const body = await readBody(req, 4 * 1024 * 1024);
+    const body = await readBody(req, 8 * 1024 * 1024);
     if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
     const uploadedAiFile = parseAiProductFile(body.aiFile);
@@ -3711,7 +3711,7 @@ async function routeApi(req, res, url) {
       if (product.category === 'ai') {
         if (!['PRO', 'MAX'].includes(product.aiTariff) || !(Number(product.price) > 0)) return sendJson(res, 400, { error: 'Для покупки доступны только тарифы PRO и MAX с положительной ценой' });
         if (!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id)) return sendJson(res, 409, { error: 'Продавец ещё не загрузил файл этого ИИ-продукта' });
-        extra = { productId: product.id, productTitle: product.title, aiProduct: true, aiTariff: product.aiTariff, details: 'ИИ-продукт · тариф ' + product.aiTariff + '. После получения оплаты продавец подтвердит заказ и откроет скачивание файла.', rubAmount: Number(product.price), sellerId, sellerLabel };
+        extra = { productId: product.id, productTitle: product.title, aiProduct: true, aiTariff: product.aiTariff, aiFileName: product.aiFileName || 'ai-product.txt', details: 'ИИ-продукт · тариф ' + product.aiTariff + '. После получения оплаты продавец подтвердит заказ и откроет скачивание файла.', rubAmount: Number(product.price), sellerId, sellerLabel };
       } else if (product.special === 'stars') {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
