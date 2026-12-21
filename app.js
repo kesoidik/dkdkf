@@ -450,12 +450,14 @@ function getProductTitleBrandMarkup(product, size = 'card') {
     steam: { label: 'Steam', src: 'https://cdn.simpleicons.org/steam/ffffff' },
     usdt: { label: 'USDT Tether', src: 'https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png' },
     valorant: { label: 'VALORANT', src: 'https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png' },
-    eldenring: { label: 'Elden Ring', src: 'https://images.gamebanana.com/img/ss/tools/sgi_sd_image_65e245fc3a101.webp' },
+    eldenring: { label: 'Elden Ring', src: '' },
     cs2: { label: 'Counter-Strike 2', src: 'https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png' },
     discord: { label: 'Discord', src: 'https://cdn.simpleicons.org/discord/ffffff' }
   };
   const icon = icons[brand];
-  return `<span class="product-title-brand product-title-brand--${brand} product-title-brand--${size}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
+  const iconClass = `product-title-brand product-title-brand--${brand} product-title-brand--${size}`;
+  if (brand === 'eldenring') return `<span class="${iconClass} is-fallback" role="img" aria-label="${icon.label}"></span>`;
+  return `<span class="${iconClass}" role="img" aria-label="${icon.label}"><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.classList.add('is-fallback')"></span>`;
 }
 
 function getProductTitleMarkup(product, title, size = 'card') {
