@@ -2134,7 +2134,6 @@ function renderSellerOrders() {
       <div class="seller-order-contact">Контакт покупателя: <strong>${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
       ${order.details ? `<p>${escapeHtml(order.details)}</p>` : ''}
       ${order.aiProduct && order.status === 'new' ? '<p class="ai-product-notice">Не завершайте заказ, пока не получите оплату. После подтверждения покупатель сможет скачать файл.</p>' : ''}
-      ${order.aiProduct && order.status === 'new' ? '<p class="ai-product-notice">Не завершайте заказ, пока не получите оплату. После подтверждения покупатель сможет скачать файл.</p>' : ''}
       ${order.buyerUserId ? `<div class="seller-listing-meta">ID покупателя: ${Number(order.buyerUserId)}</div>` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
       <div class="seller-listing-actions">
         <button type="button" class="btn btn-outline" onclick="showOrderHistory('${escapeHtml(order.id)}')">История</button>
