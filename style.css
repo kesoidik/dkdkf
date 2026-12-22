@@ -1700,3 +1700,10 @@ body {
 /* Multi-select catalog facets */
 .filters .filter-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .filters .filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Service selector and combinable catalog filters */
+.service-filters { margin-top: 8px; }
+.service-filter-label { align-self: center; color: var(--text-muted); font-size: .82rem; font-weight: 700; padding: 0 4px; }
+.filter-help { margin: -4px 0 12px; color: var(--text-muted); font-size: .76rem; }
+.service-filters .filter-btn { font-size: .78rem; padding: 7px 10px; }
+@media (max-width:560px) { .service-filters { gap: 6px; } .service-filters .filter-btn { padding: 6px 8px; font-size: .72rem; } }
