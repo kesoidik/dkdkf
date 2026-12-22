@@ -1274,7 +1274,10 @@ function refreshAccountUI() {
   authPanel.style.display = currentUser ? 'none' : 'block';
   dashboard.style.display = currentUser ? 'block' : 'none';
   setAccountTab(currentUser ? activeAccountTab : 'overview');
-  if (nav) nav.textContent = currentUser ? 'Аккаунт' : 'Войти';
+  if (nav) {
+    const navLabel = nav.querySelector('.nav-link-label');
+    if (navLabel) navLabel.textContent = 'Мой аккаунт';
+  }
   const email = document.getElementById('accountEmail');
   const accountId = document.getElementById('accountStableId');
   const displayNameLabel = document.getElementById('accountDisplayName');
