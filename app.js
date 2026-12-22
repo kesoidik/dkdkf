@@ -1048,6 +1048,10 @@ function setupAccount() {
   document.getElementById('sellerProductForm')?.addEventListener('submit', saveSellerProduct);
   document.getElementById('sellerProductCategory')?.addEventListener('change', () => { syncAiProductFields('seller'); syncSellerTelegramFields(); });
   document.querySelectorAll('[data-premium-rub]').forEach(input => input.addEventListener('input', updateSellerPremiumBasePrice));
+  document.getElementById('sellerProductForm')?.addEventListener('paste', event => handleProductImagePaste(event, 'seller'));
+  document.getElementById('sellerProductImageFiles')?.addEventListener('change', handleSellerImageUpload);
+  document.getElementById('sellerProductImage')?.addEventListener('input', handleSellerImageUrlInput);
+  document.getElementById('sellerProductImagePreview')?.addEventListener('click', handleProductPhotoRemove);
   document.getElementById('sellerProductAiTariff')?.addEventListener('change', () => syncAiProductFields('seller'));
   document.getElementById('sellerProductAiFile')?.addEventListener('change', () => validateAiFileSelection('sellerProductAiFile', 'sellerProductAiFileStatus'));
   document.getElementById('sellerListingsList')?.addEventListener('click', handleSellerListingClick);
@@ -2103,7 +2107,11 @@ function openSellerProductForm(product = null) {
   syncAiProductFields('seller');
   syncSellerTelegramFields(product);
   document.getElementById('sellerProductDescription').value = product?.description || '';
-  document.getElementById('sellerProductImage').value = product?.image && !String(product.image).startsWith('data:') ? product.image : '';
+  sellerProductImages = getProductPhotos(product);
+  const firstSellerImage = sellerProductImages[0] || '';
+  document.getElementById('sellerProductImage').value = firstSellerImage && !firstSellerImage.startsWith('data:') ? firstSellerImage : '';
+  document.getElementById('sellerProductImageFiles').value = '';
+  renderProductImagePreviews('seller');
   document.getElementById('sellerProductActive').value = product ? String(product.active !== false) : 'true';
   wrap.hidden = false;
   wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2114,6 +2122,8 @@ function closeSellerProductForm() {
   if (wrap) wrap.hidden = true;
   if (form) form.reset();
   editingSellerProductId = null;
+  sellerProductImages = [];
+  renderProductImagePreviews('seller');
 }
 async function saveSellerProduct(event) {
   event.preventDefault();
@@ -2152,7 +2162,11 @@ async function saveSellerProduct(event) {
     price = Math.min(...Object.values(premiumPrices));
   }
   const description = document.getElementById('sellerProductDescription').value.trim();
-  const image = document.getElementById('sellerProductImage').value.trim();
+  let images = [...sellerProductImages];
+  const imageUrl = document.getElementById('sellerProductImage').value.trim();
+  if (imageUrl) { if (images.length) images[0] = imageUrl; else images.push(imageUrl); }
+  images = images.slice(0, 3);
+  const image = images[0] || '';
   const active = document.getElementById('sellerProductActive').value === 'true';
   if (!title || title.length > 120 || !serviceTitle || serviceTitle.length > 80 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000 || !hasAtMostTwoDecimals(price)) {
     showToast('Проверьте название и цену товара: точность — до сотых.', 'error');
@@ -2175,7 +2189,7 @@ async function saveSellerProduct(event) {
     ...(existing || {}), title, serviceTitle, price, priceTon, category,
     ...(category === 'ai' ? { aiTariff, aiModel } : {}),
     ...(isPremium ? { premiumPrices, premiumPricesGram } : {}),
-    description, image, active
+    description, image, images, active
   };
   const button = document.getElementById('sellerProductSaveBtn');
   if (button) button.disabled = true;
