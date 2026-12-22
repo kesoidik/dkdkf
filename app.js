@@ -454,7 +454,13 @@ const PRODUCT_SERVICE_BRAND_LABELS = {
 };
 const PRODUCT_SERVICE_BRAND_GROUPS = {
   latin: ['antigravity','chatgpt','claude','claudecode','codexcode','cs2','cursor','deepseek','discord','eldenring','gemini','glm','grok','opencode','qwen','qwencode','steam','telegram','tencent','usdt','valorant'],
-  russian: [['valorant','Валорант'],['discord','Дискорд'],['eldenring','Елден Ринг'],['cs2','КС2 / Контр-Страйк 2'],['usdt','Криптовалюта USDT'],['steam','Стим'],['telegram','Телеграм']]
+  russian: [
+    ['antigravity','Антигравити'],['valorant','Валорант'],['gemini','Гемини'],['glm','ГЛМ / Z.ai'],['grok','Грок'],
+    ['deepseek','Дипсик'],['discord','Дискорд'],['eldenring','Елден Ринг'],['qwen','Квэн'],['qwencode','Квэн Код'],
+    ['claude','Клод'],['claudecode','Клод Код'],['codexcode','Кодекс Код'],['cs2','Контр-Страйк 2'],['cursor','Курсор'],
+    ['opencode','ОпенКод'],['steam','Стим'],['usdt','Тезер / USDT'],['telegram','Телеграм'],['tencent','Тенсент Хуньюань'],
+    ['chatgpt','ЧатГПТ']
+  ]
 };
 function getProductServiceBrandLabel(brand) { return PRODUCT_SERVICE_BRAND_LABELS[String(brand || '')] || ''; }
 function populateProductServiceSelectors() {
