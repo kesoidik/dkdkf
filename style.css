@@ -1707,3 +1707,42 @@ body {
 .filter-help { margin: -4px 0 12px; color: var(--text-muted); font-size: .76rem; }
 .service-filters .filter-btn { font-size: .78rem; padding: 7px 10px; }
 @media (max-width:560px) { .service-filters { gap: 6px; } .service-filters .filter-btn { padding: 6px 8px; font-size: .72rem; } }
+
+
+/* ===== High-contrast native dropdowns (all sections) ===== */
+select,
+select:focus,
+select:active {
+  color-scheme: dark !important;
+  color: #f4f6ff !important;
+  background-color: #111936 !important;
+  border-color: rgba(159, 177, 235, .34) !important;
+}
+
+select option,
+select optgroup {
+  color: #f4f6ff !important;
+  background-color: #111936 !important;
+}
+
+select option:checked {
+  color: #ffffff !important;
+  background-color: #344778 !important;
+}
+
+select option:disabled,
+select optgroup:disabled {
+  color: #8994b4 !important;
+}
+
+select:disabled {
+  color: #aab3cc !important;
+  background-color: #171d35 !important;
+  border-color: rgba(159, 177, 235, .18) !important;
+  opacity: 1;
+}
+
+select:focus-visible {
+  outline: 2px solid rgba(230, 57, 70, .8);
+  outline-offset: 2px;
+}
