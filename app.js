@@ -261,7 +261,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadSettings();
     const auth = await apiRequest('/api/auth/me');
     currentUser = auth.user;
-    isAdmin = !!currentUser?.isAdmin;
+    isAdmin = isOwnerAccount(currentUser);
     if (isAdmin) { await loadProducts(); await migrateLegacyProducts(); }
     await loadOrders();
   } catch (error) {
@@ -288,7 +288,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initParticles();
   initDragScroll();
   // An authenticated owner goes straight to the admin workspace; buyers stay in the catalog.
-  if (currentUser && currentUser.isAdmin) navigateTo('admin');
+  if (isOwnerAccount()) navigateTo('admin');
 });
 
 // Horizontal drag + wheel scroll for catalog
@@ -964,8 +964,12 @@ function setupSearch() {
 // ===================== ACCOUNT / AUTH =====================
 let authRegisterMode = false;
 
+function isOwnerAccount(user = currentUser) {
+  return Boolean(user && user.isAdmin === true && user.accountId === 'BM-00000001');
+}
+
 function navigateTo(page) {
-  if (page === 'admin' && !(currentUser && currentUser.isAdmin)) {
+  if (page === 'admin' && !isOwnerAccount()) {
     page = 'account';
     showToast('Сначала войдите в аккаунт владельца.', 'error');
   }
@@ -1215,7 +1219,7 @@ function setupAccount() {
       if (!result.user) throw new Error('Сервер не завершил авторизацию. Повторите вход.');
       await bmSaveDeviceKeyForSession(result.user.sessionId, deviceKeyPair);
       currentUser = result.user;
-      isAdmin = !!currentUser.isAdmin;
+      isAdmin = isOwnerAccount(currentUser);
       document.getElementById('authPassword').value = '';
       if (authRegisterMode) {
         authRegisterMode = false;
@@ -1226,11 +1230,11 @@ function setupAccount() {
         const displayNameGroup = document.getElementById('authDisplayNameGroup');
         if (displayNameGroup) displayNameGroup.style.display = 'none';
       }
-      if (currentUser.isAdmin) { await loadProducts(); await migrateLegacyProducts(); }
+      if (isAdmin) { await loadProducts(); await migrateLegacyProducts(); }
       await loadOrders();
       refreshAccountUI();
       showToast(wasRegister ? (result.emailVerificationSent ? 'Аккаунт создан. Проверьте почту для подтверждения email.' : 'Аккаунт создан') : 'Вы вошли в аккаунт', 'success');
-      if (currentUser.isAdmin) navigateTo('admin');
+      if (isAdmin) navigateTo('admin');
     } catch (error) {
       showToast(error.message, 'error');
     } finally { button.disabled = false; }
@@ -1271,7 +1275,7 @@ function refreshAccountUI() {
   const dashboard = document.getElementById('accountDashboard');
   const nav = document.getElementById('accountNav');
   const adminNav = document.getElementById('adminNav');
-  if (adminNav) adminNav.style.display = currentUser && currentUser.isAdmin ? '' : 'none'; 
+  if (adminNav) adminNav.hidden = !isOwnerAccount(); 
   if (!authPanel || !dashboard) return;
   authPanel.style.display = currentUser ? 'none' : 'block';
   dashboard.style.display = currentUser ? 'block' : 'none';
@@ -1287,7 +1291,7 @@ function refreshAccountUI() {
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (displayNameLabel) displayNameLabel.textContent = currentUser ? (currentUser.displayName || 'Имя пользователя не указано') : '';
   if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
-  if (role) role.textContent = currentUser ? (currentUser.isAdmin ? 'Владелец сайта' : 'Пользователь') : '';
+  if (role) role.textContent = currentUser ? (isOwnerAccount() ? 'Владелец сайта' : 'Пользователь') : '';
   if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
   if (currentUser) {
@@ -2586,7 +2590,7 @@ function renderDepositWallets() {
 }
 
 function checkAdminAuth() {
-  if (currentUser && currentUser.isAdmin) {
+  if (isOwnerAccount()) {
     isAdmin = true;
     showDashboard();
     return;
