@@ -592,8 +592,9 @@ function renderAiProductModal(product, body) {
   if (canDownload) actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' + (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
   else if (pending) actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button><p class="ai-product-notice">Заявка отправлена. После получения оплаты продавец подтвердит заказ, и здесь появится скачивание.</p>';
   else actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' + formatPrice(product.price) + ' ₽</button>';
-  body.innerHTML = '<div class="product-modal-service-visual">' + getProductImageMarkup(product, 'modal') + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' GRAM' : '') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
+  body.innerHTML = '<div class="product-modal-service-visual">' + renderProductGallery(product) + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' GRAM' : '') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
   document.getElementById('productModal').classList.add('open');
+  bindProductGallery(body, product);
   document.getElementById('aiProductDownloadBtn')?.addEventListener('click', () => downloadAiProductFile(product));
   document.getElementById('aiProductRefreshBtn')?.addEventListener('click', async () => { const button = document.getElementById('aiProductRefreshBtn'); if (button) button.disabled = true; try { await loadOrders(); renderAiProductModal(product, body); } catch (error) { showToast(error.message || 'Не удалось обновить заказ.', 'error'); } });
   document.getElementById('aiProductBuyBtn')?.addEventListener('click', async () => { const buyerContact = requestBuyerContact(); if (!buyerContact) return; const button = document.getElementById('aiProductBuyBtn'); if (button) button.disabled = true; try { await createServiceOrder({ product, buyerContact, details: 'Покупка ИИ-продукта, тариф ' + tariff + '. Продавец связывается для получения оплаты.' }); renderAiProductModal(product, body); showToast('Заявка отправлена продавцу. После оплаты он откроет скачивание.', 'success'); } catch (error) { showToast(error.message || 'Не удалось оформить покупку.', 'error'); if (button) button.disabled = false; } });
@@ -3431,7 +3432,7 @@ function openProductModal(id) {
   if (p.category === 'ai') { renderAiProductModal(p, body); return; }
   if (p.isCommunitySeller) {
     body.innerHTML = `
-      <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
+      <div class="product-modal-service-visual">${renderProductGallery(p)}</div>
       <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
       <h2 class="product-modal-title" style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, p.title, 'modal')}</h2>
       <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
@@ -3441,6 +3442,7 @@ function openProductModal(id) {
       <button class="btn btn-primary" style="width:100%;" id="communitySellerContactBtn">Отправить заявку продавцу</button>
     `;
     document.getElementById('productModal').classList.add('open');
+    bindProductGallery(body, p);
     document.getElementById('communitySellerContactBtn').addEventListener('click', async () => {
       const buyerContact = requestBuyerContact(); if (!buyerContact) return;
       try {
@@ -3456,7 +3458,7 @@ function openProductModal(id) {
     const starRub = Number(p.price) > 0 ? Number(p.price) : STAR_PRICE;
     const starGram = Number(p.priceTon) > 0 ? Number(p.priceTon) : null;
     body.innerHTML = `
-      <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
+      <div class="product-modal-service-visual">${renderProductGallery(p, getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category))}</div>
       <div class="product-category">Telegram</div>
       <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Stars', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">От 50 до 10 000 Stars. Только цифры и латинский username.</p>
@@ -3472,6 +3474,7 @@ function openProductModal(id) {
       <button class="btn btn-primary" style="width:100%;" id="starsBuyBtn">Оформить</button>
     `;
     document.getElementById('productModal').classList.add('open');
+    bindProductGallery(body, p);
     const qtyInput = document.getElementById('starsQty');
     const userInput = document.getElementById('starsUser');
     const totalEl = document.getElementById('starsTotal');
@@ -3512,7 +3515,7 @@ function openProductModal(id) {
     const premiumPrices = getTelegramPremiumPrices(p);
     const premiumGramPrices = getTelegramPremiumGramPrices(p);
     body.innerHTML = `
-      <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
+      <div class="product-modal-service-visual">${renderProductGallery(p, getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category))}</div>
       <div class="product-category">Telegram</div>
       <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, 'Telegram Premium', 'modal')}</h2>
       <p style="color:var(--text-muted);line-height:1.5;margin-bottom:18px;">Выберите срок подписки</p>
@@ -3531,6 +3534,7 @@ function openProductModal(id) {
       <button class="btn btn-primary" style="width:100%;margin-top:8px;" id="premiumBuyBtn" disabled>Выберите срок</button>
     `;
     document.getElementById('productModal').classList.add('open');
+    bindProductGallery(body, p);
     sanitizeUsernameInput(document.getElementById('premiumUser'));
     let selectedMonths = null;
     document.querySelectorAll('.premium-opt').forEach(btn => {
@@ -3956,7 +3960,7 @@ return;
   // Default product modal
   const tonPay = p.priceTon != null && p.priceTon > 0 ? formatListingGram(p.priceTon) + ' GRAM' : null;
   body.innerHTML = `
-    <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
+    <div class="product-modal-service-visual">${renderProductGallery(p)}</div>
     <div class="product-category">${getCategoryName(p.category)}</div>
     <h2 class="product-modal-title" style="margin:8px 0 12px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, p.title, 'modal')}</h2>
     <div class="product-price" style="margin-bottom:16px;">
@@ -3968,6 +3972,7 @@ return;
     <button class="btn btn-primary" style="width:100%;margin-top:14px;" id="defaultBuyBtn">Я оплатил / связаться</button>
   `;
   document.getElementById('productModal').classList.add('open');
+  bindProductGallery(body, p);
   bindCopyTonAddr();
   document.getElementById('defaultBuyBtn').addEventListener('click', async () => {
     const buyerContact = requestBuyerContact(); if (!buyerContact) return;
