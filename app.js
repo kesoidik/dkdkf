@@ -273,6 +273,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     showToast(error.message || 'Не удалось подключиться к серверу.', 'error');
   }
+  populateProductServiceSelectors();
+  populateCatalogServiceFilters();
   renderProducts();
   setupNavigation();
   setupFilters();
@@ -442,7 +444,42 @@ async function saveSettings() {
   settings = { tonAddress: data.tonAddress, contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : settings.contactLinks || [], depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : settings.depositWallets || [] };
 }
 
+const PRODUCT_SERVICE_BRAND_LABELS = {
+  antigravity: 'Antigravity', chatgpt: 'ChatGPT', claude: 'Claude', claudecode: 'Claude Code',
+  codexcode: 'Codex Code', cs2: 'Counter-Strike 2', cursor: 'Cursor', deepseek: 'DeepSeek',
+  discord: 'Discord', eldenring: 'Elden Ring', gemini: 'Gemini', glm: 'GLM / Z.ai',
+  grok: 'Grok', opencode: 'OpenCode', qwen: 'Qwen', qwencode: 'Qwen Code',
+  steam: 'Steam', telegram: 'Telegram', tencent: 'Tencent Hunyuan', usdt: 'USDT / Tether',
+  valorant: 'VALORANT', other: 'Другое / без иконки'
+};
+const PRODUCT_SERVICE_BRAND_GROUPS = {
+  latin: ['antigravity','chatgpt','claude','claudecode','codexcode','cs2','cursor','deepseek','discord','eldenring','gemini','glm','grok','opencode','qwen','qwencode','steam','telegram','tencent','usdt','valorant'],
+  russian: [['valorant','Валорант'],['discord','Дискорд'],['eldenring','Елден Ринг'],['cs2','КС2 / Контр-Страйк 2'],['usdt','Криптовалюта USDT'],['steam','Стим'],['telegram','Телеграм']]
+};
+function getProductServiceBrandLabel(brand) { return PRODUCT_SERVICE_BRAND_LABELS[String(brand || '')] || ''; }
+function populateProductServiceSelectors() {
+  const latin = PRODUCT_SERVICE_BRAND_GROUPS.latin.map(id => '<option value="' + id + '">' + escapeHtml(getProductServiceBrandLabel(id)) + '</option>').join('');
+  const russian = PRODUCT_SERVICE_BRAND_GROUPS.russian.map(([id,label]) => '<option value="' + id + '">' + escapeHtml(label) + '</option>').join('');
+  ['productServiceBrand','sellerProductServiceBrand'].forEach(id => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    const selected = select.value;
+    select.innerHTML = '<option value="">Выберите сервис…</option><optgroup label="A–Z">' + latin + '</optgroup><optgroup label="А–Я">' + russian + '</optgroup><option value="other">Другое / без иконки</option>';
+    select.value = selected;
+  });
+}
+function populateCatalogServiceFilters() {
+  const host = document.getElementById('serviceFilters');
+  if (!host) return;
+  host.innerHTML = '<span class="service-filter-label">Сервисы:</span>' + PRODUCT_SERVICE_BRAND_GROUPS.latin.map(id =>
+    '<button type="button" class="filter-btn" data-brand="' + id + '" aria-pressed="false">' + escapeHtml(getProductServiceBrandLabel(id)) + '</button>'
+  ).join('');
+}
+
 function getProductServiceBrand(product) {
+  const explicitBrand = String(product?.serviceBrand || '').trim().toLowerCase();
+  if (explicitBrand === 'other') return '';
+  if (Object.prototype.hasOwnProperty.call(PRODUCT_SERVICE_BRAND_LABELS, explicitBrand) && explicitBrand !== 'other') return explicitBrand;
   const category = String(product?.category || '').trim().toLowerCase();
   const nameText = [product?.serviceTitle, product?.title]
     .map(value => String(value || '')).join(' ').normalize('NFKC');
@@ -2137,7 +2174,8 @@ function openSellerProductForm(product = null) {
   editingSellerProductId = product ? Number(product.id) : null;
   document.getElementById('sellerProductFormTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
   document.getElementById('sellerProductTitle').value = product?.title || '';
-  document.getElementById('sellerProductServiceTitle').value = product?.serviceTitle || product?.title || '';
+  const sellerServiceBrand = ['stars','premium'].includes(product?.special) ? 'telegram' : (product?.serviceBrand || getProductServiceBrand(product) || '');
+  document.getElementById('sellerProductServiceBrand').value = sellerServiceBrand;
   document.getElementById('sellerProductPrice').value = product?.price ?? '';
   document.getElementById('sellerProductPriceTon').value = product?.priceTon ?? '';
   document.getElementById('sellerProductCategory').value = product?.category || 'games';
@@ -2178,10 +2216,11 @@ function closeSellerProductForm() {
 async function saveSellerProduct(event) {
   event.preventDefault();
   const title = document.getElementById('sellerProductTitle').value.trim();
-  const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
   const category = document.getElementById('sellerProductCategory').value;
   const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
   const special = existing?.special || '';
+  const serviceBrand = ['stars','premium'].includes(special) ? 'telegram' : (document.getElementById('sellerProductServiceBrand')?.value || '');
+  const serviceTitle = getProductServiceBrandLabel(serviceBrand) || 'Другое';
   const isPremium = special === 'premium';
   const aiTariff = category === 'ai' ? document.getElementById('sellerProductAiTariff').value : '';
   const aiModel = category === 'ai' ? document.getElementById('sellerProductAiModel').value.trim() : '';
@@ -2236,7 +2275,7 @@ async function saveSellerProduct(event) {
   if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
   if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
   const product = {
-    ...(existing || {}), title, serviceTitle, price, priceTon, category,
+    ...(existing || {}), title, serviceTitle, serviceBrand, price, priceTon, category,
     ...(category === 'ai' ? { aiTariff, aiModel } : {}),
     ...(isPremium ? { premiumPrices, premiumPricesGram } : {}),
     description, image, images, active
@@ -2939,6 +2978,8 @@ function openForm(product = null) {
   const tonField = document.getElementById('productPriceTon');
   if (tonField) tonField.value = product && product.priceTon != null ? product.priceTon : '';
   document.getElementById('productCategory').value = product ? product.category : 'games';
+  const adminServiceBrand = product?.special === 'usdt' ? 'usdt' : ['stars','premium'].includes(product?.special) ? 'telegram' : (product?.serviceBrand || getProductServiceBrand(product) || '');
+  document.getElementById('productServiceBrand').value = adminServiceBrand;
   document.getElementById('productAiTariff').value = product?.aiTariff || 'FREE';
   document.getElementById('productAiModel').value = product?.aiModel || '';
   document.getElementById('productAiFile').value = '';
@@ -3000,9 +3041,10 @@ async function saveProduct(e) {
   e.preventDefault();
   const title = document.getElementById('productTitle').value.trim();
   const category = document.getElementById('productCategory').value;
+  const existing = editingId ? (products.find(p => Number(p.id) === Number(editingId)) || {}) : {};
+  const serviceBrand = existing.special === 'usdt' ? 'usdt' : ['stars','premium'].includes(existing.special) ? 'telegram' : (document.getElementById('productServiceBrand')?.value || '');
   const aiTariff = category === 'ai' ? document.getElementById('productAiTariff').value : '';
   const aiModel = category === 'ai' ? document.getElementById('productAiModel').value.trim() : '';
-  const existing = editingId ? (products.find(p => Number(p.id) === Number(editingId)) || {}) : {};
   const isPremium = existing.special === 'premium';
   let price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('productPrice').value);
   const priceTonRaw = document.getElementById('productPriceTon')?.value;
@@ -3067,7 +3109,7 @@ async function saveProduct(e) {
   }
 
   const payload = {
-    ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category,
+    ...existing, title, serviceBrand, price, priceTon: isNaN(priceTon) ? null : priceTon, category,
     ...(category === 'ai' ? { aiTariff, aiModel } : {}),
     ...(isPremium ? { premiumPrices, premiumPricesGram } : {}),
     networks, active, description, image, images
