@@ -1695,3 +1695,8 @@ body {
   font-size:.72rem;
   font-weight:700;
 }
+
+
+/* Multi-select catalog facets */
+.filters .filter-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.filters .filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
