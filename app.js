@@ -2682,137 +2682,127 @@ function renderAdminTable() {
   `).join('');
 }
 
-// Form + Image handling
-let currentImageData = ''; // base64 or url
+// Product photo handling (up to three images, shared by admin and sellers).
+let currentImageData = '';
+let currentProductImages = [];
+let sellerProductImages = [];
 
-function openForm(product = null) {
-  editingId = product ? product.id : null;
-  document.getElementById('formTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
-  document.getElementById('productId').value = product ? product.id : '';
-  document.getElementById('productTitle').value = product ? product.title : '';
-  document.getElementById('productPrice').value = product ? product.price : '';
-  const tonField = document.getElementById('productPriceTon');
-  if (tonField) tonField.value = product && product.priceTon != null ? product.priceTon : '';
-  document.getElementById('productCategory').value = product ? product.category : 'games';
-  document.getElementById('productAiTariff').value = product?.aiTariff || 'FREE';
-  document.getElementById('productAiModel').value = product?.aiModel || '';
-  document.getElementById('productAiFile').value = '';
-  document.getElementById('productAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
-  syncAiProductFields('admin');
-  document.getElementById('productActive').value = product ? String(product.active) : 'true';
-  document.getElementById('productDesc').value = product ? (product.description || '') : '';
-  const selectedNetworks = product ? getProductNetworks(product) : [];
-  document.querySelectorAll('input[name="cryptoNetwork"]').forEach(input => { input.checked = selectedNetworks.includes(input.value); });
-  const exchangeConfig = getUsdtExchangeConfig(product), exchangeEnabledInput = document.getElementById('exchangeEnabled'), exchangeMinInput = document.getElementById('exchangeMinUsd'), exchangeBaseInput = document.getElementById('exchangeBaseTon'), exchangeRateInput = document.getElementById('exchangeRateTon');
-  if (exchangeEnabledInput) exchangeEnabledInput.checked = exchangeConfig.enabled;
-  if (exchangeMinInput) exchangeMinInput.value = String(exchangeConfig.minUsd);
-  if (exchangeBaseInput) exchangeBaseInput.value = String(exchangeConfig.baseGram);
-  if (exchangeRateInput) exchangeRateInput.value = String(exchangeConfig.rateGram);
-  syncCryptoNetworkVisibility();
-  
-  // Image
-  currentImageData = product && product.image ? product.image : '';
-  document.getElementById('productImage').value = (currentImageData && !currentImageData.startsWith('data:')) ? currentImageData : '';
-  document.getElementById('productImageFile').value = '';
-  updateImagePreview(currentImageData);
-
-  document.getElementById('productFormWrap').style.display = 'block';
-  document.getElementById('productFormWrap').scrollIntoView({ behavior: 'smooth' });
+function productPhotoState(kind) { return kind === 'seller' ? sellerProductImages : currentProductImages; }
+function setProductPhotoState(kind, photos) {
+  if (kind === 'seller') sellerProductImages = photos;
+  else { currentProductImages = photos; currentImageData = photos[0] || ''; }
 }
-
-function syncCryptoNetworkVisibility() {
-  const group = document.getElementById('cryptoNetworksGroup'), category = document.getElementById('productCategory'), exchangeBox = document.getElementById('cryptoExchangeSettings');
-  const editedProduct = editingId ? products.find(product => product.id === editingId) : null;
-  if (group && category) group.style.display = category.value === 'crypto' ? 'block' : 'none';
-  if (exchangeBox) exchangeBox.style.display = category?.value === 'crypto' && editedProduct?.special === 'usdt' ? 'block' : 'none';
+function renderProductImagePreviews(kind = 'admin') {
+  const photos = productPhotoState(kind);
+  const container = document.getElementById(kind === 'seller' ? 'sellerProductImagePreview' : 'imagePreview');
+  const clearBtn = kind === 'admin' ? document.getElementById('clearImageBtn') : null;
+  if (!container) return;
+  container.innerHTML = photos.length ? photos.map((photo, index) => `
+    <div class="product-photo-thumb">
+      <img src="${escapeHtml(photo)}" alt="Фото товара ${index + 1}">
+      <span class="product-photo-index">${index + 1}</span>
+      <button type="button" class="product-photo-remove" data-photo-remove="${index}" data-photo-kind="${kind}" aria-label="Удалить фотографию ${index + 1}">×</button>
+    </div>`).join('') : '<span class="preview-placeholder">📷</span>';
+  if (clearBtn) clearBtn.style.display = photos.length ? 'inline-flex' : 'none';
 }
-
-function closeForm() {
-  document.getElementById('productFormWrap').style.display = 'none';
-  editingId = null;
-  currentImageData = '';
-  document.getElementById('productForm').reset();
-  document.getElementById('productAiFileStatus').textContent = 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
-  syncCryptoNetworkVisibility();
-  syncAiProductFields('admin');
-  updateImagePreview('');
-}
-
 function updateImagePreview(src) {
-  const preview = document.getElementById('imagePreview'), clearBtn = document.getElementById('clearImageBtn');
-  if (!preview || !clearBtn) return;
-  preview.replaceChildren();
-  if (src) { const image = document.createElement('img'); image.src = String(src); image.alt = 'preview'; preview.appendChild(image); clearBtn.style.display = 'inline-flex'; }
-  else { const placeholder = document.createElement('span'); placeholder.className = 'preview-placeholder'; placeholder.textContent = '📷'; preview.appendChild(placeholder); clearBtn.style.display = 'none'; }
+  if (typeof src === 'string' && src && !currentProductImages.length) setProductPhotoState('admin', [src]);
+  renderProductImagePreviews('admin');
 }
-
-function handleImageUpload(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-
-  if (!file.type.startsWith('image/')) {
-    showToast('Выберите файл изображения', 'error');
+function readResizedProductImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) return reject(new Error('Выберите файл изображения.'));
+    if (file.size < 1 || file.size > 1.5 * 1024 * 1024) return reject(new Error('Размер одной фотографии должен быть не более 1,5 МБ.'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Не удалось прочитать фотографию.'));
+    reader.onload = event => resizeImage(event.target.result, 1200, 1200, resolve);
+    reader.readAsDataURL(file);
+  });
+}
+async function addProductImageFiles(fileList, kind = 'admin') {
+  const files = Array.from(fileList || []).filter(file => file && String(file.type || '').startsWith('image/'));
+  if (!files.length) return;
+  const photos = [...productPhotoState(kind)];
+  if (photos.length + files.length > 3) {
+    showToast('На одно объявление можно добавить максимум 3 фотографии.', 'error');
     return;
   }
-
-  // Limit uploads to keep request sizes reasonable
-  if (file.size > 1.5 * 1024 * 1024) {
-    showToast('Файл слишком большой (макс. 1.5 МБ). Сожмите фото.', 'error');
-    e.target.value = '';
-    return;
+  try {
+    for (const file of files) photos.push(await readResizedProductImage(file));
+    setProductPhotoState(kind, photos);
+    renderProductImagePreviews(kind);
+    showToast('Фотографии добавлены.', 'success');
+  } catch (error) {
+    showToast(error.message || 'Не удалось добавить фотографию.', 'error');
   }
-
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    // Optional: resize large images to reduce storage
-    resizeImage(ev.target.result, 800, 800, (resized) => {
-      currentImageData = resized;
-      document.getElementById('productImage').value = ''; // clear URL when file chosen
-      updateImagePreview(currentImageData);
-      showToast('Фото загружено', 'success');
-    });
-  };
-  reader.onerror = () => showToast('Ошибка чтения файла', 'error');
-  reader.readAsDataURL(file);
+  const input = document.getElementById(kind === 'seller' ? 'sellerProductImageFiles' : 'productImageFile');
+  if (input) input.value = '';
 }
-
+function handleImageUpload(event) { addProductImageFiles(event.target.files, 'admin'); }
+function handleSellerImageUpload(event) { addProductImageFiles(event.target.files, 'seller'); }
+function handleProductImagePaste(event, kind = 'admin') {
+  const items = Array.from(event.clipboardData?.items || []);
+  const imageFiles = items.filter(item => item.kind === 'file' && String(item.type || '').startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+  if (!imageFiles.length) return;
+  event.preventDefault();
+  addProductImageFiles(imageFiles, kind);
+}
+function removeProductImage(index, kind = 'admin') {
+  const photos = [...productPhotoState(kind)];
+  if (!Number.isInteger(index) || index < 0 || index >= photos.length) return;
+  photos.splice(index, 1);
+  setProductPhotoState(kind, photos);
+  if (kind === 'admin') {
+    const url = document.getElementById('productImage');
+    if (url && index === 0) url.value = '';
+  } else {
+    const url = document.getElementById('sellerProductImage');
+    if (url && index === 0) url.value = '';
+  }
+  renderProductImagePreviews(kind);
+}
+function handleProductPhotoRemove(event) {
+  const button = event.target.closest('[data-photo-remove]');
+  if (!button) return;
+  removeProductImage(Number(button.getAttribute('data-photo-remove')), button.getAttribute('data-photo-kind') || 'admin');
+}
 function resizeImage(dataUrl, maxWidth, maxHeight, callback) {
   const img = new Image();
   img.onload = () => {
     let { width, height } = img;
-    if (width <= maxWidth && height <= maxHeight) {
-      callback(dataUrl);
-      return;
-    }
+    if (width <= maxWidth && height <= maxHeight) { callback(dataUrl); return; }
     const ratio = Math.min(maxWidth / width, maxHeight / height);
     width = Math.round(width * ratio);
     height = Math.round(height * ratio);
-
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0, width, height);
-    // JPEG for smaller size, quality 0.82
     callback(canvas.toDataURL('image/jpeg', 0.82));
   };
   img.onerror = () => callback(dataUrl);
   img.src = dataUrl;
 }
-
-function handleImageUrlInput(e) {
-  const url = e.target.value.trim();
+function setFirstPhotoFromUrl(kind, rawUrl) {
+  const url = String(rawUrl || '').trim();
+  const photos = [...productPhotoState(kind)];
   if (url) {
-    currentImageData = url;
-    updateImagePreview(url);
+    if (photos.length) photos[0] = url;
+    else photos.push(url);
+  } else if (photos.length && !photos[0].startsWith('data:')) {
+    photos.shift();
   }
+  setProductPhotoState(kind, photos.slice(0, 3));
+  renderProductImagePreviews(kind);
 }
-
+function handleImageUrlInput(event) { setFirstPhotoFromUrl('admin', event.target.value); }
+function handleSellerImageUrlInput(event) { setFirstPhotoFromUrl('seller', event.target.value); }
 function clearImage() {
-  currentImageData = '';
+  setProductPhotoState('admin', []);
   document.getElementById('productImage').value = '';
   document.getElementById('productImageFile').value = '';
-  updateImagePreview('');
+  renderProductImagePreviews('admin');
 }
 
 async function saveProduct(e) {
