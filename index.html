@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261222-smart-filters-v1">
+  <link rel="stylesheet" href="style.css?v=20261222-service-selector-multifilters-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
@@ -51,6 +51,10 @@
           <button type="button" class="filter-btn" data-brand="telegram" aria-pressed="false">Telegram</button>
           <button type="button" class="filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
         </div>
+        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам">
+          <span class="service-filter-label">Сервисы:</span>
+        </div>
+        <p class="filter-help">Можно сочетать несколько фильтров: например, «Аккаунты» + «Telegram».</p>
         <div class="ai-tariff-filters" id="aiTariffFilters" hidden>
           <span class="ai-tariff-filter-label">Тариф:</span>
           <button type="button" class="ai-tariff-filter active" data-ai-tier="all">Все</button>
@@ -326,7 +330,7 @@
                 <div id="sellerProductFormWrap" class="seller-form glass" hidden>
                   <h3 id="sellerProductFormTitle">Новое объявление</h3>
                   <form id="sellerProductForm">
-                    <div class="form-group"><label for="sellerProductServiceTitle">Название сервиса / приложения *</label><input id="sellerProductServiceTitle" maxlength="80" required placeholder="Например: Steam, Telegram, Discord"></div>
+                    <div class="form-group"><label for="sellerProductServiceBrand">Сервис / приложение *</label><select id="sellerProductServiceBrand" required><option value="">Выберите сервис…</option></select><p class="form-hint">Выберите официальный сервис — иконка подставится автоматически. Список отсортирован A–Z и А–Я.</p></div>
                     <div class="form-row">
                       <div class="form-group"><label for="sellerProductTitle">Название объявления *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Например: Аккаунт с играми"></div>
                       <div class="form-group"><label for="sellerProductPrice" id="sellerProductPriceLabel">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="0.01" required placeholder="1500.00"></div>
@@ -522,6 +526,10 @@
               </div>
               <div class="form-row">
                 <div class="form-group">
+                  <label for="productServiceBrand">Сервис / приложение</label>
+                  <select id="productServiceBrand"><option value="">Выберите сервис…</option></select>
+                </div>
+                <div class="form-group">
                   <label>Категория</label>
                   <select id="productCategory">
                     <option value="games">Игры</option>
@@ -715,6 +723,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261222-smart-filters-v1"></script>
+  <script src="app.js?v=20261222-service-selector-multifilters-v1"></script>
 </body>
 </html>
