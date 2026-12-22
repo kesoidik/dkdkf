@@ -2563,3 +2563,6 @@ select {
   .sidebar-ads-left { display:none !important; }
   .admin-ad-form { padding:11px; }
 }
+
+/* The nav links use display:flex!important; hidden admin items must override it. */
+#adminNav[hidden] { display: none !important; }
