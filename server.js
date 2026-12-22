@@ -3545,7 +3545,7 @@ async function routeApi(req, res, url) {
     return sendJson(res, 201, { ad: presentAdvertisement(row) });
   }
 
-  const adminAdMatch = pathname.match(/^\\/api\\/admin\\/ads\\/(\\d+)$/);
+  const adminAdMatch = pathname.match(/^\/api\/admin\/ads\/(\d+)$/);
   if (adminAdMatch && method === 'PATCH') {
     requireAdmin(user);
     checkRateLimit(req, 'admin-ads-update', 30, 60_000);
