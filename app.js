@@ -2426,7 +2426,33 @@ function setupAdmin() {
   document.getElementById('adminUsersTableBody')?.addEventListener('click', handleAdminUserAction);
   document.getElementById('refreshAdminAuditBtn')?.addEventListener('click', () => loadAdminAudit(true));
   document.getElementById('refreshAdminAdsBtn')?.addEventListener('click', loadAdminAds);
-  document.getElementById('adminAdForm')?.addEventListener('submit', saveAdminAd);
+  const adminAdForm = document.getElementById('adminAdForm');
+  adminAdForm?.addEventListener('submit', saveAdminAd);
+  // Keep clipboard paste working in every text field of the ad editor.
+  // Insert plain text at the caret (or replace the selected text), just like a native input.
+  adminAdForm?.addEventListener('paste', event => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+    if (field.disabled || field.readOnly || ['hidden', 'checkbox', 'radio', 'file', 'button', 'submit', 'reset'].includes(field.type)) return;
+    const clipboard = event.clipboardData;
+    const pastedText = String(clipboard?.getData('text/plain') || clipboard?.getData('text') || '');
+    if (!pastedText) return;
+    event.preventDefault();
+    const text = field.type === 'url' ? pastedText.trim() : pastedText;
+    if (field.type === 'number') {
+      field.value = text.trim();
+    } else {
+      const start = Number.isInteger(field.selectionStart) ? field.selectionStart : field.value.length;
+      const end = Number.isInteger(field.selectionEnd) ? field.selectionEnd : field.value.length;
+      if (typeof field.setRangeText === 'function') {
+        field.setRangeText(text, start, end, 'end');
+      } else {
+        field.value = field.value.slice(0, start) + text + field.value.slice(end);
+      }
+    }
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   document.getElementById('adminAdCancelBtn')?.addEventListener('click', resetAdminAdForm);
   document.getElementById('adminAdsTableBody')?.addEventListener('click', handleAdminAdAction);
   document.getElementById('refreshAdminDepositsBtn')?.addEventListener('click', () => loadAdminDeposits(true));
