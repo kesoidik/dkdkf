@@ -67,7 +67,7 @@ const DEFAULT_PRODUCTS = [
   { id: 3, title: 'Discord Nitro 1 месяц', price: 399, category: 'keys', description: 'Подарочный код Discord Nitro Classic на 1 месяц.', image: '', active: true },
   { id: 4, title: 'Valorant VP 5350', price: 3200, category: 'other', description: 'Пополнение Valorant Points на аккаунт. Безопасно, через официальный магазин.', image: '', active: true },
   { id: 5, title: 'Telegram Stars', price: 1.5, category: 'telegram', description: 'Подарочные Telegram Stars. Укажите количество и username получателя.', image: '', active: true, special: 'stars' },
-  { id: 6, title: 'Telegram Premium', price: 1290, category: 'telegram', description: 'Подписка Telegram Premium. Выберите срок: 3, 6, 12 или 24 месяца.', image: '', active: true, special: 'premium' },
+  { id: 6, title: 'Telegram Premium', price: 1290, premiumPrices: { 3: 1290, 6: 1790, 12: 2990, 24: 5500 }, premiumPricesGram: {}, category: 'telegram', description: 'Подписка Telegram Premium. Выберите срок: 3, 6, 12 или 24 месяца.', image: '', active: true, special: 'premium' },
   { id: 7, title: 'USDT', price: 0, priceTon: 5, category: 'crypto', description: 'Покупка USDT от $500. Чем больше сумма — тем выгоднее курс в GRAM.', image: '', active: true, networks: [...NETWORKS], special: 'usdt' }
 ];
 
@@ -1202,10 +1202,45 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
   const title = String(raw.title || '').trim().slice(0, 120);
   const serviceTitle = String(raw.serviceTitle || title).trim().slice(0, 80);
   const category = String(raw.category || 'other');
-  const price = Number(raw.price);
-  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'ai', 'other'].includes(category)) throw Object.assign(new Error('Проверьте название, категорию и цену'), { status: 400 });
+  const defaultPremiumPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
+  let price = Number(raw.price);
+  let telegramPricingFields = {};
+  if (raw.special === 'premium') {
+    if (category !== 'telegram') throw Object.assign(new Error('Telegram Premium должен оставаться в категории Telegram'), { status: 400 });
+    const suppliedPrices = raw.premiumPrices && typeof raw.premiumPrices === 'object' ? raw.premiumPrices : {};
+    const premiumPrices = {};
+    for (const months of [3, 6, 12, 24]) {
+      const amount = Number(suppliedPrices[months] ?? defaultPremiumPrices[months]);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000 || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) {
+        throw Object.assign(new Error('Укажите корректные цены Telegram Premium для всех сроков (до сотых)'), { status: 400 });
+      }
+      premiumPrices[months] = Math.round(amount * 100) / 100;
+    }
+    const suppliedGram = raw.premiumPricesGram && typeof raw.premiumPricesGram === 'object' ? raw.premiumPricesGram : {};
+    const premiumPricesGram = {};
+    for (const months of [3, 6, 12, 24]) {
+      const rawAmount = suppliedGram[months];
+      if (rawAmount == null || rawAmount === '') { premiumPricesGram[months] = null; continue; }
+      const amount = Number(rawAmount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000 || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) {
+        throw Object.assign(new Error('Цена Telegram Premium в GRAM должна быть положительной и указана до сотых'), { status: 400 });
+      }
+      premiumPricesGram[months] = Math.round(amount * 100) / 100;
+    }
+    price = Math.min(...Object.values(premiumPrices));
+    telegramPricingFields = { premiumPrices, premiumPricesGram };
+  } else if (raw.special === 'stars' && category !== 'telegram') {
+    throw Object.assign(new Error('Telegram Stars должен оставаться в категории Telegram'), { status: 400 });
+  }
+  if (!title || !serviceTitle || !Number.isFinite(price) || price < 0 || price > 1_000_000_000 || Math.abs(price * 100 - Math.round(price * 100)) > 1e-7 || !['games', 'accounts', 'keys', 'telegram', 'crypto', 'ai', 'other'].includes(category)) {
+    throw Object.assign(new Error('Проверьте название, категорию и цену: точность цен — до сотых'), { status: 400 });
+  }
+  if (raw.special === 'stars' && price <= 0) throw Object.assign(new Error('Цена одной Telegram Star должна быть больше нуля'), { status: 400 });
   const networks = [...new Set((Array.isArray(raw.networks) ? raw.networks : []).filter(n => NETWORKS.includes(n)))];
   const priceTon = raw.priceTon == null || raw.priceTon === '' ? null : Number(raw.priceTon);
+  if (raw.special !== 'usdt' && priceTon !== null && (!Number.isFinite(priceTon) || priceTon < 0 || priceTon > 1_000_000_000 || Math.abs(priceTon * 100 - Math.round(priceTon * 100)) > 1e-7)) {
+    throw Object.assign(new Error('Цена в GRAM должна быть числом с точностью до сотых'), { status: 400 });
+  }
   if (raw.special === 'usdt' && category !== 'crypto') throw Object.assign(new Error('Объявление обмена USDT должно оставаться в категории «Крипто»'), { status: 400 });
   if (category === 'crypto' && networks.length === 0) throw Object.assign(new Error('Для крипто-объявления выберите хотя бы одну сеть'), { status: 400 });
   if (category === 'crypto' && raw.special !== 'usdt' && !(priceTon > 0)) throw Object.assign(new Error('Укажите цену в GRAM больше нуля'), { status: 400 });
@@ -1229,7 +1264,7 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
   const image = typeof raw.image === 'string' ? raw.image.slice(0, 2500000) : '';
-  const product = { ...raw, ...exchangeConfig, ...aiFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const product = { ...raw, ...exchangeConfig, ...aiFields, ...telegramPricingFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
   if (category !== 'ai') { delete product.aiTariff; delete product.aiModel; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
   delete product.sellerLabel;
   return product;
@@ -3718,13 +3753,26 @@ async function routeApi(req, res, url) {
         const quantity = Number(body.quantity);
         if (!Number.isInteger(quantity) || quantity < 50 || quantity > 10000) return sendJson(res, 400, { error: 'Количество Stars должно быть от 50 до 10 000' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, quantity, details: `${quantity} Stars → @${username}`, rubAmount: Math.round(quantity * 1.5), sellerId, sellerLabel };
+        const rubPerStar = Number(product.price);
+        if (!Number.isFinite(rubPerStar) || rubPerStar <= 0) return sendJson(res, 409, { error: 'Продавец ещё не настроил цену Telegram Stars' });
+        const rubAmount = Math.round(quantity * rubPerStar * 100) / 100;
+        const gramPerStar = Number(product.priceTon);
+        const gramAmount = Number.isFinite(gramPerStar) && gramPerStar > 0 ? Math.round(quantity * gramPerStar * 100) / 100 : null;
+        const details = `${quantity} Stars → @${username} · ${rubAmount.toFixed(2)} ₽${gramAmount ? ' · ' + gramAmount.toFixed(2) + ' GRAM' : ''}`;
+        extra = { productId: product.id, productTitle: product.title, username, quantity, details, rubAmount, ...(gramAmount ? { gramAmount } : {}), sellerId, sellerLabel };
       } else if (product.special === 'premium') {
         const months = Number(body.months);
-        const premiumPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
-        if (!Object.hasOwn(premiumPrices, months)) return sendJson(res, 400, { error: 'Выберите срок Premium: 3, 6, 12 или 24 месяца' });
+        const defaultPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
+        const configuredPrices = product.premiumPrices && typeof product.premiumPrices === 'object' ? product.premiumPrices : defaultPrices;
+        if (![3, 6, 12, 24].includes(months)) return sendJson(res, 400, { error: 'Выберите срок Premium: 3, 6, 12 или 24 месяца' });
         if (!/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) return sendJson(res, 400, { error: 'Некорректный Telegram username' });
-        extra = { productId: product.id, productTitle: product.title, username, months, details: `Telegram Premium ${months} мес. → @${username}`, rubAmount: premiumPrices[months], sellerId, sellerLabel };
+        const rubAmount = Number(configuredPrices[months]);
+        if (!Number.isFinite(rubAmount) || rubAmount <= 0) return sendJson(res, 409, { error: 'Продавец ещё не настроил цену этого срока Premium' });
+        const configuredGramPrices = product.premiumPricesGram && typeof product.premiumPricesGram === 'object' ? product.premiumPricesGram : {};
+        const gramPrice = Number(configuredGramPrices[months]);
+        const gramAmount = Number.isFinite(gramPrice) && gramPrice > 0 ? Math.round(gramPrice * 100) / 100 : null;
+        const details = `Telegram Premium ${months} мес. → @${username} · ${rubAmount.toFixed(2)} ₽${gramAmount ? ' · ' + gramAmount.toFixed(2) + ' GRAM' : ''}`;
+        extra = { productId: product.id, productTitle: product.title, username, months, details, rubAmount, ...(gramAmount ? { gramAmount } : {}), sellerId, sellerLabel };
       } else {
         const details = String(body.details || 'Покупатель просит связаться для оформления заказа').trim().slice(0, 1000);
         extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null, sellerId, sellerLabel };
