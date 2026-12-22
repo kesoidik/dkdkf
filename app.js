@@ -614,7 +614,7 @@ function renderProducts() {
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class='product-card' data-id='${p.id}'>
-      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'><span class='product-title-text'>${escapeHtml(p.serviceTitle || p.title)}</span></div>
+      <div class='product-service-title' title='${escapeHtml(p.title || p.serviceTitle)}'><span class='product-title-text'>${escapeHtml(p.title || p.serviceTitle)}</span></div>
       <div class='product-image'>
         ${getProductImageMarkup(p)}
       </div>
