@@ -2679,7 +2679,7 @@ function renderAdminTable() {
       <td><span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">${p.active ? 'Активен' : 'Скрыт'}</span></td>
       <td><div class="action-btns">
         <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
-        <button class="btn-icon" title="Изменить цену" onclick="quickPrice(${p.id})">💰</button>
+        ${p.special === 'premium' ? '' : '<button class="btn-icon" title="Изменить цену" onclick="quickPrice(' + p.id + ')">💰</button>'}
         <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">${p.active ? '👁️' : '👁️‍🗨️'}</button>
         <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
       </div></td>
@@ -2824,12 +2824,14 @@ function syncAdminTelegramFields(product = null) {
   const category = document.getElementById('productCategory');
   const priceLabel = document.getElementById('productPriceLabel');
   const gramLabel = document.getElementById('productPriceTonLabel');
+  const gramGroup = document.getElementById('productPriceTonGroup');
   const price = document.getElementById('productPrice');
   if (box) box.hidden = !['stars', 'premium'].includes(special);
   if (premiumBox) premiumBox.hidden = !premium;
   if (category) category.disabled = Boolean(special);
   if (priceLabel) priceLabel.textContent = special === 'stars' ? 'Цена за 1 Star (₽) *' : premium ? 'Цена от (₽) *' : 'Цена (₽) *';
   if (gramLabel) gramLabel.textContent = special === 'stars' ? 'Цена за 1 Star (GRAM)' : 'Цена (GRAM)';
+  if (gramGroup) gramGroup.hidden = premium;
   if (price) price.readOnly = premium;
   for (const months of [3, 6, 12, 24]) {
     const rubInput = document.getElementById('adminPremiumRub' + months);
