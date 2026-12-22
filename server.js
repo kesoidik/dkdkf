@@ -1197,6 +1197,36 @@ function saveAiProductFile(productId, file) {
   db.prepare('INSERT INTO ai_product_files(product_id,file_name,mime_type,data,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,data=excluded.data,updated_at=excluded.updated_at')
     .run(Number(productId), file.fileName, file.mimeType, file.data, Date.now());
 }
+function normalizeProductImages(raw) {
+  const supplied = Array.isArray(raw.images) && raw.images.length ? raw.images : (raw.image ? [raw.image] : []);
+  if (supplied.length > 3) throw Object.assign(new Error('На одно объявление можно добавить не более трёх фотографий'), { status: 400 });
+  const result = [];
+  let totalImageBytes = 0;
+  for (const item of supplied) {
+    if (typeof item !== 'string') throw Object.assign(new Error('Некорректный формат фотографии'), { status: 400 });
+    const value = item.trim();
+    if (!value) continue;
+    if (value.startsWith('data:')) {
+      const match = value.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/i);
+      if (!match) throw Object.assign(new Error('Фотографии должны быть JPG, PNG, WEBP или GIF'), { status: 400 });
+      const bytes = Buffer.from(match[2], 'base64');
+      if (!bytes.length || bytes.length > 2 * 1024 * 1024 || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) {
+        throw Object.assign(new Error('Размер одной фотографии должен быть не более 2 МБ'), { status: 400 });
+      }
+      totalImageBytes += bytes.length;
+      if (totalImageBytes > 5 * 1024 * 1024) throw Object.assign(new Error('Общий размер фотографий не должен превышать 5 МБ'), { status: 400 });
+      result.push(value);
+    } else {
+      let parsed;
+      try { parsed = new URL(value); } catch { throw Object.assign(new Error('Ссылка на фотографию некорректна'), { status: 400 }); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || value.length > 2500) {
+        throw Object.assign(new Error('Для фотографии используйте ссылку http:// или https:// длиной до 2500 символов'), { status: 400 });
+      }
+      result.push(value);
+    }
+  }
+  return result;
+}
 function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = null) {
   if (!raw || typeof raw !== 'object') throw Object.assign(new Error('Некорректное объявление'), { status: 400 });
   const title = String(raw.title || '').trim().slice(0, 120);
@@ -1263,8 +1293,9 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
     if (!Number.isSafeInteger(exchangeMinUsd) || exchangeMinUsd < 1 || exchangeMinUsd > 1000000 || !Number.isFinite(exchangeBaseTon) || exchangeBaseTon < 0 || exchangeBaseTon > 1000000 || Math.round(exchangeBaseTon * 100) !== exchangeBaseTon * 100 || !Number.isFinite(exchangeRateTon) || exchangeRateTon < 0.000001 || exchangeRateTon > 1000 || Math.round(exchangeRateTon * 1000000) !== exchangeRateTon * 1000000 || !Number.isFinite(minimumGram) || minimumGram <= 0) throw Object.assign(new Error('Проверьте параметры обмена: минимум USDT — целое число, базовая оплата GRAM — до 2 знаков, курс — до 6 знаков; минимальная оплата должна быть больше нуля.'), { status: 400 });
     exchangeConfig = { exchangeEnabled: raw.exchangeEnabled !== false, exchangeMinUsd, exchangeBaseTon, exchangeRateTon };
   }
-  const image = typeof raw.image === 'string' ? raw.image.slice(0, 2500000) : '';
-  const product = { ...raw, ...exchangeConfig, ...aiFields, ...telegramPricingFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image };
+  const images = normalizeProductImages(raw);
+  const image = images[0] || '';
+  const product = { ...raw, ...exchangeConfig, ...aiFields, ...telegramPricingFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image, images };
   if (category !== 'ai') { delete product.aiTariff; delete product.aiModel; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
   delete product.sellerLabel;
   return product;
