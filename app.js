@@ -3414,6 +3414,8 @@ function openProductModal(id) {
   }
 
   if (p.special === 'stars') {
+    const starRub = Number(p.price) > 0 ? Number(p.price) : STAR_PRICE;
+    const starGram = Number(p.priceTon) > 0 ? Number(p.priceTon) : null;
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
@@ -3427,7 +3429,7 @@ function openProductModal(id) {
         <label>Username получателя (без @)</label>
         <input type="text" id="starsUser" placeholder="username" maxlength="32" autocomplete="off" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.06);border:1px solid var(--border);border-radius:8px;color:#fff;">
       </div>
-      <div class="product-price" style="margin:12px 0 18px;" id="starsTotal">Итого: ${formatPrice(100 * STAR_PRICE)} ₽</div>
+      <div class="product-price" style="margin:12px 0 18px;" id="starsTotal">Итого: ${formatPrice(100 * starRub)} ₽${starGram ? ' · ' + formatListingGram(100 * starGram) + ' GRAM' : ''}</div>
       <button class="btn btn-primary" style="width:100%;" id="starsBuyBtn">Оформить</button>
     `;
     document.getElementById('productModal').classList.add('open');
@@ -3440,9 +3442,12 @@ function openProductModal(id) {
       let q = parseInt(qtyInput.value, 10) || 0;
       if (q < 50) q = 50;
       if (q > 10000) q = 10000;
-      totalEl.textContent = `Итого: ${formatPrice(Math.round(q * STAR_PRICE))} ₽`;
+      const rubTotal = Math.round(q * starRub * 100) / 100;
+      const gramTotal = starGram ? Math.round(q * starGram * 100) / 100 : null;
+      totalEl.textContent = `Итого: ${formatPrice(rubTotal)} ₽${gramTotal ? ' · ' + formatListingGram(gramTotal) + ' GRAM' : ''}`;
     };
     qtyInput.addEventListener('input', updateTotal);
+    updateTotal();
     document.getElementById('starsBuyBtn').addEventListener('click', async () => {
       let q = parseInt(qtyInput.value, 10);
       if (isNaN(q) || q < 50 || q > 10000) {
@@ -3465,6 +3470,8 @@ function openProductModal(id) {
   }
 
   if (p.special === 'premium') {
+    const premiumPrices = getTelegramPremiumPrices(p);
+    const premiumGramPrices = getTelegramPremiumGramPrices(p);
     body.innerHTML = `
       <div class="product-modal-service-visual">${getProductTitleBrandMarkup(p, 'modal') || getCategoryEmoji(p.category)}</div>
       <div class="product-category">Telegram</div>
@@ -3474,7 +3481,7 @@ function openProductModal(id) {
         ${[3,6,12,24].map(m => `
           <button class="btn btn-outline premium-opt" data-months="${m}" style="padding:14px;">
             <div style="font-weight:700;font-size:1.1rem;">${m} мес.</div>
-            <div style="color:var(--accent);margin-top:4px;">${formatPrice(PREMIUM_PRICES[m])} ₽</div>
+            <div style="color:var(--accent);margin-top:4px;">${formatPrice(premiumPrices[m])} ₽${premiumGramPrices[m] ? ' · ' + formatListingGram(premiumGramPrices[m]) + ' GRAM' : ''}</div>
           </button>
         `).join('')}
       </div>
@@ -3498,7 +3505,7 @@ function openProductModal(id) {
         selectedMonths = parseInt(btn.dataset.months, 10);
         const buyBtn = document.getElementById('premiumBuyBtn');
         buyBtn.disabled = false;
-        buyBtn.textContent = `Купить на ${selectedMonths} мес. — ${formatPrice(PREMIUM_PRICES[selectedMonths])} ₽`;
+        buyBtn.textContent = `Купить на ${selectedMonths} мес. — ${formatPrice(premiumPrices[selectedMonths])} ₽${premiumGramPrices[selectedMonths] ? ' · ' + formatListingGram(premiumGramPrices[selectedMonths]) + ' GRAM' : ''}`;
       });
     });
     document.getElementById('premiumBuyBtn').addEventListener('click', async () => {
@@ -3908,7 +3915,7 @@ return;
   }
 
   // Default product modal
-  const tonPay = p.priceTon != null && p.priceTon > 0 ? formatTon(p.priceTon) + ' GRAM' : null;
+  const tonPay = p.priceTon != null && p.priceTon > 0 ? formatListingGram(p.priceTon) + ' GRAM' : null;
   body.innerHTML = `
     <div class="product-modal-service-visual">${getProductImageMarkup(p, 'modal')}</div>
     <div class="product-category">${getCategoryName(p.category)}</div>
