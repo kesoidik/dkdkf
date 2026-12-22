@@ -2566,3 +2566,8 @@ select {
 
 /* The nav links use display:flex!important; hidden admin items must override it. */
 #adminNav[hidden] { display: none !important; }
+
+/* Align the left ad heading and first card with the right ad block. */
+@media (min-width: 761px) {
+  .sidebar-ads-left { margin-top: 14px; }
+}
