@@ -930,10 +930,41 @@ function validateBrowserDevicePublicKey(value) {
   if (keyObject.asymmetricKeyType !== 'ec' || !['prime256v1', 'secp256r1'].includes(curve)) throw Object.assign(new Error('Нужен ключ ECDSA P-256.'), { status: 400 });
   return encoded;
 }
+function serializeAdminAuditData(value) {
+  let serialized;
+  try {
+    serialized = JSON.stringify(value ?? {});
+  } catch {
+    return JSON.stringify({ _truncated: true, _reason: 'Не удалось сериализовать данные события' });
+  }
+  if (serialized.length <= 8000) return serialized;
+  // Keep the stored JSON valid. The previous implementation sliced the raw JSON
+  // and could cut a quoted string in half, making the entire audit endpoint fail.
+  return JSON.stringify({
+    _truncated: true,
+    _reason: 'Данные события превышают лимит журнала; показан фрагмент',
+    _preview: serialized.slice(0, 3500)
+  });
+}
+function parseAdminAuditData(value) {
+  const raw = String(value || '{}');
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : { value: parsed };
+  } catch {
+    // Older audit rows may already contain JSON cut mid-string. Return a safe
+    // diagnostic object so one damaged historical row never blocks the journal.
+    return {
+      _truncated: true,
+      _reason: 'Старая запись была обрезана предыдущей версией журнала',
+      _preview: raw.slice(0, 1000)
+    };
+  }
+}
 function recordAdminAudit(actorUserId, action, targetType, targetId = '', beforeData = {}, afterData = {}) {
   db.prepare('INSERT INTO admin_audit_events(actor_user_id,action,target_type,target_id,before_data,after_data,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(Number(actorUserId), String(action).slice(0, 64), String(targetType).slice(0, 64), String(targetId).slice(0, 128),
-      JSON.stringify(beforeData).slice(0, 8000), JSON.stringify(afterData).slice(0, 8000), Date.now());
+      serializeAdminAuditData(beforeData), serializeAdminAuditData(afterData), Date.now());
 }
 function logSecurityEvent(req, userId, eventType, details = {}) {
   try {
@@ -3445,7 +3476,7 @@ async function routeApi(req, res, url) {
     const rows = beforeId > 0
       ? db.prepare('SELECT id,actor_user_id,action,target_type,target_id,before_data,after_data,created_at FROM admin_audit_events WHERE id<? ORDER BY id DESC LIMIT ?').all(beforeId, limit)
       : db.prepare('SELECT id,actor_user_id,action,target_type,target_id,before_data,after_data,created_at FROM admin_audit_events ORDER BY id DESC LIMIT ?').all(limit);
-    const events = rows.map(row => ({ ...row, before: JSON.parse(row.before_data), after: JSON.parse(row.after_data), before_data: undefined, after_data: undefined }));
+    const events = rows.map(row => ({ ...row, before: parseAdminAuditData(row.before_data), after: parseAdminAuditData(row.after_data), before_data: undefined, after_data: undefined }));
     return sendJson(res, 200, { events, nextBefore: rows.length === limit ? rows[rows.length - 1].id : null });
   }
 
