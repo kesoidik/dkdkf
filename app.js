@@ -2805,6 +2805,102 @@ function clearImage() {
   renderProductImagePreviews('admin');
 }
 
+function updateAdminPremiumBasePrice() {
+  const values = [3, 6, 12, 24].map(months => Number(document.getElementById('adminPremiumRub' + months)?.value));
+  const valid = values.filter(value => Number.isFinite(value) && value > 0);
+  const base = document.getElementById('productPrice');
+  if (base && valid.length) base.value = String(Math.min(...valid));
+}
+function syncAdminTelegramFields(product = null) {
+  const current = product || (editingId ? products.find(item => Number(item.id) === Number(editingId)) : null);
+  const special = current?.special || '';
+  const premium = special === 'premium';
+  const box = document.getElementById('adminTelegramSpecialFields');
+  const premiumBox = document.getElementById('adminPremiumPricesFields');
+  const category = document.getElementById('productCategory');
+  const priceLabel = document.getElementById('productPriceLabel');
+  const gramLabel = document.getElementById('productPriceTonLabel');
+  const price = document.getElementById('productPrice');
+  if (box) box.hidden = !['stars', 'premium'].includes(special);
+  if (premiumBox) premiumBox.hidden = !premium;
+  if (category) category.disabled = Boolean(special);
+  if (priceLabel) priceLabel.textContent = special === 'stars' ? 'Цена за 1 Star (₽) *' : premium ? 'Цена от (₽) *' : 'Цена (₽) *';
+  if (gramLabel) gramLabel.textContent = special === 'stars' ? 'Цена за 1 Star (GRAM)' : 'Цена (GRAM)';
+  if (price) price.readOnly = premium;
+  for (const months of [3, 6, 12, 24]) {
+    const rubInput = document.getElementById('adminPremiumRub' + months);
+    const gramInput = document.getElementById('adminPremiumGram' + months);
+    if (rubInput) { rubInput.disabled = !premium; rubInput.required = premium; }
+    if (gramInput) gramInput.disabled = !premium;
+  }
+  if (premium) updateAdminPremiumBasePrice();
+}
+function openForm(product = null) {
+  editingId = product ? Number(product.id) : null;
+  document.getElementById('formTitle').textContent = product ? 'Редактировать объявление' : 'Новое объявление';
+  document.getElementById('productId').value = product ? product.id : '';
+  document.getElementById('productTitle').value = product ? product.title : '';
+  document.getElementById('productPrice').value = product ? product.price : '';
+  const tonField = document.getElementById('productPriceTon');
+  if (tonField) tonField.value = product && product.priceTon != null ? product.priceTon : '';
+  document.getElementById('productCategory').value = product ? product.category : 'games';
+  document.getElementById('productAiTariff').value = product?.aiTariff || 'FREE';
+  document.getElementById('productAiModel').value = product?.aiModel || '';
+  document.getElementById('productAiFile').value = '';
+  document.getElementById('productAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
+  const premiumRub = product?.premiumPrices || PREMIUM_PRICES;
+  const premiumGram = product?.premiumPricesGram || {};
+  for (const months of [3, 6, 12, 24]) {
+    const rubInput = document.getElementById('adminPremiumRub' + months);
+    const gramInput = document.getElementById('adminPremiumGram' + months);
+    if (rubInput) rubInput.value = premiumRub[months] ?? PREMIUM_PRICES[months];
+    if (gramInput) gramInput.value = premiumGram[months] ?? '';
+  }
+  syncAiProductFields('admin');
+  document.getElementById('productActive').value = product ? String(product.active !== false) : 'true';
+  document.getElementById('productDesc').value = product ? (product.description || '') : '';
+  const selectedNetworks = product ? getProductNetworks(product) : [];
+  document.querySelectorAll('input[name="cryptoNetwork"]').forEach(input => { input.checked = selectedNetworks.includes(input.value); });
+  const exchangeConfig = getUsdtExchangeConfig(product);
+  const exchangeEnabledInput = document.getElementById('exchangeEnabled');
+  const exchangeMinInput = document.getElementById('exchangeMinUsd');
+  const exchangeBaseInput = document.getElementById('exchangeBaseTon');
+  const exchangeRateInput = document.getElementById('exchangeRateTon');
+  if (exchangeEnabledInput) exchangeEnabledInput.checked = exchangeConfig.enabled;
+  if (exchangeMinInput) exchangeMinInput.value = String(exchangeConfig.minUsd);
+  if (exchangeBaseInput) exchangeBaseInput.value = String(exchangeConfig.baseGram);
+  if (exchangeRateInput) exchangeRateInput.value = String(exchangeConfig.rateGram);
+  syncCryptoNetworkVisibility();
+  syncAdminTelegramFields(product);
+  currentProductImages = getProductPhotos(product);
+  currentImageData = currentProductImages[0] || '';
+  const firstUrl = currentImageData && !currentImageData.startsWith('data:') ? currentImageData : '';
+  document.getElementById('productImage').value = firstUrl;
+  document.getElementById('productImageFile').value = '';
+  renderProductImagePreviews('admin');
+  document.getElementById('productFormWrap').style.display = 'block';
+  document.getElementById('productFormWrap').scrollIntoView({ behavior: 'smooth' });
+}
+function syncCryptoNetworkVisibility() {
+  const group = document.getElementById('cryptoNetworksGroup');
+  const category = document.getElementById('productCategory');
+  const exchangeBox = document.getElementById('cryptoExchangeSettings');
+  const editedProduct = editingId ? products.find(product => Number(product.id) === Number(editingId)) : null;
+  if (group && category) group.style.display = category.value === 'crypto' ? 'block' : 'none';
+  if (exchangeBox) exchangeBox.style.display = category?.value === 'crypto' && editedProduct?.special === 'usdt' ? 'block' : 'none';
+}
+function closeForm() {
+  document.getElementById('productFormWrap').style.display = 'none';
+  document.getElementById('productForm').reset();
+  editingId = null;
+  currentProductImages = [];
+  currentImageData = '';
+  document.getElementById('productAiFileStatus').textContent = 'Загрузите файл до 2 МБ. Файл хранится на сервере и выдаётся по тарифу.';
+  syncCryptoNetworkVisibility();
+  syncAiProductFields('admin');
+  syncAdminTelegramFields(null);
+  renderProductImagePreviews('admin');
+}
 async function saveProduct(e) {
   e.preventDefault();
   const title = document.getElementById('productTitle').value.trim();
