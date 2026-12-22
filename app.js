@@ -3699,10 +3699,16 @@ function openProductModal(id) {
 
   if (p.special === 'usdt') {
     const exchange = getUsdtExchangeConfig(p);
-    if (!exchange.enabled) { body.innerHTML = '<p class="empty-state">Обмен GRAM → USDT временно отключён владельцем сайта.</p>'; document.getElementById('productModal').classList.add('open'); return; }
+    if (!exchange.enabled) {
+      body.innerHTML = '<div class="product-modal-service-visual">' + renderProductGallery(p) + '</div><p class="empty-state">Обмен GRAM → USDT временно отключён владельцем сайта.</p>';
+      document.getElementById('productModal').classList.add('open');
+      bindProductGallery(body, p);
+      return;
+    }
     const minimumGram = usdtToTon(exchange.minUsd, exchange);
     const enabledNetworks = getProductNetworks(p);
     body.innerHTML = `
+      <div class="product-modal-service-visual">${renderProductGallery(p)}</div>
       <h2 class="product-modal-title" style="margin:0 0 4px;font-family:'Orbitron',sans-serif;text-align:center;font-size:1.25rem;">${getProductTitleMarkup(p, 'Обмен GRAM → USDT', 'modal')}</h2>
       <p style="color:var(--text-muted);text-align:center;margin:0 0 14px;font-size:0.9rem;">Оплата только в GRAM · минимум $${exchange.minUsd} USDT · сети: ${enabledNetworks.join(', ')}</p>
 
@@ -3758,6 +3764,7 @@ function openProductModal(id) {
       <button class="btn btn-primary" style="width:100%;margin-top:14px;" id="usdtBuyBtn" disabled>Выберите пару</button>
     `;
     document.getElementById('productModal').classList.add('open');
+    bindProductGallery(body, p);
     let selectedNet = null;
     const amountEl = document.getElementById('usdtAmount');
     const buyBtn = document.getElementById('usdtBuyBtn');
