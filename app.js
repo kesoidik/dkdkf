@@ -527,6 +527,7 @@ function syncAiProductFields(kind) {
   const modelInput = document.getElementById(seller ? 'sellerProductAiModel' : 'productAiModel');
   if (modelInput) { modelInput.disabled = !visible; modelInput.required = visible; }
   if (visible && tariff && tariff.value === 'FREE') { price.value = '0'; price.disabled = true; } else price.disabled = false;
+  if (seller) syncSellerTelegramFields();
 }
 function validateAiFileSelection(inputId, statusId) {
   const input = document.getElementById(inputId), status = document.getElementById(statusId), file = input && input.files && input.files[0]; if (!file) return;
@@ -590,7 +591,7 @@ function renderProducts() {
         ${p.category === 'ai' && p.aiModel ? '<div class="ai-product-card-model">Модель: ' + escapeHtml(p.aiModel) + '</div>' : ''}
         <div class='product-meta-row'>
           <div class='product-meta-info'>
-        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') : p.special === 'stars' ? 'от 75 ₽' : p.special === 'premium' ? 'от 1290 ₽' : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon ? formatTon(p.priceTon) + ' <span>GRAM</span> · ' : '') + formatPrice(p.price) + ' <span>₽</span>'}</div>
+        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') : (p.special === 'stars' || p.special === 'premium') ? getSpecialListingPriceMarkup(p) : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon > 0 ? formatListingGram(p.priceTon) + ' <span>GRAM</span> · ' : '') + (p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу')}</div>
             <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
           </div>
           <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
@@ -611,7 +612,13 @@ function getCategoryEmoji(cat) {
 }
 
 function formatPrice(n) {
-  return new Intl.NumberFormat('ru-RU').format(n);
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+}
+function formatListingGram(n) {
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+}
+function hasAtMostTwoDecimals(n) {
+  return Number.isFinite(Number(n)) && Math.abs(Number(n) * 100 - Math.round(Number(n) * 100)) < 1e-7;
 }
 function formatTon(n) {
   return new Intl.NumberFormat('ru-RU', {
@@ -1007,7 +1014,8 @@ function setupAccount() {
   document.getElementById('sellerNewProductBtn')?.addEventListener('click', () => openSellerProductForm());
   document.getElementById('sellerProductCancelBtn')?.addEventListener('click', closeSellerProductForm);
   document.getElementById('sellerProductForm')?.addEventListener('submit', saveSellerProduct);
-  document.getElementById('sellerProductCategory')?.addEventListener('change', () => syncAiProductFields('seller'));
+  document.getElementById('sellerProductCategory')?.addEventListener('change', () => { syncAiProductFields('seller'); syncSellerTelegramFields(); });
+  document.querySelectorAll('[data-premium-rub]').forEach(input => input.addEventListener('input', updateSellerPremiumBasePrice));
   document.getElementById('sellerProductAiTariff')?.addEventListener('change', () => syncAiProductFields('seller'));
   document.getElementById('sellerProductAiFile')?.addEventListener('change', () => validateAiFileSelection('sellerProductAiFile', 'sellerProductAiFileStatus'));
   document.getElementById('sellerListingsList')?.addEventListener('click', handleSellerListingClick);
@@ -2014,8 +2022,11 @@ function renderSellerListings() {
     return;
   }
   list.innerHTML = sellerProducts.map(product => {
-    const protectedListing = Boolean(product.special) || product.category === 'crypto';
-    const price = product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу';
+    const editableTelegramService = ['stars', 'premium'].includes(product.special);
+    const protectedListing = product.category === 'crypto' || (Boolean(product.special) && !editableTelegramService);
+    const price = editableTelegramService
+      ? getSpecialListingPriceText(product)
+      : (product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' GRAM' : '');
     return `
       <article class="seller-listing">
         <div class="seller-listing-main">
@@ -2042,12 +2053,23 @@ function openSellerProductForm(product = null) {
   document.getElementById('sellerProductTitle').value = product?.title || '';
   document.getElementById('sellerProductServiceTitle').value = product?.serviceTitle || product?.title || '';
   document.getElementById('sellerProductPrice').value = product?.price ?? '';
+  document.getElementById('sellerProductPriceTon').value = product?.priceTon ?? '';
   document.getElementById('sellerProductCategory').value = product?.category || 'games';
+  document.getElementById('sellerProductCategory').disabled = Boolean(product?.special);
+  const premiumRub = product?.premiumPrices || PREMIUM_PRICES;
+  const premiumGram = product?.premiumPricesGram || {};
+  for (const months of [3, 6, 12, 24]) {
+    const rubInput = document.getElementById('sellerPremiumRub' + months);
+    const gramInput = document.getElementById('sellerPremiumGram' + months);
+    if (rubInput) rubInput.value = premiumRub[months] ?? PREMIUM_PRICES[months];
+    if (gramInput) gramInput.value = premiumGram[months] ?? '';
+  }
   document.getElementById('sellerProductAiTariff').value = product?.aiTariff || 'FREE';
   document.getElementById('sellerProductAiModel').value = product?.aiModel || '';
   document.getElementById('sellerProductAiFile').value = '';
   document.getElementById('sellerProductAiFileStatus').textContent = product?.aiHasFile ? 'Загружен файл: ' + (product.aiFileName || 'текстовый файл') + ' · выберите новый файл, чтобы заменить его.' : 'Загрузите текстовый файл до 2 МБ. Для PRO/MAX продавец подтверждает получение оплаты вручную.';
   syncAiProductFields('seller');
+  syncSellerTelegramFields(product);
   document.getElementById('sellerProductDescription').value = product?.description || '';
   document.getElementById('sellerProductImage').value = product?.image && !String(product.image).startsWith('data:') ? product.image : '';
   document.getElementById('sellerProductActive').value = product ? String(product.active !== false) : 'true';
@@ -2066,26 +2088,63 @@ async function saveSellerProduct(event) {
   const title = document.getElementById('sellerProductTitle').value.trim();
   const serviceTitle = document.getElementById('sellerProductServiceTitle').value.trim();
   const category = document.getElementById('sellerProductCategory').value;
+  const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
+  const special = existing?.special || '';
+  const isPremium = special === 'premium';
   const aiTariff = category === 'ai' ? document.getElementById('sellerProductAiTariff').value : '';
   const aiModel = category === 'ai' ? document.getElementById('sellerProductAiModel').value.trim() : '';
-  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('sellerProductPrice').value);
+  let price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('sellerProductPrice').value);
+  let priceTon = null;
+  const priceTonRaw = document.getElementById('sellerProductPriceTon').value.trim();
+  if (!isPremium && priceTonRaw !== '') priceTon = Number(priceTonRaw);
+  let premiumPrices = null;
+  let premiumPricesGram = null;
+  if (isPremium) {
+    premiumPrices = {};
+    premiumPricesGram = {};
+    for (const months of [3, 6, 12, 24]) {
+      const rubValue = Number(document.getElementById('sellerPremiumRub' + months).value);
+      const gramRaw = document.getElementById('sellerPremiumGram' + months).value.trim();
+      const gramValue = gramRaw === '' ? null : Number(gramRaw);
+      if (!Number.isFinite(rubValue) || rubValue <= 0 || rubValue > 1_000_000_000 || !hasAtMostTwoDecimals(rubValue)) {
+        showToast('Укажите цену в рублях для каждого срока Premium (до сотых).', 'error');
+        return;
+      }
+      if (gramValue !== null && (!Number.isFinite(gramValue) || gramValue <= 0 || gramValue > 1_000_000_000 || !hasAtMostTwoDecimals(gramValue))) {
+        showToast('Цена Premium в GRAM должна быть положительной и указана до сотых.', 'error');
+        return;
+      }
+      premiumPrices[months] = Math.round(rubValue * 100) / 100;
+      premiumPricesGram[months] = gramValue === null ? null : Math.round(gramValue * 100) / 100;
+    }
+    price = Math.min(...Object.values(premiumPrices));
+  }
   const description = document.getElementById('sellerProductDescription').value.trim();
   const image = document.getElementById('sellerProductImage').value.trim();
   const active = document.getElementById('sellerProductActive').value === 'true';
-  if (!title || title.length > 120 || !serviceTitle || serviceTitle.length > 80 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
-    showToast('Проверьте название и цену товара.', 'error');
+  if (!title || title.length > 120 || !serviceTitle || serviceTitle.length > 80 || !Number.isFinite(price) || price < 0 || price > 1_000_000_000 || !hasAtMostTwoDecimals(price)) {
+    showToast('Проверьте название и цену товара: точность — до сотых.', 'error');
     return;
   }
+  if (priceTon !== null && (!Number.isFinite(priceTon) || priceTon < 0 || priceTon > 1_000_000_000 || !hasAtMostTwoDecimals(priceTon))) {
+    showToast('Цена в GRAM должна быть указана до сотых.', 'error');
+    return;
+  }
+  if (special === 'stars' && price <= 0) { showToast('Цена одной Telegram Star должна быть больше нуля.', 'error'); return; }
   if (image && !/^https?:\/\//i.test(image)) {
     showToast('Для фото укажите ссылку, начинающуюся с http:// или https://.', 'error');
     return;
   }
-  const existing = editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null;
   if (category === 'ai' && !aiModel) { showToast('Укажите модель ИИ, для которой предназначен продукт.', 'error'); return; }
   if (category === 'ai' && aiModel.length > 80) { showToast('Название модели должно быть не длиннее 80 символов.', 'error'); return; }
   if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
   if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
-  const product = { ...(existing || {}), title, serviceTitle, price, category, ...(category === 'ai' ? { aiTariff, aiModel } : {}), description, image, active };
+  const product = {
+    ...(existing || {}), title, serviceTitle, price, priceTon, category,
+    ...(category === 'ai' ? { aiTariff, aiModel } : {}),
+    ...(isPremium ? { premiumPrices, premiumPricesGram } : {}),
+    description, image, active
+  };
   const button = document.getElementById('sellerProductSaveBtn');
   if (button) button.disabled = true;
   try {
@@ -2569,7 +2628,7 @@ function renderAdminTable() {
       <td>#${p.id}</td>
       <td>${getProductTitleMarkup(p, p.title, 'small')}</td>
       <td>${getCategoryName(p.category)}${p.category === 'crypto' && getProductNetworks(p).length ? `<br><small style="color:var(--text-muted);">${getProductNetworks(p).map(depositNetworkLabel).join(', ')}</small>` : ''}</td>
-      <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : (p.special === 'premium' ? 'от 1290 ₽' : (p.special === 'stars' ? 'от 75 ₽' : (formatPrice(p.price) + ' ₽' + (p.priceTon ? ' / ' + formatTon(p.priceTon) + ' GRAM' : ''))))}</td>
+      <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : ((p.special === 'premium' || p.special === 'stars') ? escapeHtml(getSpecialListingPriceText(p)) : ((p.price > 0 ? formatPrice(p.price) + ' ₽' : 'Цена по запросу') + (p.priceTon > 0 ? ' / ' + formatListingGram(p.priceTon) + ' GRAM' : '')))}</td>
       <td>
         <span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">
           ${p.active ? 'Активен' : 'Скрыт'}
@@ -2728,7 +2787,7 @@ async function saveProduct(e) {
   const category = document.getElementById('productCategory').value;
   const aiTariff = category === 'ai' ? document.getElementById('productAiTariff').value : '';
   const aiModel = category === 'ai' ? document.getElementById('productAiModel').value.trim() : '';
-  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : parseInt(document.getElementById('productPrice').value, 10);
+  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('productPrice').value);
   const priceTonRaw = document.getElementById('productPriceTon')?.value;
   const priceTon = priceTonRaw !== undefined && priceTonRaw !== '' ? parseFloat(priceTonRaw) : null;
   const active = document.getElementById('productActive').value === 'true';
@@ -2748,8 +2807,12 @@ async function saveProduct(e) {
   if (category === 'ai' && aiModel.length > 80) { showToast('Название модели должно быть не длиннее 80 символов.', 'error'); return; }
   if (category === 'ai' && !['FREE', 'PRO', 'MAX'].includes(aiTariff)) { showToast('Выберите тариф FREE, PRO или MAX.', 'error'); return; }
   if (category === 'ai' && aiTariff !== 'FREE' && price <= 0) { showToast('Для PRO/MAX укажите цену больше 0 ₽.', 'error'); return; }
-  if (!title || isNaN(price) || price < 0) {
-    showToast('Заполните название и цену корректно', 'error');
+  if (!title || !Number.isFinite(price) || price < 0 || price > 1_000_000_000 || !hasAtMostTwoDecimals(price)) {
+    showToast('Заполните название и цену корректно (точность — до сотых)', 'error');
+    return;
+  }
+  if (priceTon !== null && (!Number.isFinite(priceTon) || priceTon < 0 || priceTon > 1_000_000_000 || !hasAtMostTwoDecimals(priceTon))) {
+    showToast('Цена в GRAM должна быть указана до сотых', 'error');
     return;
   }
   if (category === 'crypto' && networks.length === 0) {
@@ -2794,11 +2857,11 @@ function editProduct(id) {
 async function quickPrice(id) {
   const product = products.find(p => p.id === id);
   if (!product) return;
-  const newPrice = prompt(`Новая цена для "${product.title}" (текущая: ${product.price} ₽):`, product.price);
+  const newPrice = prompt(`Новая цена для "${product.title}" (текущая: ${product.price} ₽; до сотых):`, product.price);
   if (newPrice === null) return;
-  const price = parseInt(newPrice, 10);
-  if (isNaN(price) || price < 0) {
-    showToast('Некорректная цена', 'error');
+  const price = Number(newPrice);
+  if (!Number.isFinite(price) || price < 0 || price > 1_000_000_000 || !hasAtMostTwoDecimals(price)) {
+    showToast('Укажите цену с точностью до сотых', 'error');
     return;
   }
   product.price = price;
@@ -2947,14 +3010,70 @@ function bindCopyTonAddr() {
   });
 }
 
-// Prices for special products (актуальные ориентиры для РФ)
-const STAR_PRICE = 1.5; // ₽ за 1 звезду
-const PREMIUM_PRICES = {
-  3: 1290,
-  6: 1790,
-  12: 2990,
-  24: 5500
-};
+// Default prices are kept only as migration/fallback values for older listings.
+const STAR_PRICE = 1.5;
+const PREMIUM_PRICES = Object.freeze({ 3: 1290, 6: 1790, 12: 2990, 24: 5500 });
+function getTelegramPremiumPrices(product) {
+  const values = product?.premiumPrices && typeof product.premiumPrices === 'object' ? product.premiumPrices : {};
+  return Object.fromEntries([3, 6, 12, 24].map(months => {
+    const value = Number(values[months]);
+    return [months, Number.isFinite(value) && value > 0 ? value : PREMIUM_PRICES[months]];
+  }));
+}
+function getTelegramPremiumGramPrices(product) {
+  const values = product?.premiumPricesGram && typeof product.premiumPricesGram === 'object' ? product.premiumPricesGram : {};
+  return Object.fromEntries([3, 6, 12, 24].map(months => {
+    const value = Number(values[months]);
+    return [months, Number.isFinite(value) && value > 0 ? value : null];
+  }));
+}
+function getSpecialListingPriceMarkup(product) {
+  if (product.special === 'stars') {
+    const rub = Number(product.price) > 0 ? Number(product.price) : STAR_PRICE;
+    const gram = Number(product.priceTon) > 0 ? Number(product.priceTon) : 0;
+    return 'от ' + formatPrice(50 * rub) + ' <span>₽</span> за 50 Stars' + (gram ? ' · ' + formatListingGram(50 * gram) + ' <span>GRAM</span>' : '');
+  }
+  const rubPrices = Object.values(getTelegramPremiumPrices(product));
+  const gramPrices = Object.values(getTelegramPremiumGramPrices(product)).filter(value => value > 0);
+  return 'от ' + formatPrice(Math.min(...rubPrices)) + ' <span>₽</span>' + (gramPrices.length ? ' · от ' + formatListingGram(Math.min(...gramPrices)) + ' <span>GRAM</span>' : '');
+}
+function getSpecialListingPriceText(product) {
+  if (product.special === 'stars') {
+    const rub = Number(product.price) > 0 ? Number(product.price) : STAR_PRICE;
+    const gram = Number(product.priceTon) > 0 ? Number(product.priceTon) : 0;
+    return formatPrice(rub) + ' ₽ / Star' + (gram ? ' · ' + formatListingGram(gram) + ' GRAM / Star' : '');
+  }
+  const rubPrices = Object.values(getTelegramPremiumPrices(product));
+  const gramPrices = Object.values(getTelegramPremiumGramPrices(product)).filter(value => value > 0);
+  return 'от ' + formatPrice(Math.min(...rubPrices)) + ' ₽' + (gramPrices.length ? ' · от ' + formatListingGram(Math.min(...gramPrices)) + ' GRAM' : '');
+}
+function updateSellerPremiumBasePrice() {
+  const values = [3, 6, 12, 24].map(months => Number(document.getElementById('sellerPremiumRub' + months)?.value));
+  const valid = values.filter(value => Number.isFinite(value) && value > 0);
+  const base = document.getElementById('sellerProductPrice');
+  if (base && valid.length) base.value = String(Math.min(...valid));
+}
+function syncSellerTelegramFields(product = null) {
+  const current = product || (editingSellerProductId ? sellerProducts.find(item => Number(item.id) === editingSellerProductId) : null);
+  const special = current?.special || '';
+  const stars = special === 'stars';
+  const premium = special === 'premium';
+  const box = document.getElementById('sellerTelegramSpecialFields');
+  const premiumBox = document.getElementById('sellerPremiumPricesFields');
+  const category = document.getElementById('sellerProductCategory');
+  const priceLabel = document.getElementById('sellerProductPriceLabel');
+  const gramLabel = document.getElementById('sellerProductPriceTonLabel');
+  const gramGroup = document.getElementById('sellerProductPriceTonGroup');
+  const price = document.getElementById('sellerProductPrice');
+  if (box) box.hidden = !special;
+  if (premiumBox) premiumBox.hidden = !premium;
+  if (category) category.disabled = Boolean(special);
+  if (priceLabel) priceLabel.textContent = stars ? 'Цена за 1 Star (₽) *' : premium ? 'Цена от (₽) *' : 'Цена (₽) *';
+  if (gramLabel) gramLabel.textContent = stars ? 'Цена за 1 Star (GRAM)' : 'Цена (GRAM)';
+  if (gramGroup) gramGroup.hidden = premium;
+  if (price) price.readOnly = premium;
+  if (premium) updateSellerPremiumBasePrice();
+}
 
 // Username: 5–32 символа, начинается с буквы, a-z / 0-9 / _
 function isValidTelegramUsername(u) {
@@ -3845,7 +3964,7 @@ function getCategoryEmoji(cat) {
 }
 
 function formatPrice(n) {
-  return new Intl.NumberFormat('ru-RU').format(n);
+  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n) || 0);
 }
 function formatTon(n) {
   return new Intl.NumberFormat('ru-RU', {
