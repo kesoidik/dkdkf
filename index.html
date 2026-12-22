@@ -329,11 +329,29 @@
                     <div class="form-group"><label for="sellerProductServiceTitle">Название сервиса / приложения *</label><input id="sellerProductServiceTitle" maxlength="80" required placeholder="Например: Steam, Telegram, Discord"></div>
                     <div class="form-row">
                       <div class="form-group"><label for="sellerProductTitle">Название объявления *</label><input id="sellerProductTitle" maxlength="120" required placeholder="Например: Аккаунт с играми"></div>
-                      <div class="form-group"><label for="sellerProductPrice">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="1" required placeholder="1500"></div>
+                      <div class="form-group"><label for="sellerProductPrice" id="sellerProductPriceLabel">Цена (₽) *</label><input id="sellerProductPrice" type="number" min="0" max="1000000000" step="0.01" required placeholder="1500.00"></div>
+                      <div class="form-group" id="sellerProductPriceTonGroup"><label for="sellerProductPriceTon" id="sellerProductPriceTonLabel">Цена (GRAM)</label><input id="sellerProductPriceTon" type="number" min="0" max="1000000000" step="0.01" placeholder="Например, 2.50"><p class="form-hint">Необязательно. Точность цены — до сотых.</p></div>
                     </div>
                     <div class="form-row">
                       <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="ai">ИИ-продукты</option><option value="other">Другое</option></select></div>
                       <div class="form-group"><label for="sellerProductActive">Публикация</label><select id="sellerProductActive"><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></div>
+                    </div>
+                    <div id="sellerTelegramSpecialFields" class="ai-product-form-fields" hidden>
+                      <p class="form-hint" style="margin-top:0;">Цены Telegram Stars задаются за одну звезду. Для Premium можно отдельно указать стоимость каждого срока.</p>
+                      <div id="sellerPremiumPricesFields" hidden>
+                        <div class="form-row">
+                          <div class="form-group"><label for="sellerPremiumRub3">Premium · 3 месяца (₽) *</label><input id="sellerPremiumRub3" data-premium-rub type="number" min="0.01" max="1000000000" step="0.01" required></div>
+                          <div class="form-group"><label for="sellerPremiumRub6">Premium · 6 месяцев (₽) *</label><input id="sellerPremiumRub6" data-premium-rub type="number" min="0.01" max="1000000000" step="0.01" required></div>
+                          <div class="form-group"><label for="sellerPremiumRub12">Premium · 12 месяцев (₽) *</label><input id="sellerPremiumRub12" data-premium-rub type="number" min="0.01" max="1000000000" step="0.01" required></div>
+                          <div class="form-group"><label for="sellerPremiumRub24">Premium · 24 месяца (₽) *</label><input id="sellerPremiumRub24" data-premium-rub type="number" min="0.01" max="1000000000" step="0.01" required></div>
+                        </div>
+                        <div class="form-row">
+                          <div class="form-group"><label for="sellerPremiumGram3">Premium · 3 месяца (GRAM)</label><input id="sellerPremiumGram3" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                          <div class="form-group"><label for="sellerPremiumGram6">Premium · 6 месяцев (GRAM)</label><input id="sellerPremiumGram6" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                          <div class="form-group"><label for="sellerPremiumGram12">Premium · 12 месяцев (GRAM)</label><input id="sellerPremiumGram12" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                          <div class="form-group"><label for="sellerPremiumGram24">Premium · 24 месяца (GRAM)</label><input id="sellerPremiumGram24" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                        </div>
+                      </div>
                     </div>
                     <div id="sellerAiProductFields" class="ai-product-form-fields" hidden>
                       <div class="form-group"><label for="sellerProductAiModel">Модель ИИ *</label><input id="sellerProductAiModel" type="text" maxlength="80" placeholder="Например: GPT-5, Claude Sonnet 4.5, Gemini 2.5 Pro"><p class="form-hint">Укажите модель, для которой предназначен файл или промпт.</p></div>
@@ -485,7 +503,7 @@
                 </div>
                 <div class="form-group">
                   <label>Цена (₽) *</label>
-                  <input type="number" id="productPrice" required min="0" step="1" placeholder="1500">
+                  <input type="number" id="productPrice" required min="0" step="0.01" placeholder="1500.00">
                 </div>
                 <div class="form-group">
                   <label>Цена (GRAM)</label>
@@ -670,6 +688,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261221-ai-products-model-v3"></script>
+  <script src="app.js?v=20261222-telegram-decimal-prices-v1"></script>
 </body>
 </html>
