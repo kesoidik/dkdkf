@@ -2177,8 +2177,8 @@ async function saveSellerProduct(event) {
     return;
   }
   if (special === 'stars' && price <= 0) { showToast('Цена одной Telegram Star должна быть больше нуля.', 'error'); return; }
-  if (image && !/^https?:\/\//i.test(image)) {
-    showToast('Для фото укажите ссылку, начинающуюся с http:// или https://.', 'error');
+  if (image && !isAllowedProductImageSource(image)) {
+    showToast('Вставьте или загрузите фото либо укажите ссылку http:// или https://.', 'error');
     return;
   }
   if (category === 'ai' && !aiModel) { showToast('Укажите модель ИИ, для которой предназначен продукт.', 'error'); return; }
@@ -2744,12 +2744,51 @@ async function addProductImageFiles(fileList, kind = 'admin') {
 }
 function handleImageUpload(event) { addProductImageFiles(event.target.files, 'admin'); }
 function handleSellerImageUpload(event) { addProductImageFiles(event.target.files, 'seller'); }
+function isAllowedProductImageSource(value) {
+  const source = String(value || '').trim();
+  if (!source) return true;
+  if (/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/i.test(source)) return true;
+  try {
+    const parsed = new URL(source);
+    return ['http:', 'https:'].includes(parsed.protocol) && source.length <= 2500;
+  } catch {
+    return false;
+  }
+}
 function handleProductImagePaste(event, kind = 'admin') {
-  const items = Array.from(event.clipboardData?.items || []);
-  const imageFiles = items.filter(item => item.kind === 'file' && String(item.type || '').startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
-  if (!imageFiles.length) return;
-  event.preventDefault();
-  addProductImageFiles(imageFiles, kind);
+  const clipboard = event.clipboardData;
+  const items = Array.from(clipboard?.items || []);
+  const imageFiles = items
+    .filter(item => item.kind === 'file' && String(item.type || '').startsWith('image/'))
+    .map(item => { try { return item.getAsFile(); } catch { return null; } })
+    .filter(Boolean);
+  if (imageFiles.length) {
+    event.preventDefault();
+    addProductImageFiles(imageFiles, kind);
+    return;
+  }
+
+  // Some browsers copy an image from a webpage as HTML with an <img> source,
+  // rather than exposing it as an image File in clipboardData.items.
+  const html = clipboard?.getData('text/html') || '';
+  if (html) {
+    const parsedHtml = new DOMParser().parseFromString(html, 'text/html');
+    const imageSource = Array.from(parsedHtml.querySelectorAll('img[src]'))
+      .map(image => image.getAttribute('src') || '')
+      .find(source => isAllowedProductImageSource(source));
+    if (imageSource) {
+      event.preventDefault();
+      const photos = [...productPhotoState(kind)];
+      if (photos.length >= 3) {
+        showToast('На одно объявление можно добавить максимум 3 фотографии.', 'error');
+        return;
+      }
+      photos.push(imageSource);
+      setProductPhotoState(kind, photos);
+      renderProductImagePreviews(kind);
+      showToast('Фотография добавлена.', 'success');
+    }
+  }
 }
 function removeProductImage(index, kind = 'admin') {
   const photos = [...productPhotoState(kind)];
