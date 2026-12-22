@@ -2907,21 +2907,48 @@ async function saveProduct(e) {
   const category = document.getElementById('productCategory').value;
   const aiTariff = category === 'ai' ? document.getElementById('productAiTariff').value : '';
   const aiModel = category === 'ai' ? document.getElementById('productAiModel').value.trim() : '';
-  const price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('productPrice').value);
+  const existing = editingId ? (products.find(p => Number(p.id) === Number(editingId)) || {}) : {};
+  const isPremium = existing.special === 'premium';
+  let price = category === 'ai' && aiTariff === 'FREE' ? 0 : Number(document.getElementById('productPrice').value);
   const priceTonRaw = document.getElementById('productPriceTon')?.value;
   const priceTon = priceTonRaw !== undefined && priceTonRaw !== '' ? parseFloat(priceTonRaw) : null;
+  let premiumPrices = null;
+  let premiumPricesGram = null;
+  if (isPremium) {
+    premiumPrices = {};
+    premiumPricesGram = {};
+    for (const months of [3, 6, 12, 24]) {
+      const rubValue = Number(document.getElementById('adminPremiumRub' + months).value);
+      const gramRaw = document.getElementById('adminPremiumGram' + months).value.trim();
+      const gramValue = gramRaw === '' ? null : Number(gramRaw);
+      if (!Number.isFinite(rubValue) || rubValue <= 0 || rubValue > 1_000_000_000 || !hasAtMostTwoDecimals(rubValue)) {
+        showToast('Укажите цену в рублях для каждого срока Premium (до сотых).', 'error');
+        return;
+      }
+      if (gramValue !== null && (!Number.isFinite(gramValue) || gramValue <= 0 || gramValue > 1_000_000_000 || !hasAtMostTwoDecimals(gramValue))) {
+        showToast('Цена Premium в GRAM должна быть положительной и указана до сотых.', 'error');
+        return;
+      }
+      premiumPrices[months] = Math.round(rubValue * 100) / 100;
+      premiumPricesGram[months] = gramValue === null ? null : Math.round(gramValue * 100) / 100;
+    }
+    price = Math.min(...Object.values(premiumPrices));
+  }
   const active = document.getElementById('productActive').value === 'true';
   const description = document.getElementById('productDesc').value.trim();
   const networks = category === 'crypto'
     ? [...new Set(Array.from(document.querySelectorAll('input[name="cryptoNetwork"]:checked')).map(input => input.value).filter(n => USDT_NETWORKS.includes(n)))]
     : [];
   
-  // Prefer uploaded base64, otherwise URL field
-  let image = currentImageData;
+  // Preserve up to three uploaded/pasted images and optionally set the first one from URL.
+  let images = [...currentProductImages];
   const urlVal = document.getElementById('productImage').value.trim();
-  if (urlVal && !currentImageData.startsWith('data:')) {
-    image = urlVal;
+  if (urlVal) {
+    if (images.length) images[0] = urlVal;
+    else images.push(urlVal);
   }
+  images = images.slice(0, 3);
+  const image = images[0] || '';
 
   if (category === 'ai' && !aiModel) { showToast('Укажите модель ИИ, для которой предназначен продукт.', 'error'); return; }
   if (category === 'ai' && aiModel.length > 80) { showToast('Название модели должно быть не длиннее 80 символов.', 'error'); return; }
@@ -2944,8 +2971,12 @@ async function saveProduct(e) {
     return;
   }
 
-  const existing = editingId ? (products.find(p => p.id === editingId) || {}) : {};
-  const payload = { ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category, ...(category === 'ai' ? { aiTariff, aiModel } : {}), networks, active, description, image };
+  const payload = {
+    ...existing, title, price, priceTon: isNaN(priceTon) ? null : priceTon, category,
+    ...(category === 'ai' ? { aiTariff, aiModel } : {}),
+    ...(isPremium ? { premiumPrices, premiumPricesGram } : {}),
+    networks, active, description, image, images
+  };
   if (existing.special === 'usdt') {
     if (category !== 'crypto') { showToast('Объявление обмена USDT должно оставаться в категории «Крипто».', 'error'); return; }
     const exchangeEnabled = !!document.getElementById('exchangeEnabled')?.checked, exchangeMinUsd = Number(document.getElementById('exchangeMinUsd')?.value), exchangeBaseTon = Number(document.getElementById('exchangeBaseTon')?.value), exchangeRateTon = Number(document.getElementById('exchangeRateTon')?.value);
