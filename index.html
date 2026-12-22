@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261222-product-photo-gallery-v1">
+  <link rel="stylesheet" href="style.css?v=20261222-smart-filters-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
@@ -42,14 +42,14 @@
         </div>
 
         <div class="filters">
-          <button class="filter-btn active" data-category="all">Все</button>
-          <button class="filter-btn" data-category="ai">ИИ-продукты</button>
-          <button class="filter-btn" data-category="games">Игры</button>
-          <button class="filter-btn" data-category="accounts">Аккаунты</button>
-          <button class="filter-btn" data-category="keys">Ключи</button>
-          <button class="filter-btn" data-category="other">Другое</button>
-          <button class="filter-btn" data-category="telegram">Telegram</button>
-          <button class="filter-btn" data-category="crypto">Крипто</button>
+          <button type="button" class="filter-btn active" data-category="all" aria-pressed="true">Все</button>
+          <button type="button" class="filter-btn" data-category="ai" aria-pressed="false">ИИ-продукты</button>
+          <button type="button" class="filter-btn" data-category="games" aria-pressed="false">Игры</button>
+          <button type="button" class="filter-btn" data-category="accounts" aria-pressed="false">Аккаунты</button>
+          <button type="button" class="filter-btn" data-category="keys" aria-pressed="false">Ключи</button>
+          <button type="button" class="filter-btn" data-category="other" aria-pressed="false">Другое</button>
+          <button type="button" class="filter-btn" data-brand="telegram" aria-pressed="false">Telegram</button>
+          <button type="button" class="filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
         </div>
         <div class="ai-tariff-filters" id="aiTariffFilters" hidden>
           <span class="ai-tariff-filter-label">Тариф:</span>
@@ -715,6 +715,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261222-catalog-listing-title-v1"></script>
+  <script src="app.js?v=20261222-smart-filters-v1"></script>
 </body>
 </html>
