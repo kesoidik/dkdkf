@@ -2636,12 +2636,14 @@ function renderAdminTable() {
       </td>
       <td>
         <div class="action-btns">
-          <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
-          <button class="btn-icon" title="Изменить цену" onclick="quickPrice(${p.id})">💰</button>
-          <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">
-            ${p.active ? '👁️' : '👁️‍🗨️'}
-          </button>
-          <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
+          ${['stars', 'premium'].includes(p.special) ? '<span class="form-hint">Управление: «Мои объявления»</span>' : `
+            <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
+            <button class="btn-icon" title="Изменить цену" onclick="quickPrice(${p.id})">💰</button>
+            <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">
+              ${p.active ? '👁️' : '👁️‍🗨️'}
+            </button>
+            <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
+          `}
         </div>
       </td>
     </tr>
