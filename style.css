@@ -2468,3 +2468,98 @@ select {
     display: inline-grid !important;
   }
 }
+
+
+/* BERSERK_ADS_MODULE_V1 — compact sponsor cards inside both side rails. */
+.sidebar-ads-block { min-width: 0; display: grid; gap: 12px; }
+.sidebar-ads-heading {
+  color: var(--text-muted);
+  font-size: .68rem;
+  font-weight: 750;
+  letter-spacing: .13em;
+}
+.sidebar-ads-list { display: grid; gap: 11px; min-width: 0; }
+.sidebar-ad-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  transition: border-color .16s ease, transform .16s ease, background .16s ease;
+}
+.sidebar-ad-card:hover { border-color: var(--text-muted); transform: translateY(-1px); }
+.sidebar-ad-image,
+.sidebar-ad-image-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  object-fit: cover;
+  background: var(--surface-raised);
+}
+.sidebar-ad-image-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.sidebar-ad-copy { display: grid; gap: 5px; padding: 10px 11px 11px; min-width: 0; }
+.sidebar-ad-tag {
+  color: var(--text-muted);
+  font-size: .57rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+.sidebar-ad-title {
+  color: var(--text);
+  font-size: .8rem;
+  line-height: 1.35;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.sidebar-ad-description {
+  color: var(--text-muted);
+  font-size: .7rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sidebar-ad-empty {
+  padding: 14px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: .74rem;
+  line-height: 1.5;
+}
+.admin-ads-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.admin-ad-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.admin-ad-form .form-row { margin-bottom: 0; }
+.admin-ad-form textarea { width:100%; resize:vertical; }
+.admin-ad-form input,
+.admin-ad-form select,
+.admin-ad-form textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.admin-ad-active { display:flex; align-items:center; gap:9px; color:var(--text-muted); font-size:.86rem; }
+.admin-ad-actions { display:flex; gap:9px; flex-wrap:wrap; }
+.admin-ad-actions [hidden] { display:none !important; }
+.admin-ad-row-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.admin-ad-row-actions .btn { padding:5px 8px; font-size:.74rem; }
+@media (max-width: 760px) {
+  .sidebar-ads-left { display:none !important; }
+  .admin-ad-form { padding:11px; }
+}

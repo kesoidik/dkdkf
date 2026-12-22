@@ -101,6 +101,19 @@ db.exec(`
     data BLOB NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS advertisements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    target_url TEXT NOT NULL,
+    placement TEXT NOT NULL DEFAULT 'right' CHECK(placement IN ('left','right','both')),
+    active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_advertisements_active_order ON advertisements(active, sort_order DESC, updated_at DESC);
   CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -1116,6 +1129,61 @@ function requireAuth(user) {
 function requireAdmin(user) {
   requireAuth(user);
   if (user.role !== 'admin') throw Object.assign(new Error('Доступ разрешён только владельцу сайта'), { status: 403 });
+}
+
+function normalizeAdvertisementPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('Некорректные данные объявления'), { status: 400 });
+  }
+  const title = String(body.title || '').normalize('NFC').trim();
+  const description = String(body.description || '').normalize('NFC').trim();
+  const placement = String(body.placement || 'right');
+  const sortOrder = Number(body.sortOrder ?? 0);
+  const active = body.active === undefined ? true : body.active;
+  const parseUrl = (value, required, label) => {
+    const raw = String(value || '').trim();
+    if (!raw && !required) return '';
+    if (!raw || raw.length > 2048) throw Object.assign(new Error(label + ': укажите корректную ссылку'), { status: 400 });
+    try {
+      const parsed = new URL(raw);
+      if (!['https:', 'http:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+        throw new Error('invalid');
+      }
+      return parsed.href;
+    } catch {
+      throw Object.assign(new Error(label + ': разрешены только обычные HTTP(S)-ссылки'), { status: 400 });
+    }
+  };
+  if (!title || title.length > 80) throw Object.assign(new Error('Заголовок должен содержать от 1 до 80 символов'), { status: 400 });
+  if (description.length > 180) throw Object.assign(new Error('Описание не должно превышать 180 символов'), { status: 400 });
+  if (!['left', 'right', 'both'].includes(placement)) throw Object.assign(new Error('Выберите левую, правую или обе панели'), { status: 400 });
+  if (!Number.isSafeInteger(sortOrder) || sortOrder < -1000 || sortOrder > 1000) {
+    throw Object.assign(new Error('Порядок показа должен быть целым числом от -1000 до 1000'), { status: 400 });
+  }
+  if (typeof active !== 'boolean') throw Object.assign(new Error('Статус объявления должен быть логическим значением'), { status: 400 });
+  return {
+    title,
+    description,
+    imageUrl: parseUrl(body.imageUrl, false, 'Изображение'),
+    targetUrl: parseUrl(body.targetUrl, true, 'Ссылка перехода'),
+    placement,
+    sortOrder,
+    active
+  };
+}
+function presentAdvertisement(row) {
+  return {
+    id: Number(row.id),
+    title: row.title,
+    description: row.description,
+    imageUrl: row.image_url,
+    targetUrl: row.target_url,
+    placement: row.placement,
+    active: Number(row.active) === 1,
+    sortOrder: Number(row.sort_order),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at)
+  };
 }
 
 // Enforce restrictions using the session creation timestamp stored by the server.
@@ -3436,6 +3504,78 @@ async function routeApi(req, res, url) {
     if (token) db.prepare('UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL').run(Date.now(), hashToken(token));
     if (token) { const row = db.prepare('SELECT user_id FROM sessions WHERE token_hash=?').get(hashToken(token)); if (row) logSecurityEvent(req, row.user_id, 'logout'); }
     return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
+  }
+
+
+  if (pathname === '/api/ads' && method === 'GET') {
+    checkRateLimit(req, 'ads-public-read', 120, 60_000);
+    const rows = db.prepare(`
+      SELECT id,title,description,image_url,target_url,placement,active,sort_order,created_at,updated_at
+      FROM advertisements
+      WHERE active=1
+      ORDER BY sort_order DESC, updated_at DESC, id DESC
+      LIMIT 20
+    `).all();
+    return sendJson(res, 200, { ads: rows.map(presentAdvertisement) });
+  }
+
+  if (pathname === '/api/admin/ads' && method === 'GET') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-ads-read', 30, 60_000);
+    const rows = db.prepare(`
+      SELECT id,title,description,image_url,target_url,placement,active,sort_order,created_at,updated_at
+      FROM advertisements ORDER BY sort_order DESC, updated_at DESC, id DESC LIMIT 200
+    `).all();
+    return sendJson(res, 200, { ads: rows.map(presentAdvertisement) });
+  }
+
+  if (pathname === '/api/admin/ads' && method === 'POST') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-ads-create', 20, 60_000);
+    const body = await readBody(req, 16_000);
+    const ad = normalizeAdvertisementPayload(body);
+    const now = Date.now();
+    const result = db.prepare(`
+      INSERT INTO advertisements(title,description,image_url,target_url,placement,active,sort_order,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?)
+    `).run(ad.title, ad.description, ad.imageUrl, ad.targetUrl, ad.placement, ad.active ? 1 : 0, ad.sortOrder, now, now);
+    const id = Number(result.lastInsertRowid);
+    recordAdminAudit(user.id, 'advertisement_created', 'advertisement', id, {}, ad);
+    const row = db.prepare('SELECT * FROM advertisements WHERE id=?').get(id);
+    return sendJson(res, 201, { ad: presentAdvertisement(row) });
+  }
+
+  const adminAdMatch = pathname.match(/^\\/api\\/admin\\/ads\\/(\\d+)$/);
+  if (adminAdMatch && method === 'PATCH') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-ads-update', 30, 60_000);
+    const id = Number(adminAdMatch[1]);
+    if (!Number.isSafeInteger(id) || id < 1) return sendJson(res, 400, { error: 'Некорректный ID объявления' });
+    const body = await readBody(req, 16_000);
+    const ad = normalizeAdvertisementPayload(body);
+    const beforeRow = db.prepare('SELECT * FROM advertisements WHERE id=?').get(id);
+    if (!beforeRow) return sendJson(res, 404, { error: 'Рекламное объявление не найдено' });
+    const before = presentAdvertisement(beforeRow);
+    const now = Date.now();
+    db.prepare(`
+      UPDATE advertisements SET title=?,description=?,image_url=?,target_url=?,placement=?,active=?,sort_order=?,updated_at=?
+      WHERE id=?
+    `).run(ad.title, ad.description, ad.imageUrl, ad.targetUrl, ad.placement, ad.active ? 1 : 0, ad.sortOrder, now, id);
+    recordAdminAudit(user.id, 'advertisement_updated', 'advertisement', id, before, ad);
+    const row = db.prepare('SELECT * FROM advertisements WHERE id=?').get(id);
+    return sendJson(res, 200, { ad: presentAdvertisement(row) });
+  }
+
+  if (adminAdMatch && method === 'DELETE') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-ads-delete', 20, 60_000);
+    const id = Number(adminAdMatch[1]);
+    if (!Number.isSafeInteger(id) || id < 1) return sendJson(res, 400, { error: 'Некорректный ID объявления' });
+    const beforeRow = db.prepare('SELECT * FROM advertisements WHERE id=?').get(id);
+    if (!beforeRow) return sendJson(res, 404, { error: 'Рекламное объявление не найдено' });
+    recordAdminAudit(user.id, 'advertisement_deleted', 'advertisement', id, presentAdvertisement(beforeRow), { deleted: true });
+    db.prepare('DELETE FROM advertisements WHERE id=?').run(id);
+    return sendJson(res, 200, { ok: true });
   }
 
   if (pathname === '/api/admin/deposits' && method === 'GET') {

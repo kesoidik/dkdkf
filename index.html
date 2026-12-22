@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261222-dark-minimal-layout-v2">
+  <link rel="stylesheet" href="style.css?v=20261222-ads-module-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
@@ -21,6 +21,12 @@
         <a href="#" class="nav-link" data-page="account" id="accountNav"><span class="nav-link-icon nav-link-icon--profile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M6.8 18.2c.9-2.5 2.8-3.8 5.2-3.8s4.3 1.3 5.2 3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="nav-link-label">Мой аккаунт</span></a>
         <a href="#" class="nav-link" data-page="admin" id="adminNav" style="display:none;"><span class="nav-link-icon" aria-hidden="true">⌘</span><span>Админ-панель</span></a>
       </nav>
+      <section class="sidebar-ads-block sidebar-ads-left" aria-label="Рекламные предложения">
+        <div class="sidebar-ads-heading">РЕКЛАМА</div>
+        <div class="sidebar-ads-list" id="leftAdsList">
+          <div class="sidebar-ad-empty">Свободное место для рекламы</div>
+        </div>
+      </section>
       <div class="theme-switcher" aria-label="Выбор темы">
         <span class="theme-switcher-icon theme-switcher-moon" aria-hidden="true">☾</span>
         <button type="button" class="theme-toggle" id="themeToggle" aria-label="Переключить на светлую тему" aria-pressed="false">
@@ -43,6 +49,12 @@
       <a href="#" id="contactLinksNav" class="right-panel-link">
         <span>Связаться с нами</span><span aria-hidden="true">↗</span>
       </a>
+    </section>
+    <section class="right-sidebar-section sidebar-ads-block sidebar-ads-right" aria-label="Рекламные предложения">
+      <span class="right-sidebar-eyebrow">РЕКЛАМА</span>
+      <div class="sidebar-ads-list" id="rightAdsList">
+        <div class="sidebar-ad-empty">Свободное место для рекламы</div>
+      </div>
     </section>
   </aside>
 
@@ -518,6 +530,63 @@
             <button type="button" class="btn btn-outline" id="adminAuditMoreBtn" style="display:none;margin-top:12px;">Загрузить ещё</button>
           </section>
 
+          <section class="admin-settings glass" id="adminAdsPanel" style="margin:20px 0;padding:18px 20px;">
+            <div class="admin-ads-heading">
+              <div>
+                <h3 style="margin:0 0 6px;">Рекламные объявления</h3>
+                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Управляйте карточками, которые показываются в левой и правой боковых панелях сайта.</p>
+              </div>
+              <button type="button" class="btn btn-outline" id="refreshAdminAdsBtn">Обновить</button>
+            </div>
+            <form id="adminAdForm" class="admin-ad-form">
+              <input type="hidden" id="adminAdId">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="adminAdTitle">Заголовок *</label>
+                  <input id="adminAdTitle" type="text" maxlength="80" required placeholder="Например: Скидка на подписку">
+                </div>
+                <div class="form-group">
+                  <label for="adminAdPlacement">Размещение *</label>
+                  <select id="adminAdPlacement" required>
+                    <option value="right">Правая панель</option>
+                    <option value="left">Левая панель</option>
+                    <option value="both">Обе панели</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="adminAdSortOrder">Порядок показа</label>
+                  <input id="adminAdSortOrder" type="number" min="-1000" max="1000" step="1" value="0">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="adminAdDescription">Короткое описание</label>
+                <textarea id="adminAdDescription" maxlength="180" rows="2" placeholder="До 180 символов"></textarea>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="adminAdImageUrl">Ссылка на изображение</label>
+                  <input id="adminAdImageUrl" type="url" maxlength="2048" placeholder="https://example.com/banner.jpg">
+                </div>
+                <div class="form-group">
+                  <label for="adminAdTargetUrl">Ссылка при нажатии *</label>
+                  <input id="adminAdTargetUrl" type="url" maxlength="2048" required placeholder="https://example.com">
+                </div>
+              </div>
+              <label class="admin-ad-active"><input type="checkbox" id="adminAdActive" checked> Показывать объявление на сайте</label>
+              <div class="admin-ad-actions">
+                <button type="submit" class="btn btn-primary" id="adminAdSaveBtn">Добавить рекламу</button>
+                <button type="button" class="btn btn-outline" id="adminAdCancelBtn" hidden>Отмена</button>
+              </div>
+            </form>
+            <div id="adminAdsStatus" role="status" style="margin-top:14px;color:var(--text-muted);font-size:.9rem;">Список рекламы ещё не загружен.</div>
+            <div class="admin-table-wrap" style="margin-top:12px;">
+              <table class="admin-table">
+                <thead><tr><th>ID</th><th>Объявление</th><th>Размещение</th><th>Порядок</th><th>Статус</th><th>Действия</th></tr></thead>
+                <tbody id="adminAdsTableBody"><tr><td colspan="6">Нажмите «Обновить».</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
           <!-- Actions -->
           <div class="admin-actions">
             <button id="btnNewProduct" class="btn btn-primary">+ Создать объявление</button>
@@ -744,7 +813,7 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261222-audit-json-fix-v1"></script>
+  <script src="app.js?v=20261222-ads-module-v1"></script>
   <script>
     (function () {
       const root = document.documentElement;

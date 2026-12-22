@@ -280,6 +280,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupFilters();
   setupSearch();
   setupAdmin();
+  loadSidebarAds();
+  if (isAdmin) loadAdminAds();
   setupAccount();
   setupModal();
   refreshAccountUI();
@@ -2419,6 +2421,10 @@ function setupAdmin() {
   document.getElementById('refreshAdminUsersBtn')?.addEventListener('click', loadAdminUsers);
   document.getElementById('adminUsersTableBody')?.addEventListener('click', handleAdminUserAction);
   document.getElementById('refreshAdminAuditBtn')?.addEventListener('click', () => loadAdminAudit(true));
+  document.getElementById('refreshAdminAdsBtn')?.addEventListener('click', loadAdminAds);
+  document.getElementById('adminAdForm')?.addEventListener('submit', saveAdminAd);
+  document.getElementById('adminAdCancelBtn')?.addEventListener('click', resetAdminAdForm);
+  document.getElementById('adminAdsTableBody')?.addEventListener('click', handleAdminAdAction);
   document.getElementById('refreshAdminDepositsBtn')?.addEventListener('click', () => loadAdminDeposits(true));
   document.getElementById('adminDepositsMoreBtn')?.addEventListener('click', () => loadAdminDeposits(false));
   ['adminDepositPeriod','adminDepositState','adminDepositNetwork'].forEach(id => document.getElementById(id)?.addEventListener('change', () => loadAdminDeposits(true)));
@@ -2701,6 +2707,178 @@ async function loadAdminDeposits(reset = true) {
     status.textContent = 'Не удалось загрузить историю: ' + (error.message || 'ошибка');
     if (reset) body.innerHTML = '<tr><td colspan="7">Ошибка загрузки.</td></tr>';
     more.style.display = 'none';
+  }
+}
+
+
+// ===================== ADVERTISEMENTS =====================
+let sidebarAdvertisements = [];
+let adminAdvertisements = [];
+
+function renderSidebarAds(containerId, placement) {
+  const root = document.getElementById(containerId);
+  if (!root) return;
+  const ads = sidebarAdvertisements.filter(ad => ad.placement === placement || ad.placement === 'both').slice(0, 4);
+  if (!ads.length) {
+    root.innerHTML = '<div class="sidebar-ad-empty">Свободное место для рекламы</div>';
+    return;
+  }
+  root.innerHTML = ads.map(ad => {
+    const image = ad.imageUrl
+      ? '<img class="sidebar-ad-image" loading="lazy" referrerpolicy="no-referrer" src="' + escapeHtml(ad.imageUrl) + '" alt="' + escapeHtml(ad.title) + '">'
+      : '<span class="sidebar-ad-image-placeholder">BERSERK MARKET</span>';
+    return '<a class="sidebar-ad-card" href="' + escapeHtml(ad.targetUrl) + '" target="_blank" rel="noopener noreferrer sponsored">' +
+      image + '<span class="sidebar-ad-copy"><span class="sidebar-ad-tag">РЕКЛАМА</span>' +
+      '<strong class="sidebar-ad-title">' + escapeHtml(ad.title) + '</strong>' +
+      (ad.description ? '<span class="sidebar-ad-description">' + escapeHtml(ad.description) + '</span>' : '') +
+      '</span></a>';
+  }).join('');
+}
+
+async function loadSidebarAds() {
+  try {
+    const result = await apiRequest('/api/ads');
+    sidebarAdvertisements = Array.isArray(result.ads) ? result.ads : [];
+  } catch (error) {
+    console.warn('Не удалось загрузить рекламу:', error);
+    sidebarAdvertisements = [];
+  }
+  renderSidebarAds('leftAdsList', 'left');
+  renderSidebarAds('rightAdsList', 'right');
+}
+
+function adminAdPayloadFromRecord(ad, active = ad.active) {
+  return {
+    title: ad.title,
+    description: ad.description || '',
+    imageUrl: ad.imageUrl || '',
+    targetUrl: ad.targetUrl,
+    placement: ad.placement,
+    sortOrder: Number(ad.sortOrder) || 0,
+    active: Boolean(active)
+  };
+}
+
+function renderAdminAds() {
+  const body = document.getElementById('adminAdsTableBody');
+  const status = document.getElementById('adminAdsStatus');
+  if (!body) return;
+  if (!adminAdvertisements.length) {
+    body.innerHTML = '<tr><td colspan="6">Рекламных объявлений пока нет. Создайте первое выше.</td></tr>';
+  } else {
+    body.innerHTML = adminAdvertisements.map(ad => {
+      const placement = ad.placement === 'both' ? 'Обе панели' : ad.placement === 'left' ? 'Левая' : 'Правая';
+      return '<tr><td>#' + Number(ad.id) + '</td><td><strong>' + escapeHtml(ad.title) + '</strong>' +
+        (ad.description ? '<div style="color:var(--text-muted);font-size:.78rem;margin-top:3px;">' + escapeHtml(ad.description) + '</div>' : '') +
+        '</td><td>' + placement + '</td><td>' + Number(ad.sortOrder) + '</td><td>' +
+        (ad.active ? '<span style="color:var(--success);">Активно</span>' : '<span style="color:var(--text-muted);">Выключено</span>') +
+        '</td><td><div class="admin-ad-row-actions">' +
+        '<button type="button" class="btn btn-outline" data-admin-ad-action="edit" data-ad-id="' + Number(ad.id) + '">Изменить</button>' +
+        '<button type="button" class="btn btn-outline" data-admin-ad-action="toggle" data-ad-id="' + Number(ad.id) + '">' + (ad.active ? 'Отключить' : 'Включить') + '</button>' +
+        '<button type="button" class="btn btn-outline" data-admin-ad-action="delete" data-ad-id="' + Number(ad.id) + '">Удалить</button>' +
+        '</div></td></tr>';
+    }).join('');
+  }
+  if (status) status.textContent = 'Всего объявлений: ' + adminAdvertisements.length + ' · Активных: ' + adminAdvertisements.filter(ad => ad.active).length;
+}
+
+async function loadAdminAds() {
+  const status = document.getElementById('adminAdsStatus');
+  if (status) status.textContent = 'Загрузка объявлений…';
+  try {
+    const result = await apiRequest('/api/admin/ads');
+    adminAdvertisements = Array.isArray(result.ads) ? result.ads : [];
+    renderAdminAds();
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить объявления.';
+    showToast(error.message || 'Не удалось загрузить рекламу', 'error');
+  }
+}
+
+function resetAdminAdForm() {
+  const form = document.getElementById('adminAdForm');
+  if (form) form.reset();
+  const id = document.getElementById('adminAdId');
+  if (id) id.value = '';
+  const heading = document.querySelector('#adminAdsPanel .admin-ad-form');
+  const save = document.getElementById('adminAdSaveBtn');
+  const cancel = document.getElementById('adminAdCancelBtn');
+  if (heading) heading.dataset.editing = 'false';
+  if (save) save.textContent = 'Добавить рекламу';
+  if (cancel) cancel.hidden = true;
+}
+
+function editAdminAd(ad) {
+  document.getElementById('adminAdId').value = String(ad.id);
+  document.getElementById('adminAdTitle').value = ad.title || '';
+  document.getElementById('adminAdDescription').value = ad.description || '';
+  document.getElementById('adminAdImageUrl').value = ad.imageUrl || '';
+  document.getElementById('adminAdTargetUrl').value = ad.targetUrl || '';
+  document.getElementById('adminAdPlacement').value = ad.placement || 'right';
+  document.getElementById('adminAdSortOrder').value = String(Number(ad.sortOrder) || 0);
+  document.getElementById('adminAdActive').checked = Boolean(ad.active);
+  document.getElementById('adminAdSaveBtn').textContent = 'Сохранить изменения';
+  document.getElementById('adminAdCancelBtn').hidden = false;
+  document.getElementById('adminAdsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('adminAdTitle')?.focus();
+}
+
+async function saveAdminAd(event) {
+  event.preventDefault();
+  const save = document.getElementById('adminAdSaveBtn');
+  const id = String(document.getElementById('adminAdId')?.value || '').trim();
+  const payload = {
+    title: document.getElementById('adminAdTitle').value.trim(),
+    description: document.getElementById('adminAdDescription').value.trim(),
+    imageUrl: document.getElementById('adminAdImageUrl').value.trim(),
+    targetUrl: document.getElementById('adminAdTargetUrl').value.trim(),
+    placement: document.getElementById('adminAdPlacement').value,
+    sortOrder: Number(document.getElementById('adminAdSortOrder').value || 0),
+    active: document.getElementById('adminAdActive').checked
+  };
+  if (save) save.disabled = true;
+  try {
+    const path = id ? '/api/admin/ads/' + encodeURIComponent(id) : '/api/admin/ads';
+    await apiRequest(path, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+    resetAdminAdForm();
+    await Promise.all([loadAdminAds(), loadSidebarAds()]);
+    showToast(id ? 'Рекламное объявление обновлено' : 'Рекламное объявление добавлено', 'success');
+  } catch (error) {
+    showToast(error.message || 'Не удалось сохранить рекламу', 'error');
+  } finally {
+    if (save) save.disabled = false;
+  }
+}
+
+async function handleAdminAdAction(event) {
+  const button = event.target.closest('button[data-admin-ad-action]');
+  if (!button) return;
+  const ad = adminAdvertisements.find(item => Number(item.id) === Number(button.dataset.adId));
+  if (!ad) return;
+  const action = button.dataset.adminAdAction;
+  if (action === 'edit') {
+    editAdminAd(ad);
+    return;
+  }
+  if (action === 'delete' && !confirm('Удалить рекламное объявление «' + ad.title + '»?')) return;
+  button.disabled = true;
+  try {
+    if (action === 'delete') {
+      await apiRequest('/api/admin/ads/' + encodeURIComponent(ad.id), { method: 'DELETE' });
+      if (String(document.getElementById('adminAdId')?.value) === String(ad.id)) resetAdminAdForm();
+      showToast('Рекламное объявление удалено', 'success');
+    } else if (action === 'toggle') {
+      await apiRequest('/api/admin/ads/' + encodeURIComponent(ad.id), {
+        method: 'PATCH',
+        body: JSON.stringify(adminAdPayloadFromRecord(ad, !ad.active))
+      });
+      showToast(ad.active ? 'Реклама отключена' : 'Реклама включена', 'success');
+    }
+    await Promise.all([loadAdminAds(), loadSidebarAds()]);
+  } catch (error) {
+    showToast(error.message || 'Не удалось изменить объявление', 'error');
+  } finally {
+    button.disabled = false;
   }
 }
 
