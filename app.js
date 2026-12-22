@@ -2664,13 +2664,11 @@ function updateStats() {
 function renderAdminTable() {
   const tbody = document.getElementById('adminTableBody');
   const empty = document.getElementById('adminEmpty');
-
   if (products.length === 0) {
     tbody.innerHTML = '';
     empty.style.display = 'block';
     return;
   }
-
   empty.style.display = 'none';
   tbody.innerHTML = products.map(p => `
     <tr>
@@ -2678,25 +2676,14 @@ function renderAdminTable() {
       <td>${getProductTitleMarkup(p, p.title, 'small')}</td>
       <td>${getCategoryName(p.category)}${p.category === 'crypto' && getProductNetworks(p).length ? `<br><small style="color:var(--text-muted);">${getProductNetworks(p).map(depositNetworkLabel).join(', ')}</small>` : ''}</td>
       <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : ((p.special === 'premium' || p.special === 'stars') ? escapeHtml(getSpecialListingPriceText(p)) : ((p.price > 0 ? formatPrice(p.price) + ' ₽' : 'Цена по запросу') + (p.priceTon > 0 ? ' / ' + formatListingGram(p.priceTon) + ' GRAM' : '')))}</td>
-      <td>
-        <span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">
-          ${p.active ? 'Активен' : 'Скрыт'}
-        </span>
-      </td>
-      <td>
-        <div class="action-btns">
-          ${['stars', 'premium'].includes(p.special) ? '<span class="form-hint">Управление: «Мои объявления»</span>' : `
-            <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
-            <button class="btn-icon" title="Изменить цену" onclick="quickPrice(${p.id})">💰</button>
-            <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">
-              ${p.active ? '👁️' : '👁️‍🗨️'}
-            </button>
-            <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
-          `}
-        </div>
-      </td>
-    </tr>
-  `).join('');
+      <td><span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">${p.active ? 'Активен' : 'Скрыт'}</span></td>
+      <td><div class="action-btns">
+        <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
+        <button class="btn-icon" title="Изменить цену" onclick="quickPrice(${p.id})">💰</button>
+        <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">${p.active ? '👁️' : '👁️‍🗨️'}</button>
+        <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
+      </div></td>
+    </tr>`).join('');
 }
 
 // Product photo handling (up to three images, shared by admin and sellers).
