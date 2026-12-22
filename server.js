@@ -1232,6 +1232,10 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
   const title = String(raw.title || '').trim().slice(0, 120);
   const serviceTitle = String(raw.serviceTitle || title).trim().slice(0, 80);
   const category = String(raw.category || 'other');
+  const allowedServiceBrands = new Set(['antigravity','chatgpt','claude','claudecode','codexcode','cs2','cursor','deepseek','discord','eldenring','gemini','glm','grok','opencode','qwen','qwencode','steam','telegram','tencent','usdt','valorant','other']);
+  const requestedServiceBrand = String(raw.serviceBrand || '').trim().toLowerCase();
+  if (requestedServiceBrand && !allowedServiceBrands.has(requestedServiceBrand)) throw Object.assign(new Error('Выберите сервис из списка'), { status: 400 });
+  const serviceBrand = ['stars','premium'].includes(raw.special) ? 'telegram' : requestedServiceBrand;
   const defaultPremiumPrices = { 3: 1290, 6: 1790, 12: 2990, 24: 5500 };
   let price = Number(raw.price);
   let telegramPricingFields = {};
@@ -1295,7 +1299,7 @@ function cleanProduct(raw, id, sellerId = OWNER_USER_ID, uploadedAiFileInfo = nu
   }
   const images = normalizeProductImages(raw);
   const image = images[0] || '';
-  const product = { ...raw, ...exchangeConfig, ...aiFields, ...telegramPricingFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image, images };
+  const product = { ...raw, ...exchangeConfig, ...aiFields, ...telegramPricingFields, id, sellerId: resolveProductSellerId(sellerId), title, serviceTitle, serviceBrand, price, priceTon, category, networks: category === 'crypto' ? networks : [], active: raw.active !== false, description: String(raw.description || '').slice(0, 4000), image, images };
   if (category !== 'ai') { delete product.aiTariff; delete product.aiModel; delete product.aiHasFile; delete product.aiFileName; delete product.aiFileSize; }
   delete product.sellerLabel;
   return product;
