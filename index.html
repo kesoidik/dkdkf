@@ -4,41 +4,66 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261222-dropdown-contrast-v1">
+  <link rel="stylesheet" href="style.css?v=20261222-dark-minimal-layout-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-  <!-- Header: logo left, search + nav right -->
-  <header class="header">
+  <!-- Left navigation rail -->
+  <header class="header" aria-label="Основная навигация">
     <div class="container header-inner">
-      <div class="logo">
-        <span class="logo-icon">⚔</span>
+      <div class="logo" aria-label="Berserk Market">
+        <span class="logo-icon" aria-hidden="true">⚔</span>
         <span class="logo-text">BERSERK<span>MARKET</span></span>
       </div>
-      <div class="header-right">
-        <div class="search-box">
-          <input type="text" id="searchInput" placeholder="Поиск товаров...">
-          <span class="search-icon">🔍</span>
-        </div>
-        <nav class="nav">
-          <a href="#" class="nav-link active" data-page="home">Каталог</a>
-          <a href="#" class="nav-link" data-page="account" id="accountNav">Войти</a>
-          <a href="#" class="nav-link" data-page="admin" id="adminNav" style="display:none;">Админ-панель</a>
-          <a href="#" class="nav-link" id="contactLinksNav">Связь</a>
-        </nav>
+      <nav class="nav" aria-label="Разделы сайта">
+        <a href="#" class="nav-link active" data-page="home"><span class="nav-link-icon" aria-hidden="true">▦</span><span>Каталог</span></a>
+        <a href="#" class="nav-link" data-page="account" id="accountNav"><span class="nav-link-icon" aria-hidden="true">○</span><span>Мой аккаунт</span></a>
+        <a href="#" class="nav-link" data-page="admin" id="adminNav" style="display:none;"><span class="nav-link-icon" aria-hidden="true">⌘</span><span>Админ-панель</span></a>
+      </nav>
+      <div class="theme-switcher" aria-label="Выбор темы">
+        <span class="theme-switcher-icon theme-switcher-moon" aria-hidden="true">☾</span>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Переключить на светлую тему" aria-pressed="false">
+          <span class="theme-toggle-thumb"></span>
+        </button>
+        <span class="theme-switcher-icon theme-switcher-sun" aria-hidden="true">☀</span>
       </div>
     </div>
   </header>
+
+  <!-- Right information rail -->
+  <aside class="market-right-sidebar" aria-label="Информация и связь">
+    <section class="right-sidebar-section right-sidebar-intro">
+      <span class="right-sidebar-eyebrow">DIGITAL MARKETPLACE</span>
+      <h2>Цифровые товары</h2>
+      <p>Аккаунты, игры, подписки и цифровые продукты в одном каталоге.</p>
+    </section>
+    <section class="right-sidebar-section">
+      <span class="right-sidebar-eyebrow">ПОМОЩЬ</span>
+      <a href="#" id="contactLinksNav" class="right-panel-link">
+        <span>Связаться с нами</span><span aria-hidden="true">↗</span>
+      </a>
+    </section>
+    <div class="right-sidebar-footer">
+      <span class="right-sidebar-footer-mark">⚔</span>
+      <span>BERSERK MARKET</span>
+    </div>
+  </aside>
 
   <!-- Main Content -->
   <main class="main">
     <!-- HOME / CATALOG -->
     <section id="page-home" class="page active">
       <div class="container">
+        <div class="catalog-toolbar">
+          <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Поиск товаров и сервисов..." aria-label="Поиск товаров и сервисов">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+          </div>
+        </div>
         <div class="hero">
-          <h1>Маркетплейс цифровых товаров</h1>
-          <p>Эксклюзивные предметы, ключи, аккаунты и многое другое</p>
+          <h1>Каталог</h1>
+          <p>Цифровые товары и услуги</p>
         </div>
 
         <div class="filters">
@@ -724,5 +749,28 @@
   <div id="toast" class="toast"></div>
 
   <script src="app.js?v=20261222-service-selector-multifilters-v1"></script>
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const toggle = document.getElementById('themeToggle');
+      const storageKey = 'bm_theme';
+      function applyTheme(theme) {
+        const isLight = theme === 'light';
+        root.dataset.theme = isLight ? 'light' : 'dark';
+        if (toggle) {
+          toggle.setAttribute('aria-pressed', String(isLight));
+          toggle.setAttribute('aria-label', isLight ? 'Переключить на тёмную тему' : 'Переключить на светлую тему');
+        }
+      }
+      let savedTheme = 'dark';
+      try { savedTheme = localStorage.getItem(storageKey) || 'dark'; } catch (_) {}
+      applyTheme(savedTheme);
+      toggle?.addEventListener('click', function () {
+        const nextTheme = root.dataset.theme === 'light' ? 'dark' : 'light';
+        applyTheme(nextTheme);
+        try { localStorage.setItem(storageKey, nextTheme); } catch (_) {}
+      });
+    })();
+  </script>
 </body>
 </html>
