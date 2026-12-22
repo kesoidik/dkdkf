@@ -2058,7 +2058,7 @@ function renderSellerListings() {
     return;
   }
   list.innerHTML = sellerProducts.map(product => {
-    const editableTelegramService = ['stars', 'premium'].includes(product.special);
+    const editableTelegramService = ['stars', 'premium'].includes(product.special) && currentUser?.role === 'admin';
     const protectedListing = product.category === 'crypto' || (Boolean(product.special) && !editableTelegramService);
     const price = editableTelegramService
       ? getSpecialListingPriceText(product)
