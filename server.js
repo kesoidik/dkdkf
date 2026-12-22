@@ -3576,7 +3576,7 @@ async function routeApi(req, res, url) {
   if (pathname === '/api/products' && method === 'POST') {
     requireAuth(user);
     checkRateLimit(req, 'products-create', 10, 60_000);
-    const body = await readBody(req, 8 * 1024 * 1024);
+    const body = await readBody(req, 12 * 1024 * 1024);
     const raw = body.product;
     if (!raw || typeof raw !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
@@ -3632,7 +3632,7 @@ async function routeApi(req, res, url) {
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
     const previousSellerId = resolveProductSellerId(previousProduct.sellerId);
     if (!isOwner && previousSellerId !== Number(user.id)) return sendJson(res, 403, { error: 'Можно изменять только собственные объявления' });
-    const body = await readBody(req, 8 * 1024 * 1024);
+    const body = await readBody(req, 12 * 1024 * 1024);
     if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
     const uploadedAiFile = parseAiProductFile(body.aiFile);
