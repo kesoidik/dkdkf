@@ -2719,11 +2719,14 @@ async function loadAdminAudit(reset = true) {
     const rows = events.map(event => {
       const before = event.before || {};
       const after = event.after || {};
-      const changes = Object.keys(after).slice(0, 8).map(key => {
-        const oldValue = before[key] == null ? '—' : JSON.stringify(before[key]);
-        const newValue = after[key] == null ? '—' : JSON.stringify(after[key]);
-        return '<div><strong>' + escapeHtml(key) + ':</strong> ' + escapeHtml(oldValue.slice(0, 100)) + ' → ' + escapeHtml(newValue.slice(0, 100)) + '</div>';
-      }).join('');
+      const truncated = Boolean(before._truncated || after._truncated);
+      const changes = (truncated
+        ? '<div style="color:var(--text-muted)">Часть данных этой записи была обрезана старой версией журнала; само событие сохранено.</div>'
+        : Object.keys(after).slice(0, 8).map(key => {
+            const oldValue = before[key] == null ? '—' : JSON.stringify(before[key]);
+            const newValue = after[key] == null ? '—' : JSON.stringify(after[key]);
+            return '<div><strong>' + escapeHtml(key) + ':</strong> ' + escapeHtml(oldValue.slice(0, 100)) + ' → ' + escapeHtml(newValue.slice(0, 100)) + '</div>';
+          }).join(''));
       return '<tr><td>' + escapeHtml(formatSecurityDate(event.created_at)) + '</td><td>#' + Number(event.actor_user_id) + '</td><td>' + escapeHtml(event.action) + '</td><td>' + escapeHtml(event.target_type + (event.target_id ? ' #' + event.target_id : '')) + '</td><td>' + (changes || '<span style="color:var(--text-muted)">Запись события</span>') + '</td></tr>';
     }).join('');
     body.insertAdjacentHTML('beforeend', rows);
