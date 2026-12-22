@@ -2445,3 +2445,26 @@ select {
   .products-grid { grid-template-columns: 1fr !important; }
   .product-image { height: 190px !important; }
 }
+
+
+/* Account navigation: WhatsApp-style circular profile glyph */
+.nav-link-icon--profile {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  line-height: 1;
+}
+.nav-link-icon--profile svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+@media (max-width: 760px) {
+  .nav-link-icon--profile {
+    display: inline-grid !important;
+  }
+}
