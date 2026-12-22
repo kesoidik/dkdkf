@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261221-ai-products-model-v3">
+  <link rel="stylesheet" href="style.css?v=20261222-product-photo-gallery-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
@@ -361,7 +361,17 @@
                       <div class="form-group"><label for="sellerProductAiFile">Файл продукта (.txt или .md) *</label><input id="sellerProductAiFile" type="file" accept=".txt,.md,text/plain" /><p class="form-hint" id="sellerProductAiFileStatus">Загрузите текстовый файл до 2 МБ. Для PRO/MAX продавец подтверждает получение оплаты вручную.</p></div>
                     </div>
                     <div class="form-group"><label for="sellerProductDescription">Описание</label><textarea id="sellerProductDescription" rows="3" maxlength="4000" placeholder="Описание товара, состояние и условия продажи"></textarea></div>
-                    <div class="form-group"><label for="sellerProductImage">Ссылка на фото</label><input id="sellerProductImage" type="url" maxlength="2500" placeholder="https://..."></div>
+                    <div class="form-group">
+                      <label>Фотографии товара</label>
+                      <div class="image-upload-area">
+                        <div class="image-preview image-previews" id="sellerProductImagePreview"><span class="preview-placeholder">📷</span></div>
+                        <div class="image-upload-controls">
+                          <label class="btn btn-outline btn-upload">Выбрать фото<input type="file" id="sellerProductImageFiles" accept="image/*" multiple hidden></label>
+                          <input id="sellerProductImage" type="url" maxlength="2500" placeholder="или вставьте URL первой картинки" class="image-url-input">
+                        </div>
+                      </div>
+                      <p class="form-hint">До 3 фотографий. Можно вставить скопированное изображение Ctrl+V прямо в форму. Максимум 1,5 МБ на файл.</p>
+                    </div>
                     <div class="form-actions"><button type="submit" id="sellerProductSaveBtn" class="btn btn-primary">Сохранить</button><button type="button" id="sellerProductCancelBtn" class="btn btn-outline">Отмена</button></div>
                   </form>
                 </div>
@@ -502,11 +512,11 @@
                   <input type="text" id="productTitle" required placeholder="Например: CS2 Prime Status">
                 </div>
                 <div class="form-group">
-                  <label>Цена (₽) *</label>
+                  <label id="productPriceLabel">Цена (₽) *</label>
                   <input type="number" id="productPrice" required min="0" step="0.01" placeholder="1500.00">
                 </div>
                 <div class="form-group">
-                  <label>Цена (GRAM)</label>
+                  <label id="productPriceTonLabel">Цена (GRAM)</label>
                   <input type="number" id="productPriceTon" min="0" step="0.01" placeholder="например 2.5">
                 </div>
               </div>
@@ -529,6 +539,23 @@
                     <option value="true">Активен</option>
                     <option value="false">Скрыт</option>
                   </select>
+                </div>
+              </div>
+              <div id="adminTelegramSpecialFields" class="ai-product-form-fields" hidden>
+                <p class="form-hint" style="margin-top:0;">Управление Telegram Stars и Telegram Premium доступно владельцу и здесь, и в «Мои объявления».</p>
+                <div id="adminPremiumPricesFields" hidden>
+                  <div class="form-row">
+                    <div class="form-group"><label for="adminPremiumRub3">Premium · 3 месяца (₽) *</label><input id="adminPremiumRub3" data-admin-premium-rub type="number" min="0.01" max="1000000000" step="0.01"></div>
+                    <div class="form-group"><label for="adminPremiumRub6">Premium · 6 месяцев (₽) *</label><input id="adminPremiumRub6" data-admin-premium-rub type="number" min="0.01" max="1000000000" step="0.01"></div>
+                    <div class="form-group"><label for="adminPremiumRub12">Premium · 12 месяцев (₽) *</label><input id="adminPremiumRub12" data-admin-premium-rub type="number" min="0.01" max="1000000000" step="0.01"></div>
+                    <div class="form-group"><label for="adminPremiumRub24">Premium · 24 месяца (₽) *</label><input id="adminPremiumRub24" data-admin-premium-rub type="number" min="0.01" max="1000000000" step="0.01"></div>
+                  </div>
+                  <div class="form-row">
+                    <div class="form-group"><label for="adminPremiumGram3">Premium · 3 месяца (GRAM)</label><input id="adminPremiumGram3" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                    <div class="form-group"><label for="adminPremiumGram6">Premium · 6 месяцев (GRAM)</label><input id="adminPremiumGram6" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                    <div class="form-group"><label for="adminPremiumGram12">Premium · 12 месяцев (GRAM)</label><input id="adminPremiumGram12" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                    <div class="form-group"><label for="adminPremiumGram24">Premium · 24 месяца (GRAM)</label><input id="adminPremiumGram24" type="number" min="0.01" max="1000000000" step="0.01" placeholder="Необязательно"></div>
+                  </div>
                 </div>
               </div>
               <div id="adminAiProductFields" class="ai-product-form-fields" style="display:none;">
@@ -578,19 +605,19 @@
               <div class="form-group">
                 <label>Фото товара</label>
                 <div class="image-upload-area">
-                  <div class="image-preview" id="imagePreview">
+                  <div class="image-preview image-previews" id="imagePreview">
                     <span class="preview-placeholder">📷</span>
                   </div>
                   <div class="image-upload-controls">
                     <label class="btn btn-outline btn-upload">
                       Выбрать фото
-                      <input type="file" id="productImageFile" accept="image/*" hidden>
+                      <input type="file" id="productImageFile" accept="image/*" multiple hidden>
                     </label>
                     <button type="button" class="btn btn-outline" id="clearImageBtn" style="display:none;">Удалить фото</button>
                     <input type="url" id="productImage" placeholder="или вставьте URL картинки" class="image-url-input">
                   </div>
                 </div>
-                <p class="form-hint">Рекомендуется квадратное фото до 1 МБ. Можно загрузить файл или указать ссылку.</p>
+                <p class="form-hint">До 3 фотографий. Выберите несколько файлов или вставьте скопированное изображение сочетанием Ctrl+V прямо в форму. Максимум 1,5 МБ на файл.</p>
               </div>
               <div class="form-actions">
                 <button type="submit" class="btn btn-primary" id="saveProductBtn">Сохранить</button>
@@ -688,6 +715,6 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261222-telegram-decimal-prices-v1"></script>
+  <script src="app.js?v=20261222-product-photo-gallery-v1"></script>
 </body>
 </html>
