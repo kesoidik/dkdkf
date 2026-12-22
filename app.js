@@ -26,6 +26,8 @@ function getProductNetworks(product) {
 
 let products = [];
 let currentCategory = 'all';
+let selectedCatalogCategories = new Set();
+let selectedCatalogBrands = new Set();
 let currentAiTier = 'all';
 let searchQuery = '';
 let isAdmin = false;
@@ -443,9 +445,10 @@ async function saveSettings() {
 function getProductServiceBrand(product) {
   const category = String(product?.category || '').trim().toLowerCase();
   const nameText = [product?.serviceTitle, product?.title]
-    .map(value => String(value || '')).join(' ').normalize('NFC');
-  const allText = [nameText, product?.description, product?.special]
-    .map(value => String(value || '')).join(' ').normalize('NFC');
+    .map(value => String(value || '')).join(' ').normalize('NFKC');
+  const allText = [nameText, product?.description, product?.special, category]
+    .map(value => String(value || '')).join(' ').normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
+  const hasTelegramName = /telegram|телеграмм?|телега|telega|(^|[^a-zа-я0-9])тг([^a-zа-я0-9]|$)|(^|[^a-z0-9])tg([^a-z0-9]|$)/i.test(allText);
 
   // Specific coding tools are checked before their parent brands.
   if (/claude[\s-]*code|claudecode/i.test(nameText)) return 'claudecode';
@@ -468,7 +471,7 @@ function getProductServiceBrand(product) {
   if (/valorant|валорант/i.test(nameText)) return 'valorant';
   if (/discord|дискорд/i.test(nameText)) return 'discord';
   if (product?.special === 'usdt' || /\busdt\b|\btether\b|тезер/i.test(allText)) return 'usdt';
-  if (category === 'telegram' || /telegram|телеграм|(^|[^a-z0-9])тг($|[^a-z0-9])/i.test(allText)) return 'telegram';
+  if (category === 'telegram' || hasTelegramName) return 'telegram';
   if (/steam|стим/i.test(nameText)) return 'steam';
   return '';
 }
@@ -603,9 +606,19 @@ function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
   let filtered = products.filter(p => p.active);
-  if (currentCategory !== 'all') filtered = filtered.filter(p => p.category === currentCategory);
-  if (currentCategory === 'ai' && currentAiTier !== 'all') filtered = filtered.filter(p => String(p.aiTariff || '').toUpperCase() === currentAiTier);
-  const tierFilters = document.getElementById('aiTariffFilters'); if (tierFilters) tierFilters.hidden = currentCategory !== 'ai';
+  if (selectedCatalogCategories.size) {
+    filtered = filtered.filter(p => {
+      const brand = getProductServiceBrand(p);
+      return selectedCatalogCategories.has(p.category) ||
+        (selectedCatalogCategories.has('accounts') && p.category === 'telegram' && brand === 'telegram');
+    });
+  }
+  if (selectedCatalogBrands.size) {
+    filtered = filtered.filter(p => [...selectedCatalogBrands].some(brand => getProductServiceBrand(p) === brand));
+  }
+  const aiOnlySelected = selectedCatalogCategories.size === 1 && selectedCatalogCategories.has('ai');
+  if (aiOnlySelected && currentAiTier !== 'all') filtered = filtered.filter(p => String(p.aiTariff || '').toUpperCase() === currentAiTier);
+  const tierFilters = document.getElementById('aiTariffFilters'); if (tierFilters) tierFilters.hidden = !aiOnlySelected;
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
     filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
@@ -850,8 +863,45 @@ function setupNavigation() {
 
 // ===================== FILTERS & SEARCH =====================
 function setupFilters() {
-  document.querySelectorAll('.filter-btn').forEach(btn => btn.addEventListener('click', () => { document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active')); btn.classList.add('active'); currentCategory = btn.dataset.category; if (currentCategory !== 'ai') { currentAiTier = 'all'; document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b.dataset.aiTier === 'all')); } renderProducts(); }));
-  document.querySelectorAll('.ai-tariff-filter').forEach(btn => btn.addEventListener('click', () => { currentAiTier = btn.dataset.aiTier || 'all'; document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b === btn)); renderProducts(); }));
+  const filterButtons = [...document.querySelectorAll('.filter-btn')];
+  const syncFilterButtons = () => {
+    filterButtons.forEach(btn => {
+      const active = btn.dataset.category === 'all'
+        ? selectedCatalogCategories.size === 0 && selectedCatalogBrands.size === 0
+        : btn.dataset.brand
+          ? selectedCatalogBrands.has(btn.dataset.brand)
+          : selectedCatalogCategories.has(btn.dataset.category);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  };
+  filterButtons.forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.category === 'all') {
+      selectedCatalogCategories.clear();
+      selectedCatalogBrands.clear();
+    } else if (btn.dataset.brand) {
+      const brand = btn.dataset.brand;
+      if (selectedCatalogBrands.has(brand)) selectedCatalogBrands.delete(brand);
+      else selectedCatalogBrands.add(brand);
+    } else if (btn.dataset.category) {
+      const category = btn.dataset.category;
+      if (selectedCatalogCategories.has(category)) selectedCatalogCategories.delete(category);
+      else selectedCatalogCategories.add(category);
+    }
+    currentCategory = selectedCatalogCategories.size === 1 ? [...selectedCatalogCategories][0] : 'all';
+    if (!(selectedCatalogCategories.size === 1 && selectedCatalogCategories.has('ai'))) {
+      currentAiTier = 'all';
+      document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b.dataset.aiTier === 'all'));
+    }
+    syncFilterButtons();
+    renderProducts();
+  }));
+  document.querySelectorAll('.ai-tariff-filter').forEach(btn => btn.addEventListener('click', () => {
+    currentAiTier = btn.dataset.aiTier || 'all';
+    document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b === btn));
+    renderProducts();
+  }));
+  syncFilterButtons();
 }
 
 function setupSearch() {
@@ -4384,14 +4434,45 @@ function setupNavigation() {
 
 // ===================== FILTERS & SEARCH =====================
 function setupFilters() {
-  document.querySelectorAll('.filter-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      currentCategory = btn.dataset.category;
-      renderProducts();
+  const filterButtons = [...document.querySelectorAll('.filter-btn')];
+  const syncFilterButtons = () => {
+    filterButtons.forEach(btn => {
+      const active = btn.dataset.category === 'all'
+        ? selectedCatalogCategories.size === 0 && selectedCatalogBrands.size === 0
+        : btn.dataset.brand
+          ? selectedCatalogBrands.has(btn.dataset.brand)
+          : selectedCatalogCategories.has(btn.dataset.category);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
-  });
+  };
+  filterButtons.forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.category === 'all') {
+      selectedCatalogCategories.clear();
+      selectedCatalogBrands.clear();
+    } else if (btn.dataset.brand) {
+      const brand = btn.dataset.brand;
+      if (selectedCatalogBrands.has(brand)) selectedCatalogBrands.delete(brand);
+      else selectedCatalogBrands.add(brand);
+    } else if (btn.dataset.category) {
+      const category = btn.dataset.category;
+      if (selectedCatalogCategories.has(category)) selectedCatalogCategories.delete(category);
+      else selectedCatalogCategories.add(category);
+    }
+    currentCategory = selectedCatalogCategories.size === 1 ? [...selectedCatalogCategories][0] : 'all';
+    if (!(selectedCatalogCategories.size === 1 && selectedCatalogCategories.has('ai'))) {
+      currentAiTier = 'all';
+      document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b.dataset.aiTier === 'all'));
+    }
+    syncFilterButtons();
+    renderProducts();
+  }));
+  document.querySelectorAll('.ai-tariff-filter').forEach(btn => btn.addEventListener('click', () => {
+    currentAiTier = btn.dataset.aiTier || 'all';
+    document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b === btn));
+    renderProducts();
+  }));
+  syncFilterButtons();
 }
 
 function setupSearch() {
