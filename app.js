@@ -509,14 +509,45 @@ function getProductTitleMarkup(product, title, size = 'card') {
   return `<span class="product-title-inline product-title-inline--${size}">${getProductTitleBrandMarkup(product, size)}<span class="product-title-text">${safeTitle}</span></span>`;
 }
 
-// Product photographs remain completely separate from service logos.
-// Editing product.image only changes this photograph; it never creates/removes a brand icon.
+// Product photographs remain independent of logos and brand icons.
+function getProductPhotos(product) {
+  const photos = Array.isArray(product?.images) ? product.images.filter(value => typeof value === 'string' && value.trim()).slice(0, 3) : [];
+  if (!photos.length && typeof product?.image === 'string' && product.image.trim()) photos.push(product.image.trim());
+  return photos;
+}
 function getProductImageMarkup(product) {
-  const image = String(product?.image || '').trim();
-  if (image) {
-    return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">`;
-  }
+  const image = getProductPhotos(product)[0] || '';
+  if (image) return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">`;
   return getCategoryEmoji(product?.category);
+}
+function renderProductGallery(product, fallbackMarkup = '') {
+  const photos = getProductPhotos(product);
+  if (!photos.length) return fallbackMarkup || getCategoryEmoji(product?.category);
+  const multiple = photos.length > 1;
+  return `<div class="product-gallery" data-product-gallery>
+    <img class="product-gallery-main" src="${escapeHtml(photos[0])}" alt="${escapeHtml(product?.title || 'Фото товара')}" decoding="async">
+    ${multiple ? '<button type="button" class="product-gallery-arrow product-gallery-arrow--left" data-gallery-prev aria-label="Предыдущее фото" hidden>←</button><button type="button" class="product-gallery-arrow product-gallery-arrow--right" data-gallery-next aria-label="Следующее фото">→</button><span class="product-gallery-counter" data-gallery-counter>1 / ' + photos.length + '</span>' : ''}
+  </div>`;
+}
+function bindProductGallery(root, product) {
+  const photos = getProductPhotos(product);
+  if (photos.length < 2) return;
+  root.querySelectorAll('[data-product-gallery]').forEach(gallery => {
+    const image = gallery.querySelector('.product-gallery-main');
+    const prev = gallery.querySelector('[data-gallery-prev]');
+    const next = gallery.querySelector('[data-gallery-next]');
+    const counter = gallery.querySelector('[data-gallery-counter]');
+    let index = 0;
+    const show = () => {
+      image.src = photos[index];
+      image.alt = (product?.title || 'Фото товара') + ' · ' + (index + 1);
+      prev.hidden = index === 0;
+      next.hidden = index === photos.length - 1;
+      if (counter) counter.textContent = (index + 1) + ' / ' + photos.length;
+    };
+    prev.addEventListener('click', () => { if (index > 0) { index--; show(); } });
+    next.addEventListener('click', () => { if (index < photos.length - 1) { index++; show(); } });
+  });
 }
 
 // ===================== RENDER CATALOG =====================
