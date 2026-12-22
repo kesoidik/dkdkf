@@ -2330,8 +2330,11 @@ function setupAdmin() {
   document.getElementById('btnNewProduct').addEventListener('click', () => openForm());
   document.getElementById('cancelFormBtn').addEventListener('click', closeForm);
   document.getElementById('productForm').addEventListener('submit', saveProduct);
+  document.getElementById('productForm').addEventListener('paste', event => handleProductImagePaste(event, 'admin'));
+  document.getElementById('imagePreview')?.addEventListener('click', handleProductPhotoRemove);
+  document.querySelectorAll('[data-admin-premium-rub]').forEach(input => input.addEventListener('input', updateAdminPremiumBasePrice));
   const categorySelect = document.getElementById('productCategory');
-  if (categorySelect) categorySelect.addEventListener('change', () => { syncCryptoNetworkVisibility(); syncAiProductFields('admin'); });
+  if (categorySelect) categorySelect.addEventListener('change', () => { syncCryptoNetworkVisibility(); syncAiProductFields('admin'); syncAdminTelegramFields(); });
   document.getElementById('productAiTariff')?.addEventListener('change', () => syncAiProductFields('admin'));
   document.getElementById('productAiFile')?.addEventListener('change', () => validateAiFileSelection('productAiFile', 'productAiFileStatus'));
   document.getElementById('btnExport').addEventListener('click', exportJSON);
