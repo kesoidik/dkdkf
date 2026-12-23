@@ -4910,7 +4910,7 @@ function bmRenderChatMessages(messages){
   const host=document.getElementById('chatMessages');if(!host)return;
   bmEscrowMediaUrls.forEach(url=>URL.revokeObjectURL(url));bmEscrowMediaUrls=[];
   host.innerHTML=(messages||[]).map(message=>{
-    const mine=Number(message.senderUserId)===Number(currentUser?.id);
+    const mine=typeof message.isMine==='boolean'?message.isMine:Number(message.senderUserId)===Number(currentUser?.id);
     const media=(message.attachments||[]).map(file=>{
       const name=escapeHtml(file.name||'Вложение'),url=escapeHtml(file.url||''),type=String(file.type||'').toLowerCase();
       if(type.startsWith('image/'))return '<div class="chat-image-wrap"><img class="chat-attachment-image" alt="'+name+'" data-chat-media-url="'+url+'"><button type="button" class="chat-image-save" data-chat-download-url="'+url+'" data-chat-download-name="'+name+'">Сохранить фото</button></div>';
@@ -4918,8 +4918,8 @@ function bmRenderChatMessages(messages){
       if(type.startsWith('audio/'))return '<audio class="chat-attachment-audio" controls preload="metadata" data-chat-media-url="'+url+'"></audio>';
       return '<button type="button" class="chat-file-attachment" data-chat-download-url="'+url+'" data-chat-download-name="'+name+'">⇩ '+name+' · '+bmChatBytes(file.sizeBytes)+'</button>';
     }).join('');
-    const canDelete=mine||isOwnerAccount();
-    const actions='<div class="chat-message-actions">'+(mine?'<button type="button" data-chat-edit="'+message.id+'">Изменить</button>':'')+(canDelete?'<button type="button" data-chat-delete="'+message.id+'">Удалить</button>':'')+'<button type="button" data-chat-forward="'+message.id+'">Переслать</button></div>';
+    const canEdit=typeof message.canEdit==='boolean'?message.canEdit:mine,canDelete=typeof message.canDelete==='boolean'?message.canDelete:(mine||isOwnerAccount()),canForward=typeof message.canForward==='boolean'?message.canForward:true;
+    const actions='<div class="chat-message-actions">'+(canEdit?'<button type="button" data-chat-edit="'+message.id+'">Изменить</button>':'')+(canDelete?'<button type="button" data-chat-delete="'+message.id+'">Удалить</button>':'')+(canForward?'<button type="button" data-chat-forward="'+message.id+'">Переслать</button>':'')+'</div>';
     return '<article class="chat-message'+(mine?' chat-message--mine':'')+'"><div class="chat-message-sender">'+escapeHtml(message.senderName||'Пользователь')+'</div>'+
       (message.body?'<div class="chat-message-body">'+escapeHtml(message.body).replace(/\n/g,'<br>')+'</div>':'')+
       (media?'<div class="chat-message-attachments">'+media+'</div>':'')+
