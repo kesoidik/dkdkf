@@ -4758,6 +4758,8 @@ let bmEscrowChatInitialized=false;
 let bmEscrowRecording=null;
 let bmEscrowRecordingStream=null;
 let bmEscrowMediaUrls=[];
+const bmEscrowMediaCache=new Map();
+let bmChatDraftPreviewUrls=[];
 let bmAdminWithdrawalsLoading=false;
 
 function bmFormatAtomicBalance(value,decimals){
@@ -4908,7 +4910,6 @@ function bmStartChatPolling(){
 }
 function bmRenderChatMessages(messages,scrollState=null){
   const host=document.getElementById('chatMessages');if(!host)return;
-  bmEscrowMediaUrls.forEach(url=>URL.revokeObjectURL(url));bmEscrowMediaUrls=[];
   host.innerHTML=(messages||[]).map(message=>{
     const mine=typeof message.isMine==='boolean'?message.isMine:Number(message.senderUserId)===Number(currentUser?.id);
     const media=(message.attachments||[]).map(file=>{
@@ -4935,14 +4936,25 @@ function bmRenderChatMessages(messages,scrollState=null){
 }
 async function hydrateChatMedia(host){
   for(const node of Array.from(host.querySelectorAll('[data-chat-media-url]'))){
-    const url=node.dataset.chatMediaUrl;if(!url||node.dataset.loaded==='1')continue;
-    node.dataset.loaded='1';
-    try{const blob=await bmFetchPrivateBlob(url),objectUrl=URL.createObjectURL(blob);bmEscrowMediaUrls.push(objectUrl);node.src=objectUrl;}
-    catch(error){node.outerHTML='<span class="chat-file-error">'+escapeHtml(error.message||'Файл недоступен')+'</span>';}
+    const url=node.dataset.chatMediaUrl;if(!url||node.dataset.loaded==='1'||node.dataset.loading==='1')continue;
+    const cached=bmEscrowMediaCache.get(url);
+    if(cached){node.src=cached;node.dataset.loaded='1';continue;}
+    node.dataset.loading='1';
+    try{
+      const blob=await bmFetchPrivateBlob(url),objectUrl=URL.createObjectURL(blob);
+      bmEscrowMediaCache.set(url,objectUrl);bmEscrowMediaUrls.push(objectUrl);
+      if(node.isConnected){node.src=objectUrl;node.dataset.loaded='1';}
+    }catch(error){
+      if(node.isConnected)node.outerHTML='<span class="chat-file-error">'+escapeHtml(error.message||'Файл недоступен')+'</span>';
+    }finally{if(node.isConnected)delete node.dataset.loading;}
   }
 }
 function renderChatWorkspace(chat,result,scrollState=null){
   const host=document.getElementById('chatWorkspace');if(!host)return;
+  const oldInput=scrollState?document.getElementById('chatMessageInput'):null;
+  const oldFileInput=scrollState?document.getElementById('chatFileInput'):null;
+  const draftText=oldInput?.value||'';
+  const draftFiles=Array.from(oldFileInput?.files||[]);
   const locked=Boolean(result.locked),order=result.order||null,readOnly=order?.escrowStatus==='released';
   bmEscrowChatState.messages=result.messages||[];bmEscrowChatState.order=order;bmEscrowChatState.locked=locked;
   const orderHeader=order?'<div class="chat-escrow-summary"><div><span>Заказ</span><strong>'+escapeHtml(order.id)+'</strong></div><div><span>Статус эскроу</span><strong>'+(order.escrowStatus==='funded'?'Средства заморожены':order.escrowStatus==='released'?'Завершён':'Ожидает оплаты')+'</strong></div></div>':'';
@@ -4972,9 +4984,17 @@ function renderChatWorkspace(chat,result,scrollState=null){
     (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
       readOnly?'<div class="chat-composer-locked">Сделка завершена. История чата доступна только для чтения.</div>':
       '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Напишите сообщение…" aria-label="Сообщение"></textarea>'+
-      '<div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
+      '<div id="chatFilePreview" class="chat-file-preview" hidden></div><div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
       '<button type="button" id="chatVoiceBtn" class="btn btn-outline">Записать голосовое</button><span id="chatFileNames" class="chat-file-names"></span></div>'+
       '<button type="submit" class="btn btn-primary" id="chatSendBtn">Отправить</button></div><div id="chatStorageInfo" class="chat-storage-hint">Максимальный размер истории этого чата — 10 МБ.</div></form>');
+  if(scrollState){
+    const input=document.getElementById('chatMessageInput'),fileInput=document.getElementById('chatFileInput');
+    if(input)input.value=draftText;
+    if(fileInput&&draftFiles.length){try{const transfer=new DataTransfer();draftFiles.forEach(file=>transfer.items.add(file));fileInput.files=transfer.files;}catch(error){console.warn('Не удалось восстановить вложения черновика',error);}}
+    const names=document.getElementById('chatFileNames');
+    if(names)names.textContent=draftFiles.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');
+    bmRenderChatFilePreview();
+  }
   bmRenderChatMessages(bmEscrowChatState.messages,scrollState);
 }
 async function openChatThread(chatIdValue,silent){
@@ -4997,6 +5017,27 @@ async function openChatThread(chatIdValue,silent){
     const current=bmEscrowChatState.chats.find(item=>item.id===chatIdValue);if(current)current.unreadCount=0;
     const badge=document.getElementById('chatUnreadBadge');if(badge){const total=bmEscrowChatState.chats.reduce((sum,item)=>sum+Number(item.unreadCount||0),0);badge.textContent=total>99?'99+':String(total);badge.hidden=total===0;}
   }catch(error){if(host)host.innerHTML='<div class="chat-empty-state">'+escapeHtml(error.message||'Не удалось открыть чат.')+'</div>';}
+}
+function bmRenderChatFilePreview(){
+  bmChatDraftPreviewUrls.forEach(url=>URL.revokeObjectURL(url));bmChatDraftPreviewUrls=[];
+  const input=document.getElementById('chatFileInput'),host=document.getElementById('chatFilePreview');
+  if(!host)return;
+  const files=Array.from(input?.files||[]);
+  host.hidden=!files.length;
+  host.innerHTML=files.map((file,index)=>{
+    const isImage=String(file.type||'').startsWith('image/');
+    if(isImage){
+      const url=URL.createObjectURL(file);bmChatDraftPreviewUrls.push(url);
+      return '<div class="chat-file-preview-item is-image"><img src="'+url+'" alt="'+escapeHtml(file.name||'Вставленное изображение')+'"><span>'+escapeHtml(file.name||'Изображение')+'</span><button type="button" data-chat-remove-file="'+index+'" aria-label="Убрать файл">×</button></div>';
+    }
+    return '<div class="chat-file-preview-item"><span class="chat-file-preview-icon">📎</span><span>'+escapeHtml(file.name)+' · '+bmChatBytes(file.size)+'</span><button type="button" data-chat-remove-file="'+index+'" aria-label="Убрать файл">×</button></div>';
+  }).join('');
+}
+function bmRemoveChatDraftFile(index){
+  const input=document.getElementById('chatFileInput');if(!input)return;
+  const files=Array.from(input.files||[]);files.splice(index,1);
+  try{const transfer=new DataTransfer();files.forEach(file=>transfer.items.add(file));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));}
+  catch(error){showToast('Не удалось убрать вложение.','error');}
 }
 async function bmSendChatMessage(textValue,files){
   const chatIdValue=bmEscrowChatState.activeId;if(!chatIdValue)return;
@@ -5076,7 +5117,7 @@ function setupChats(){
     bmSendChatMessage(input?.value||'',Array.from(fileInput?.files||[]));
   });
   workspace?.addEventListener('change',event=>{
-    if(event.target.id==='chatFileInput'){const files=Array.from(event.target.files||[]);const names=document.getElementById('chatFileNames');if(names)names.textContent=files.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');}
+    if(event.target.id==='chatFileInput'){const files=Array.from(event.target.files||[]);const names=document.getElementById('chatFileNames');if(names)names.textContent=files.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');bmRenderChatFilePreview();}
   });
   workspace?.addEventListener('keydown',event=>{
     if(event.target.id!=='chatMessageInput'||event.isComposing||event.key!=='Enter'||event.shiftKey)return;
@@ -5093,6 +5134,7 @@ function setupChats(){
     try{const transfer=new DataTransfer();Array.from(input.files||[]).forEach(file=>transfer.items.add(file));images.forEach((file,index)=>{const ext=(file.type.split('/')[1]||'png').replace('jpeg','jpg');transfer.items.add(new File([file],'pasted-image-'+Date.now()+'-'+(index+1)+'.'+ext,{type:file.type,lastModified:Date.now()}));});input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));showToast(images.length===1?'Изображение добавлено к сообщению.':'Изображения добавлены к сообщению.','success');}catch(error){showToast('Не удалось вставить изображение. Используйте кнопку «＋ Файл».','error');}
   });
   workspace?.addEventListener('click',async event=>{
+    const removeDraft=event.target.closest('[data-chat-remove-file]');if(removeDraft){bmRemoveChatDraftFile(Number(removeDraft.dataset.chatRemoveFile));return;}
     const confirm=event.target.closest('[data-chat-confirm]'),check=event.target.closest('[data-chat-check-payment]'),voice=event.target.closest('#chatVoiceBtn'),download=event.target.closest('[data-chat-download-url]'),edit=event.target.closest('[data-chat-edit]'),remove=event.target.closest('[data-chat-delete]'),forward=event.target.closest('[data-chat-forward]'),rename=event.target.closest('[data-chat-rename]');
     if(confirm){bmConfirmEscrowSide(confirm.dataset.chatConfirm);return;}
     if(check){bmCheckEscrowPayment();return;}
