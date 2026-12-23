@@ -3577,7 +3577,7 @@ function syncSellerTelegramFields(product = null) {
   if (premiumBox) premiumBox.hidden = !premium;
   if (category) category.disabled = Boolean(special);
   if (priceLabel) priceLabel.textContent = stars ? 'Цена за 1 Star (₽) *' : premium ? 'Цена от (₽) *' : 'Цена (₽) *';
-  if (gramLabel) gramLabel.textContent = stars ? 'Цена за 1 Star (GRAM)' : 'Цена (GRAM)';
+  if (gramLabel) gramLabel.textContent = stars ? 'Цена за 1 Star (GRAM)' : 'Цена для эскроу (TON)';
   if (gramGroup) gramGroup.hidden = premium;
   if (price) price.readOnly = premium;
   for (const months of [3, 6, 12, 24]) {
