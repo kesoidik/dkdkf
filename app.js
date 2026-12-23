@@ -4769,7 +4769,8 @@ function bmFormatAtomicBalance(value,decimals){
 function bmMoneyLabel(asset,amountAtomic){
   const n=Number(bmFormatAtomicBalance(amountAtomic,asset==='RUB'?2:6));
   if(!Number.isFinite(n))return '0 '+asset;
-  return (asset==='RUB'?formatPrice(n):n.toFixed(6).replace(/0+$/,'').replace(/\.$/,''))+' '+asset;
+  const formatted=asset==='RUB'?formatPrice(n).replace(/\s*₽\s*$/,''):n.toFixed(6).replace(/0+$/,'').replace(/\.$/,'');
+  return formatted+' '+asset;
 }
 async function loadAccountBalance(){
   const status=document.getElementById('accountBalanceStatus'),cards=document.getElementById('sellerBalanceCards'),history=document.getElementById('sellerWithdrawalsList');
