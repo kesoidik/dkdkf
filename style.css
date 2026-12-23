@@ -2701,3 +2701,13 @@ select {
 .chat-peer-name strong { color:var(--text);font-weight:750; }
 
 .escrow-custody-note { margin:0;padding:9px 11px;border-left:3px solid var(--accent);border-radius:5px;background:var(--surface-raised);color:var(--text-muted);font-size:.76rem;line-height:1.5; }
+
+/* Chat message controls */
+.chat-message-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:8px;opacity:.72}
+.chat-message-actions button,.chat-image-save{border:1px solid var(--border);border-radius:6px;padding:4px 7px;background:var(--surface);color:var(--text-muted);font:inherit;font-size:.66rem;cursor:pointer}
+.chat-message-actions button:hover,.chat-image-save:hover{color:var(--text);border-color:var(--accent)}
+.chat-message-edited{margin-top:5px;text-align:right;font-size:.62rem;color:var(--text-muted);font-style:italic}
+.chat-image-wrap{display:grid;justify-items:start;gap:5px}
+.chat-image-save{font-size:.68rem}
+.chat-rename-btn{font-size:.72rem;padding:7px 10px}
+@media(hover:hover){.chat-message-actions{opacity:.35}.chat-message:hover .chat-message-actions{opacity:1}}
