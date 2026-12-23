@@ -4953,7 +4953,7 @@ function renderChatWorkspace(chat,result){
     (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
       readOnly?'<div class="chat-composer-locked">Сделка завершена. История чата доступна только для чтения.</div>':
       '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Напишите сообщение…" aria-label="Сообщение"></textarea>'+
-      '<div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/mp4,video/webm,audio/*,.pdf,.txt,.zip" hidden></label>'+
+      '<div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
       '<button type="button" id="chatVoiceBtn" class="btn btn-outline">Записать голосовое</button><span id="chatFileNames" class="chat-file-names"></span></div>'+
       '<button type="submit" class="btn btn-primary" id="chatSendBtn">Отправить</button></div><div id="chatStorageInfo" class="chat-storage-hint">Максимальный размер истории этого чата — 10 МБ.</div></form>');
   bmRenderChatMessages(bmEscrowChatState.messages);
@@ -4982,7 +4982,9 @@ async function bmSendChatMessage(textValue,files){
     const attachments=[];
     for(const file of files||[]){
       if(file.size>8*1024*1024)throw new Error('Файл '+file.name+' превышает 8 МБ.');
-      attachments.push(await fileAsDataUrl(file));
+      const encoded=await fileAsDataUrl(file);
+      if(!encoded.type){encoded.type='application/octet-stream';encoded.data=String(encoded.data||'').replace(/^data:;base64,/,'data:application/octet-stream;base64,');}
+      attachments.push(encoded);
     }
     const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages',{method:'POST',body:JSON.stringify({text,attachments})});
     const input=document.getElementById('chatMessageInput'),fileInput=document.getElementById('chatFileInput');
