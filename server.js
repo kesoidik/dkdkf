@@ -2475,7 +2475,9 @@ async function routeApi(req, res, url) {
   const deviceBindingBootstrapPaths = new Set(['/api/auth/login', '/api/auth/login/2fa', '/api/auth/register']);
   if (user && !deviceBindingBootstrapPaths.has(pathname)) {
     const chatUploadRequest = pathname.startsWith('/api/chats/') && method === 'POST';
-    const rawRequestBody = await bmCaptureRawRequestBody(req, chatUploadRequest ? 14 * 1024 * 1024 : 4 * 1024 * 1024);
+    const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
+    const rawBodyLimit = chatUploadRequest ? 14 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
+    const rawRequestBody = await bmCaptureRawRequestBody(req, rawBodyLimit);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
     if (!user.device_public_key) return sendJson(res, 401, { error: 'Сессия не привязана к ключу исходного браузера. Выполните вход заново.' });
