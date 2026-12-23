@@ -274,6 +274,13 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON withdrawal_requests(status,created_at DESC);
 `);
 
+// Chat management schema upgrades; safe on existing SQLite volumes.
+{
+  const chatCols = new Set(db.prepare('PRAGMA table_info(chats)').all().map(row => row.name));
+  if (!chatCols.has('custom_title')) db.exec("ALTER TABLE chats ADD COLUMN custom_title TEXT NOT NULL DEFAULT ''");
+  const messageCols = new Set(db.prepare('PRAGMA table_info(chat_messages)').all().map(row => row.name));
+  if (!messageCols.has('edited_at')) db.exec('ALTER TABLE chat_messages ADD COLUMN edited_at INTEGER');
+}
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
 // to one-review-per-order. Keep review_media rows and all existing reviews intact.
@@ -4010,11 +4017,11 @@ async function routeApi(req, res, url) {
       const readAt=Number(db.prepare('SELECT last_read_at FROM chat_reads WHERE chat_id=? AND user_id=?').get(row.id,user.id)?.last_read_at||0);
       const unreadMessages=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=? AND sender_user_id<>? AND created_at>?').get(row.id,user.id,readAt).count);
       const unreadCount=unreadMessages>0?1:0;
-      const title=row.kind==='support'?(user.role==='admin'?row.support_name:'Поддержка'):(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#');
+      const title=row.kind==='support'?(user.role==='admin'?'Обращения':'Поддержка'):(String(row.custom_title||'').trim()||(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#'));
       return {id:row.id,kind:row.kind,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
         storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
         canWrite:row.kind==='support'||(order?.escrowStatus==='funded'&&order?.status==='paid'),locked:row.kind==='order'&&order?.escrowStatus!=='funded'&&order?.escrowStatus!=='released',
-        peerName:row.kind==='support'?'':(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name),
+        peerName:row.kind==='support'?(user.role==='admin'?row.support_name:''):(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name),
         tonAmount:order?.tonAmount||null,memo:order?.memo||'',walletAddress:order?.wallet||'',isBuyer:Boolean(order&&Number(row.buyer_id)===Number(user.id))};
     });
     const unreadTotal=chats.reduce((sum,c)=>sum+c.unreadCount,0),pendingWithdrawals=user.role==='admin'?Number(db.prepare("SELECT COUNT(*) AS count FROM withdrawal_requests WHERE status='pending'").get().count):0;
@@ -4024,12 +4031,12 @@ async function routeApi(req, res, url) {
   if(chatMessagesMatch&&method==='GET'){
     requireAuth(user);const access=getChatAccess(chatMessagesMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
     if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
-    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,u.display_name FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
+    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
     const messages=rows.map(m=>{
       const supportUser=access.row.kind==='support'&&Number(m.senderUserId)!==OWNER_USER_ID,profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
       const senderName=access.row.kind==='support'&&access.isOwner&&supportUser?'['+profile+']':Number(m.senderUserId)===OWNER_USER_ID?'Поддержка':profile;
       const attachments=db.prepare('SELECT id,file_name AS name,mime_type AS type,size_bytes AS sizeBytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(m.id).map(f=>({...f,url:'/api/chat-attachments/'+f.id}));
-      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,createdAt:m.createdAt,attachments};
+      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
     });
     db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
     return sendJson(res,200,{messages,locked:false,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
@@ -4052,6 +4059,58 @@ async function routeApi(req, res, url) {
       db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?').run(incomingBytes,now,access.row.id);db.exec('COMMIT');
       return sendJson(res,201,{ok:true,messageId,storageBytes:Number(current.storage_bytes)+incomingBytes});
     }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+  }
+  // Chat titles and message actions. Every operation re-checks membership server-side.
+  const chatTitleMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/title$/i);
+  if(chatTitleMatch&&method==='PATCH'){
+    requireAuth(user);const access=getChatAccess(chatTitleMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
+    if(access.row.kind==='support')return sendJson(res,403,{error:'Название чата поддержки менять нельзя.'});
+    const body=await readBody(req,4000),title=String(body.title||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60);
+    if(!title)return sendJson(res,400,{error:'Введите название чата.'});
+    db.prepare('UPDATE chats SET custom_title=?,updated_at=? WHERE id=?').run(title,Date.now(),access.row.id);
+    return sendJson(res,200,{ok:true,title});
+  }
+  const chatMessageActionMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/messages\/(\d+)(?:\/(forward))?$/i);
+  if(chatMessageActionMatch){
+    requireAuth(user);const access=getChatAccess(chatMessageActionMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
+    if(!access.canRead)return sendJson(res,423,{error:'Чат пока закрыт.'});
+    const messageId=Number(chatMessageActionMatch[2]),forwardAction=chatMessageActionMatch[3]||'';
+    const message=db.prepare('SELECT id,chat_id,sender_user_id,body,created_at FROM chat_messages WHERE id=? AND chat_id=?').get(messageId,access.row.id);
+    if(!message)return sendJson(res,404,{error:'Сообщение не найдено'});
+    if(method==='PATCH'&&!forwardAction){
+      if(Number(message.sender_user_id)!==Number(user.id))return sendJson(res,403,{error:'Изменять можно только свои сообщения.'});
+      if(!access.canWrite)return sendJson(res,423,{error:'Чат доступен только для чтения.'});
+      const body=await readBody(req,16000),text=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000);
+      const hasFiles=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_attachments WHERE message_id=?').get(messageId).count)>0;
+      if(!text&&!hasFiles)return sendJson(res,400,{error:'Сообщение не может быть пустым.'});
+      const now=Date.now();db.prepare('UPDATE chat_messages SET body=?,edited_at=? WHERE id=?').run(text,now,messageId);db.prepare('UPDATE chats SET updated_at=? WHERE id=?').run(now,access.row.id);
+      return sendJson(res,200,{ok:true,editedAt:now});
+    }
+    if(method==='DELETE'&&!forwardAction){
+      if(Number(message.sender_user_id)!==Number(user.id)&&!access.isOwner)return sendJson(res,403,{error:'Удалить можно только своё сообщение.'});
+      if(!access.canWrite)return sendJson(res,423,{error:'Чат доступен только для чтения.'});
+      const fileBytes=Number(db.prepare('SELECT COALESCE(SUM(size_bytes),0) AS total FROM chat_attachments WHERE message_id=?').get(messageId).total||0),used=Buffer.byteLength(String(message.body||''),'utf8')+fileBytes,now=Date.now();
+      db.exec('BEGIN IMMEDIATE');try{db.prepare('DELETE FROM chat_messages WHERE id=? AND chat_id=?').run(messageId,access.row.id);db.prepare('UPDATE chats SET storage_bytes=MAX(0,storage_bytes-?),updated_at=? WHERE id=?').run(used,now,access.row.id);db.exec('COMMIT');}catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+      return sendJson(res,200,{ok:true});
+    }
+    if(method==='POST'&&forwardAction==='forward'){
+      if(!access.canWrite)return sendJson(res,423,{error:'В этот чат нельзя отправлять сообщения.'});
+      const body=await readBody(req,4000),targetId=String(body.targetChatId||'').trim(),target=getChatAccess(targetId,user);
+      if(!target||!target.canRead||!target.canWrite)return sendJson(res,404,{error:'Чат для пересылки не найден или недоступен.'});
+      if(target.row.id===access.row.id)return sendJson(res,400,{error:'Выберите другой чат.'});
+      const sourceFiles=db.prepare('SELECT file_name,mime_type,data,size_bytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(messageId);
+      const bytes=Buffer.byteLength(String(message.body||''),'utf8')+sourceFiles.reduce((sum,file)=>sum+Number(file.size_bytes||0),0);
+      db.exec('BEGIN IMMEDIATE');try{
+        const targetRow=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(target.row.id);
+        if(!targetRow||Number(targetRow.storage_bytes)+bytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'В выбранном чате недостаточно места для пересылки.'});}
+        const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at) VALUES(?,?,?,?)').run(target.row.id,user.id,message.body,now),newId=Number(inserted.lastInsertRowid);
+        const add=db.prepare('INSERT INTO chat_attachments(id,chat_id,message_id,file_name,mime_type,data,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?)');
+        for(const file of sourceFiles)add.run('ATT-'+crypto.randomBytes(12).toString('hex').toUpperCase(),target.row.id,newId,file.file_name,file.mime_type,file.data,file.size_bytes,now);
+        db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?').run(bytes,now,target.row.id);db.exec('COMMIT');
+        return sendJson(res,201,{ok:true,messageId:newId,targetChatId:target.row.id});
+      }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+    }
+    return sendJson(res,405,{error:'Метод не поддерживается.'});
   }
   const chatAttachmentMatch=pathname.match(/^\/api\/chat-attachments\/(ATT-[A-F0-9]{24})$/i);
   if(chatAttachmentMatch&&method==='GET'){
