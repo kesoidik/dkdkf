@@ -4940,7 +4940,7 @@ function renderChatWorkspace(chat,result){
   }else if(order&&order.escrowStatus==='released')confirmation='<div class="chat-deal-complete">Сделка завершена. Средства зачислены на баланс продавца.</div>';
   let paymentInfo='';
   if(locked&&order&&order.isBuyer){
-    paymentInfo='<div class="chat-escrow-payment"><strong>Оплатите эскроу, чтобы открыть переписку</strong><p>Переведите точную сумму нативной монетой TON в сети TON. Обязательно укажите уникальный комментарий.</p>'+
+    paymentInfo='<div class="chat-escrow-payment"><strong>Оплатите эскроу, чтобы открыть переписку</strong><p>Переведите точную сумму нативной монетой TON в сети TON. Обязательно укажите уникальный комментарий.</p><p class="escrow-custody-note">Средства поступают на TON-кошелёк владельца сайта и удерживаются до подтверждения сделки обеими сторонами; это не автоматический смарт-контракт.</p>'+
       '<label>Сумма</label><code>'+escapeHtml(String(order.tonAmount))+' TON</code><label>TON-адрес владельца</label><code>'+escapeHtml(order.walletAddress||'')+'</code>'+
       '<label>Комментарий к переводу</label><code>'+escapeHtml(order.memo||'')+'</code><button type="button" class="btn btn-primary" data-chat-check-payment>Проверить оплату</button></div>';
   }else if(locked){
@@ -5082,6 +5082,7 @@ function showEscrowPayment(order,tonAddress,product){
   body.innerHTML='<div class="escrow-payment-screen"><button type="button" class="btn btn-outline" id="escrowPaymentBack">← Назад</button>'+
     '<span class="right-sidebar-eyebrow">BERSERK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
     '<p>После подтверждения TON-транзакции откроется чат. Продавец получит зачисление на баланс только после подтверждения получения с обеих сторон.</p>'+
+    '<p class="escrow-custody-note">Важно: платёж поступает на TON-кошелёк владельца Berserk Market и удерживается им до завершения заказа. Это централизованный эскроу сайта, а не смарт-контракт с автоматической блокировкой средств.</p>'+
     '<div class="escrow-payment-field"><label>Сумма к оплате · TON</label><code id="escrowTonAmount">'+escapeHtml(String(order.tonAmount))+' TON</code><button type="button" class="btn btn-outline" id="escrowCopyAmount">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Адрес владельца сайта · сеть TON</label><code id="escrowTonWallet">'+escapeHtml(tonAddress)+'</code><button type="button" class="btn btn-outline" id="escrowCopyWallet">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Уникальный комментарий · обязателен</label><code id="escrowTonMemo">'+escapeHtml(order.memo)+'</code><button type="button" class="btn btn-outline" id="escrowCopyMemo">Копировать</button></div>'+
