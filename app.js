@@ -5022,14 +5022,15 @@ async function bmToggleVoiceRecording(button){
   if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){showToast('Запись голоса недоступна в этом браузере. Прикрепите аудиофайл.','error');return;}
   try{
     bmEscrowRecordingStream=await navigator.mediaDevices.getUserMedia({audio:true});
-    const preferred=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
-    const recorder=new MediaRecorder(bmEscrowRecordingStream,{mimeType:preferred}),chunks=[];
+    const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+    const preferred=candidates.find(type=>MediaRecorder.isTypeSupported(type))||'';
+    const recorder=preferred?new MediaRecorder(bmEscrowRecordingStream,{mimeType:preferred}):new MediaRecorder(bmEscrowRecordingStream),chunks=[];
     bmEscrowRecording=recorder;if(button)button.textContent='Остановить запись';
     recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)chunks.push(event.data);});
     recorder.addEventListener('stop',async()=>{
       if(bmEscrowRecordingStream)bmEscrowRecordingStream.getTracks().forEach(track=>track.stop());
       bmEscrowRecordingStream=null;bmEscrowRecording=null;
-      if(chunks.length){const blob=new Blob(chunks,{type:'audio/webm'}),file=new File([blob],'voice-'+Date.now()+'.webm',{type:'audio/webm'});await bmSendChatMessage('',[file]);}
+      if(chunks.length){const mediaType=String(recorder.mimeType||preferred||'audio/webm').split(';')[0].toLowerCase();const extension=mediaType==='audio/mp4'?'m4a':mediaType==='audio/ogg'?'ogg':'webm';const blob=new Blob(chunks,{type:mediaType}),file=new File([blob],'voice-'+Date.now()+'.'+extension,{type:mediaType});await bmSendChatMessage('',[file]);}
     },{once:true});
     recorder.start();
   }catch(error){if(bmEscrowRecordingStream)bmEscrowRecordingStream.getTracks().forEach(track=>track.stop());bmEscrowRecordingStream=null;bmEscrowRecording=null;if(button)button.textContent='Записать голосовое';showToast(error.message||'Не удалось включить микрофон.','error');}
