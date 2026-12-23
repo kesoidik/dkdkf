@@ -333,7 +333,8 @@ if (balanceScaleVersion !== '18') {
   const ledgerRows = db.prepare(`SELECT l.id,l.user_id,l.asset,l.amount_atomic,l.entry_type,l.reference_id,l.amount_decimals,
       d.user_id AS deposit_user_id,d.asset AS deposit_asset,d.network,d.asset_decimals
     FROM balance_ledger l LEFT JOIN deposit_requests d ON l.entry_type='deposit' AND l.reference_id=d.id ORDER BY l.id`).all();
-  const unsupportedTypes = db.prepare('SELECT DISTINCT entry_type FROM balance_ledger WHERE entry_type<>?').all('deposit');
+  const supportedLedgerTypes = new Set(['deposit','escrow_release','withdrawal_hold','withdrawal_refund']);
+  const unsupportedTypes = db.prepare('SELECT DISTINCT entry_type FROM balance_ledger').all().filter(row => !supportedLedgerTypes.has(String(row.entry_type)));
   const oldBalances = db.prepare('SELECT user_id,asset,amount_atomic FROM account_balances').all();
   if (unsupportedTypes.length) throw new Error('Balance scale migration stopped: unsupported ledger entry types exist');
   if (!ledgerRows.length && oldBalances.some(row => BigInt(row.amount_atomic || '0') !== 0n)) throw new Error('Balance scale migration stopped: non-zero balances exist without ledger history; manual reconciliation is required');
@@ -341,11 +342,20 @@ if (balanceScaleVersion !== '18') {
   for (const row of oldBalances) if (BigInt(row.amount_atomic || '0') !== 0n && !ledgerKeys.has(JSON.stringify([Number(row.user_id), row.asset]))) throw new Error('Balance scale migration stopped: an existing non-zero balance has no ledger entry');
   const totals = new Map();
   for (const row of ledgerRows) {
-    if (!row.network || !row.reference_id || Number(row.deposit_user_id) !== Number(row.user_id) || row.deposit_asset !== row.asset) throw new Error('Balance scale migration stopped: a deposit ledger entry does not match its original deposit');
-    const decimals = row.amount_decimals == null ? (row.asset_decimals == null ? depositAssetDecimals(row.network, row.asset) : Number(row.asset_decimals)) : Number(row.amount_decimals);
-    if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) throw new Error('Balance scale migration stopped: invalid historical asset precision');
+    let decimals;
+    let amount;
+    if (row.entry_type === 'deposit') {
+      if (!row.network || !row.reference_id || Number(row.deposit_user_id) !== Number(row.user_id) || row.deposit_asset !== row.asset) throw new Error('Balance scale migration stopped: a deposit ledger entry does not match its original deposit');
+      decimals = row.amount_decimals == null ? (row.asset_decimals == null ? depositAssetDecimals(row.network, row.asset) : Number(row.asset_decimals)) : Number(row.amount_decimals);
+      if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) throw new Error('Balance scale migration stopped: invalid historical asset precision');
+      amount = canonicalBalanceAtomic(row.amount_atomic, decimals);
+    } else {
+      if (!row.reference_id || Number(row.amount_decimals) !== 18) throw new Error('Balance scale migration stopped: invalid native balance ledger entry');
+      const rawAmount = BigInt(row.amount_atomic || '0');
+      amount = rawAmount < 0n ? -canonicalBalanceAtomic(-rawAmount, 18) : canonicalBalanceAtomic(rawAmount, 18);
+    }
     const key = JSON.stringify([Number(row.user_id), row.asset]);
-    totals.set(key, (totals.get(key) || 0n) + canonicalBalanceAtomic(row.amount_atomic, decimals));
+    totals.set(key, (totals.get(key) || 0n) + amount);
   }
   db.exec('BEGIN IMMEDIATE');
   try {
