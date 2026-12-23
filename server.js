@@ -4036,7 +4036,8 @@ async function routeApi(req, res, url) {
       const supportUser=access.row.kind==='support'&&Number(m.senderUserId)!==OWNER_USER_ID,profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
       const senderName=access.row.kind==='support'&&access.isOwner&&supportUser?'['+profile+']':Number(m.senderUserId)===OWNER_USER_ID?'Поддержка':profile;
       const attachments=db.prepare('SELECT id,file_name AS name,mime_type AS type,size_bytes AS sizeBytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(m.id).map(f=>({...f,url:'/api/chat-attachments/'+f.id}));
-      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
+      const isMine=Number(m.senderUserId)===Number(user.id);
+      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,isMine,canEdit:isMine&&access.canWrite,canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
     });
     db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
     return sendJson(res,200,{messages,locked:false,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
