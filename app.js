@@ -4947,7 +4947,7 @@ function renderChatWorkspace(chat,result){
     paymentInfo='<div class="chat-locked-notice">Покупатель ещё не оплатил заказ. Чат откроется после проверки TON-перевода сервером.</div>';
   }
   const storageText=bmChatBytes(result.storageBytes||chat.storageBytes||0)+' / 10 МБ';
-  host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+(chat.kind==='support'?'ПОДДЕРЖКА':'СДЕЛКА С ЭСКРОУ')+'</span><h3>'+escapeHtml(chat.title||'Чат')+'</h3></div><div class="chat-workspace-actions"><span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
+  host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+(chat.kind==='support'?'ПОДДЕРЖКА':'СДЕЛКА С ЭСКРОУ')+'</span><h3>'+escapeHtml(chat.title||'Чат')+'</h3>'+(chat.peerName?'<div class="chat-peer-name">Собеседник: <strong>'+escapeHtml(chat.peerName)+'</strong></div>':'')+'</div><div class="chat-workspace-actions"><span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
     orderHeader+confirmation+paymentInfo+
     '<div class="chat-messages" id="chatMessages"></div>'+
     (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
