@@ -1458,13 +1458,16 @@ function sellerMarketplaceSnapshot() {
   const salesRows = db.prepare(`SELECT COALESCE(CAST(json_extract(data,'$.sellerId') AS INTEGER),?) AS sellerId,COUNT(*) AS salesCount
     FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
       OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent')
+      OR (json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed')
     GROUP BY sellerId`).all(OWNER_USER_ID);
   const demandRows = db.prepare(`SELECT CAST(json_extract(data,'$.productId') AS INTEGER) AS productId,
       COUNT(*) AS demandCount,
       SUM(CASE WHEN (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')
-        OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent') THEN 1 ELSE 0 END) AS salesCount
+        OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent')
+        OR (json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed') THEN 1 ELSE 0 END) AS salesCount
     FROM orders WHERE (json_extract(data,'$.type')='service' AND json_extract(data,'$.status') IN ('new','completed'))
       OR (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status') IN ('awaiting_payment','paid','usdt_sent'))
+      OR (json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status') IN ('awaiting_payment','paid','completed'))
     GROUP BY productId`).all();
   const reviewMap = new Map(reviewRows.map(row=>[Number(row.sellerId),row]));
   const salesMap = new Map(salesRows.map(row=>[Number(row.sellerId),Number(row.salesCount)||0]));
@@ -2228,7 +2231,8 @@ function reviewPurchaseFor(userId,productId) {
   return db.prepare(`SELECT o.id,o.data FROM orders o
     WHERE o.user_id=? AND CAST(json_extract(o.data,'$.productId') AS INTEGER)=?
       AND ((json_extract(o.data,'$.type')='service' AND json_extract(o.data,'$.status')='completed')
-        OR (json_extract(o.data,'$.type')='crypto_product' AND json_extract(o.data,'$.status')='usdt_sent'))
+        OR (json_extract(o.data,'$.type')='crypto_product' AND json_extract(o.data,'$.status')='usdt_sent')
+        OR (json_extract(o.data,'$.type')='escrow' AND json_extract(o.data,'$.status')='completed'))
       AND NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)
     ORDER BY o.created_at DESC,o.id DESC LIMIT 1`).get(userId,productId)||null;
 }
