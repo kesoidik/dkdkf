@@ -4876,7 +4876,7 @@ function bmChatListItem(chat){
   return '<button type="button" class="chat-list-item'+(chat.id===bmEscrowChatState.activeId?' active':'')+'" data-chat-open="'+escapeHtml(chat.id)+'">'+
     '<span class="chat-list-item-top"><strong>'+escapeHtml(chat.title||'Чат')+'</strong>'+(chat.unreadCount?'<span class="chat-unread-pill">'+(chat.unreadCount>99?'99+':chat.unreadCount)+'</span>':'')+'</span>'+
     '<span class="chat-list-preview">'+escapeHtml(chat.lastMessage|| (chat.locked?'Ожидает оплаты эскроу':chat.kind==='support'?'Напишите в поддержку':'Откройте переписку'))+'</span>'+
-    '<span class="chat-list-meta">'+escapeHtml(chat.kind==='support'?(isOwnerAccount()?'Входящее обращение':'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты')+'</span></button>';
+    '<span class="chat-list-meta">'+escapeHtml(chat.kind==='support'?(isOwnerAccount()?'Обращение · '+(chat.peerName||'пользователь'):'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты')+'</span></button>';
 }
 function renderChatList(){
   const host=document.getElementById('chatList');if(!host)return;
