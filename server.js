@@ -4300,6 +4300,7 @@ async function routeApi(req, res, url) {
     }
     if (method === 'POST' && action === 'fulfill') {
       requireAdmin(user);
+      if (order.type === 'escrow') return sendJson(res, 409, { error: 'Эскроу завершается только после подтверждения обеих сторон.' });
       if (order.status !== 'paid') return sendJson(res, 409, { error: 'Сначала необходимо подтвердить оплату' });
       const fulfilledOrder = transitionOrder(order, 'paid', 'usdt_sent', 'fulfilledAt', user.id, 'admin');
       if (!fulfilledOrder) return sendJson(res, 409, { error: 'Статус заказа уже изменился' });
@@ -4307,13 +4308,14 @@ async function routeApi(req, res, url) {
     }
     if (method === 'PATCH' && !action) {
       const body = await readBody(req, 16_000);
-      if (body.status === 'cancelled' && order.status === 'awaiting_payment') {
+      if (body.status === 'cancelled' && order.type !== 'escrow' && order.status === 'awaiting_payment') {
         const cancelledOrder = transitionOrder(order, 'awaiting_payment', 'cancelled', '', user?.id || null, user ? 'user' : 'guest');
         if (!cancelledOrder) return sendJson(res, 409, { error: 'Статус заказа уже изменился; обновите страницу' });
         return sendJson(res, 200, { order: cancelledOrder });
       }
       if (body.status === 'usdt_sent') {
         requireAdmin(user);
+        if (order.type === 'escrow') return sendJson(res, 409, { error: 'Нельзя обходить двустороннее подтверждение эскроу.' });
         if (order.status !== 'paid') return sendJson(res, 409, { error: 'Нельзя выдать токен до подтверждения оплаты' });
         const fulfilledOrder = transitionOrder(order, 'paid', 'usdt_sent', 'fulfilledAt', user.id, 'admin');
         if (!fulfilledOrder) return sendJson(res, 409, { error: 'Статус заказа уже изменился' });
