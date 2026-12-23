@@ -640,7 +640,7 @@ function renderAiProductModal(product, body) {
   if (canDownload) actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' + (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
   else if (pending) actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button><p class="ai-product-notice">Заявка отправлена. После получения оплаты продавец подтвердит заказ, и здесь появится скачивание.</p>';
   else actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' + formatPrice(product.price) + ' ₽</button>';
-  body.innerHTML = '<div class="product-modal-service-visual">' + renderProductGallery(product) + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' GRAM' : '') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">Оплата PRO/MAX согласуется напрямую с продавцом. Скачивание откроется после того, как продавец подтвердит получение оплаты в личном кабинете.</p>' : '') + actionHtml;
+  body.innerHTML = '<div class="product-modal-service-visual">' + renderProductGallery(product) + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' TON' : '') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">PRO/MAX оплачивается через эскроу на адрес владельца. После проверки TON-перевода откроется чат; файл станет доступен после подтверждения сделки обеими сторонами.</p>' : '') + actionHtml;
   document.getElementById('productModal').classList.add('open');
   bindProductGallery(body, product);
   document.getElementById('aiProductDownloadBtn')?.addEventListener('click', () => downloadAiProductFile(product));
@@ -681,7 +681,7 @@ function renderProducts() {
         ${p.category === 'ai' && p.aiModel ? '<div class="ai-product-card-model">Модель: ' + escapeHtml(p.aiModel) + '</div>' : ''}
         <div class='product-meta-row'>
           <div class='product-meta-info'>
-        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') + (p.priceTon > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>GRAM</span>' : '') : (p.special === 'stars' || p.special === 'premium') ? getSpecialListingPriceMarkup(p) : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon > 0 ? formatListingGram(p.priceTon) + ' <span>GRAM</span> · ' : '') + (p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу')}</div>
+        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') + (p.priceTon > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>TON</span>' : '') : (p.special === 'stars' || p.special === 'premium') ? getSpecialListingPriceMarkup(p) : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon > 0 ? formatListingGram(p.priceTon) + ' <span>GRAM</span> · ' : '') + (p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу')}</div>
             <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
           </div>
           <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
@@ -843,7 +843,7 @@ function renderOrdersTable() {
       <td>${escapeHtml(o.productTitle || (o.type === 'usdt' ? 'Покупка USDT' : 'Крипто-товар'))}${o.type === 'usdt' ? `<br>$${formatPrice(o.usd)}` : ''}${o.rubAmount ? `<br>${formatPrice(o.rubAmount)} ₽` : ''}${o.details ? `<br><small>${escapeHtml(o.details)}</small>` : ''}<br><small>${escapeHtml(o.buyerEmail || 'Гость')}</small><br><small>Связь: ${escapeHtml(o.buyerContact || '—')}</small></td>
       <td>${escapeHtml(o.network || '—')}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(o.wallet || '—')}"><code style="font-size:0.75rem;">${escapeHtml(o.wallet || '—')}</code></td>
-      <td>${o.tonAmount ? `${formatTon(o.tonAmount)} GRAM` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
+      <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
       <td>${statusRu[o.status] || o.status}</td>
       <td style="white-space:nowrap;">
         ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="completeServiceOrder('${o.id}')">Выполнено</button>` : ''}
@@ -2164,7 +2164,7 @@ function renderSellerListings() {
     const protectedListing = product.category === 'crypto' || (Boolean(product.special) && !editableTelegramService);
     const price = editableTelegramService
       ? getSpecialListingPriceText(product)
-      : (product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' GRAM' : '');
+      : (product.price > 0 ? formatPrice(product.price) + ' ₽' : 'Цена по запросу') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' TON' : '');
     return `
       <article class="seller-listing">
         <div class="seller-listing-main">
@@ -2984,7 +2984,7 @@ function renderAdminTable() {
       <td>#${p.id}</td>
       <td>${getProductTitleMarkup(p, p.title, 'small')}</td>
       <td>${getCategoryName(p.category)}${p.category === 'crypto' && getProductNetworks(p).length ? `<br><small style="color:var(--text-muted);">${getProductNetworks(p).map(depositNetworkLabel).join(', ')}</small>` : ''}</td>
-      <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : ((p.special === 'premium' || p.special === 'stars') ? escapeHtml(getSpecialListingPriceText(p)) : ((p.price > 0 ? formatPrice(p.price) + ' ₽' : 'Цена по запросу') + (p.priceTon > 0 ? ' / ' + formatListingGram(p.priceTon) + ' GRAM' : '')))}</td>
+      <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : ((p.special === 'premium' || p.special === 'stars') ? escapeHtml(getSpecialListingPriceText(p)) : ((p.price > 0 ? formatPrice(p.price) + ' ₽' : 'Цена по запросу') + (p.priceTon > 0 ? ' / ' + formatListingGram(p.priceTon) + ' TON' : '')))}</td>
       <td><span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">${p.active ? 'Активен' : 'Скрыт'}</span></td>
       <td><div class="action-btns">
         <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
@@ -3910,7 +3910,7 @@ function openProductModal(id) {
       <div class="product-category">${escapeHtml(getCategoryName(p.category))}</div>
       <h2 class="product-modal-title" style="margin:8px 0 10px;font-family:'Orbitron',sans-serif;">${getProductTitleMarkup(p, p.title, 'modal')}</h2>
       <div class="product-seller" style="margin-bottom:10px;">Продавец: ${escapeHtml(p.sellerLabel)}</div>
-      <div class="product-price" style="margin-bottom:14px;">${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу'}${Number(p.priceTon) > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>GRAM</span>' : ''}</div>
+      <div class="product-price" style="margin-bottom:14px;">${p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу'}${Number(p.priceTon) > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>TON</span>' : ''}</div>
       <p style="color:var(--text-muted);line-height:1.6;margin-bottom:14px;">${escapeHtml(p.description || 'Нет описания')}</p>
       <p style="color:var(--text-muted);font-size:.84rem;margin-bottom:14px;">Это объявление стороннего продавца. Оплату, наличие и доставку необходимо согласовать непосредственно с продавцом. Не переводите средства на общий кошелёк сайта по этому объявлению.</p>
       <button class="btn btn-primary" style="width:100%;" id="communitySellerContactBtn">Отправить заявку продавцу</button>
@@ -4439,7 +4439,7 @@ return;
   }
 
   // Default product modal
-  const tonPay = p.priceTon != null && p.priceTon > 0 ? formatListingGram(p.priceTon) + ' GRAM' : null;
+  const tonPay = p.priceTon != null && p.priceTon > 0 ? formatListingGram(p.priceTon) + ' TON' : null;
   body.innerHTML = `
     <div class="product-modal-service-visual">${renderProductGallery(p)}</div>
     <div class="product-category">${getCategoryName(p.category)}</div>
@@ -4631,7 +4631,7 @@ function renderOrdersTable() {
       <td>${escapeHtml(o.productTitle || (o.type === 'usdt' ? 'Покупка USDT' : 'Крипто-товар'))}${o.type === 'usdt' ? `<br>$${formatPrice(o.usd)}` : ''}${o.rubAmount ? `<br>${formatPrice(o.rubAmount)} ₽` : ''}${o.details ? `<br><small>${escapeHtml(o.details)}</small>` : ''}<br><small>${escapeHtml(o.buyerEmail || 'Гость')}</small><br><small>Связь: ${escapeHtml(o.buyerContact || '—')}</small></td>
       <td>${escapeHtml(o.network || '—')}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(o.wallet || '—')}"><code style="font-size:0.75rem;">${escapeHtml(o.wallet || '—')}</code></td>
-      <td>${o.tonAmount ? `${formatTon(o.tonAmount)} GRAM` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
+      <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
       <td>${statusRu[o.status] || o.status}</td>
       <td style="white-space:nowrap;">
         ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="completeServiceOrder('${o.id}')">Выполнено</button>` : ''}
