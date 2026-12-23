@@ -2696,3 +2696,6 @@ select {
   .chat-composer-toolbar { align-items:flex-start; }
   .chat-storage-caption { white-space:normal; }
 }
+
+.chat-peer-name { margin-top:5px;color:var(--text-muted);font-size:.76rem; }
+.chat-peer-name strong { color:var(--text);font-weight:750; }
