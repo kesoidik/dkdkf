@@ -4187,7 +4187,9 @@ async function routeApi(req, res, url) {
       const product = getProduct(Number(body.productId));
       if (!product || !product.active || product.category === 'crypto') return sendJson(res, 404, { error: 'Товар или услуга не найдены' });
       const sellerId = resolveProductSellerId(product.sellerId);
-      if (sellerId !== OWNER_USER_ID) return sendJson(res, 409, { error: 'Связь с независимым продавцом открывается только после подтверждения оплаты через эскроу.' });
+      if (sellerId !== OWNER_USER_ID || !['stars','premium'].includes(String(product.special || ''))) {
+        return sendJson(res, 409, { error: 'Для связи с продавцом сначала оформите оплату через эскроу.' });
+      }
       if (user && sellerId === OWNER_USER_ID) requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки из аккаунта будут доступны через 2 часа после входа с этого устройства.');
       const sellerLabel = sellerDisplayName(sellerId);
       const username = String(body.username || '').trim().replace(/^@/, '').slice(0, 32);
