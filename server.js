@@ -4006,7 +4006,8 @@ async function routeApi(req, res, url) {
     const chats=rows.map(row=>{
       const order=row.order_data?JSON.parse(row.order_data):null;
       const readAt=Number(db.prepare('SELECT last_read_at FROM chat_reads WHERE chat_id=? AND user_id=?').get(row.id,user.id)?.last_read_at||0);
-      const unreadCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=? AND sender_user_id<>? AND created_at>?').get(row.id,user.id,readAt).count);
+      const unreadMessages=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=? AND sender_user_id<>? AND created_at>?').get(row.id,user.id,readAt).count);
+      const unreadCount=unreadMessages>0?1:0;
       const title=row.kind==='support'?(user.role==='admin'?row.support_name:'Поддержка'):(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#');
       return {id:row.id,kind:row.kind,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
         storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
