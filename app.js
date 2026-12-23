@@ -5085,13 +5085,13 @@ function showEscrowPayment(order,tonAddress,product){
     '<div class="escrow-payment-warning">Отправляйте точную сумму нативной монетой TON в сети TON. Не используйте Jetton, другую сеть или иной комментарий. Платёж проверяется сервером через данные сети.</div>'+
     '<div id="escrowPaymentStatus" class="escrow-payment-status">Ожидаем поступление TON. Средства пока не считаются замороженными.</div>'+
     '<button type="button" id="escrowOpenChatBtn" class="btn btn-primary" hidden>Открыть чат заказа</button>'+
-    '<button type="button" id="escrowCancelOrderBtn" class="btn btn-outline">Отменить заказ</button></div>';
+    '<button type="button" id="escrowCancelOrderBtn" class="btn btn-outline">Закрыть окно</button></div>';
   document.getElementById('escrowPaymentBack')?.addEventListener('click',()=>closeModal());
   const copy=async value=>{try{await navigator.clipboard.writeText(value);showToast('Скопировано.','success');}catch{showToast(value,'success');}};
   document.getElementById('escrowCopyAmount')?.addEventListener('click',()=>copy(String(order.tonAmount)));
   document.getElementById('escrowCopyWallet')?.addEventListener('click',()=>copy(tonAddress));
   document.getElementById('escrowCopyMemo')?.addEventListener('click',()=>copy(order.memo));
-  document.getElementById('escrowCancelOrderBtn')?.addEventListener('click',async()=>{try{await updateOrder(order.id,{status:'cancelled'});showToast('Заказ отменён.','success');closeModal();}catch(error){showToast(error.message||'Не удалось отменить заказ.','error');}});
+  document.getElementById('escrowCancelOrderBtn')?.addEventListener('click',()=>closeModal());
   document.getElementById('escrowOpenChatBtn')?.addEventListener('click',async()=>{closeModal();navigateTo('chats');await loadChats(false);if(order.chatId)await openChatThread(order.chatId,false);});
   startPaymentPoll(order.id,()=>{
     const status=document.getElementById('escrowPaymentStatus');if(status)status.textContent='Оплата подтверждена сетью TON. Сумма удерживается на кошельке владельца до подтверждения сделки обеими сторонами.';
