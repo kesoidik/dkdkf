@@ -4921,14 +4921,20 @@ function bmRenderChatMessages(messages,scrollState=null){
     }).join('');
     const canEdit=typeof message.canEdit==='boolean'?message.canEdit:mine,canDelete=typeof message.canDelete==='boolean'?message.canDelete:(mine||isOwnerAccount()),canForward=typeof message.canForward==='boolean'?message.canForward:true;
     const actions='<div class="chat-message-actions">'+(canEdit?'<button type="button" data-chat-edit="'+message.id+'">Изменить</button>':'')+(canDelete?'<button type="button" data-chat-delete="'+message.id+'">Удалить</button>':'')+(canForward?'<button type="button" data-chat-forward="'+message.id+'">Переслать</button>':'')+'</div>';
-    return '<article class="chat-message'+(mine?' chat-message--mine':'')+'"><div class="chat-message-sender">'+escapeHtml(message.senderName||'Пользователь')+'</div>'+
+    return '<article class="chat-message'+(mine?' chat-message--mine':'')+'" data-chat-message-id="'+escapeHtml(String(message.id))+'"><div class="chat-message-sender">'+escapeHtml(message.senderName||'Пользователь')+'</div>'+
       (message.body?'<div class="chat-message-body">'+escapeHtml(message.body).replace(/\n/g,'<br>')+'</div>':'')+
       (media?'<div class="chat-message-attachments">'+media+'</div>':'')+
       (message.editedAt?'<div class="chat-message-edited">изменено</div>':'')+actions+
       '<time>'+escapeHtml(formatSecurityDate(message.createdAt))+'</time></article>';
   }).join('')||'<p class="chat-no-messages">Сообщений пока нет. Напишите первым.</p>';
   if(scrollState&&scrollState.atBottom===false){
-    host.scrollTop=Math.min(scrollState.scrollTop,Math.max(0,host.scrollHeight-host.clientHeight));
+    const anchor=scrollState.anchorMessageId?Array.from(host.querySelectorAll('[data-chat-message-id]')).find(node=>node.dataset.chatMessageId===scrollState.anchorMessageId):null;
+    if(anchor){
+      const hostRect=host.getBoundingClientRect(),newOffset=anchor.getBoundingClientRect().top-hostRect.top;
+      host.scrollTop=Math.max(0,Math.min(host.scrollTop+newOffset-scrollState.anchorOffset,Math.max(0,host.scrollHeight-host.clientHeight)));
+    }else{
+      host.scrollTop=Math.min(scrollState.scrollTop,Math.max(0,host.scrollHeight-host.clientHeight));
+    }
   }else{
     host.scrollTop=host.scrollHeight;
   }
@@ -5006,10 +5012,23 @@ async function openChatThread(chatIdValue,silent){
   try{
     const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages');
     const messagesHost=shouldPreserveScroll?document.getElementById('chatMessages'):null;
-    const scrollState=messagesHost?{
-      atBottom:messagesHost.scrollHeight-messagesHost.clientHeight-messagesHost.scrollTop<=80,
-      scrollTop:messagesHost.scrollTop
-    }:null;
+    const nextMessages=Array.isArray(result.messages)?result.messages:[];
+    const unchanged=messagesHost&&JSON.stringify(nextMessages)===JSON.stringify(bmEscrowChatState.messages||[])&&JSON.stringify(result.order||null)===JSON.stringify(bmEscrowChatState.order||null);
+    if(unchanged){
+      const used=Number(result.storageBytes||chat.storageBytes||0),info=document.getElementById('chatStorageInfo');
+      if(info)info.textContent='Занято '+bmChatBytes(used)+' из 10 МБ.';
+      return;
+    }
+    const scrollState=messagesHost?(()=>{
+      const hostRect=messagesHost.getBoundingClientRect();
+      const anchor=Array.from(messagesHost.querySelectorAll('[data-chat-message-id]')).find(node=>node.getBoundingClientRect().bottom>hostRect.top+1);
+      return {
+        atBottom:messagesHost.scrollHeight-messagesHost.clientHeight-messagesHost.scrollTop<=80,
+        scrollTop:messagesHost.scrollTop,
+        anchorMessageId:anchor?.dataset.chatMessageId||'',
+        anchorOffset:anchor?anchor.getBoundingClientRect().top-hostRect.top:0
+      };
+    })():null;
     renderChatWorkspace(chat,result,scrollState);
     renderChatList();
     const used=Number(result.storageBytes||chat.storageBytes||0);
