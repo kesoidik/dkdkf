@@ -2643,6 +2643,13 @@ select {
 .chat-attach-actions { display:flex;align-items:center;gap:9px;flex-wrap:wrap; }
 .chat-attach-label { display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.78rem;cursor:pointer; }
 .chat-file-names { max-width:260px;color:var(--text-muted);font-size:.68rem;overflow-wrap:anywhere; }
+.chat-file-preview { display:flex;flex-wrap:wrap;gap:9px;padding:2px 0 4px; }
+.chat-file-preview-item { position:relative;display:flex;align-items:center;gap:8px;max-width:260px;min-height:44px;padding:6px 34px 6px 8px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text-muted);font-size:.72rem;overflow-wrap:anywhere; }
+.chat-file-preview-item.is-image { display:flex;flex-direction:column;align-items:flex-start;max-width:124px;padding:6px;gap:5px; }
+.chat-file-preview-item img { display:block;width:108px;height:82px;object-fit:contain;border-radius:6px;background:rgba(0,0,0,.12); }
+.chat-file-preview-item span { max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.chat-file-preview-item button { position:absolute;top:4px;right:4px;width:23px;height:23px;border:0;border-radius:50%;background:rgba(0,0,0,.68);color:#fff;font-size:17px;line-height:1;cursor:pointer; }
+.chat-file-preview-icon { font-size:1.15rem; }
 .chat-storage-hint,.chat-composer-locked { padding:0 2px;color:var(--text-muted);font-size:.7rem; }
 .chat-composer-locked { padding:16px;border-top:1px solid var(--border);text-align:center; }
 .chat-empty-state { display:flex;flex:1;min-height:400px;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:25px;text-align:center;color:var(--text-muted); }
