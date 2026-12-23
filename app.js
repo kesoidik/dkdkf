@@ -4866,10 +4866,10 @@ function bmUpdateChatPageLabels(){
   const pageTitle=document.querySelector('#page-chats .chats-page-heading h2');
   const pageDescription=document.querySelector('#page-chats .chats-page-heading p');
   const listHeading=document.querySelector('#page-chats .chats-list-heading');
-  if(navLabel)navLabel.textContent=owner?'Обращения':'Чаты';
-  if(pageTitle)pageTitle.textContent=owner?'Обращения':'Чаты';
-  if(pageDescription)pageDescription.textContent=owner?'Входящие обращения пользователей и переписка по сделкам.':'Переписка по заказам и связь с поддержкой.';
-  if(listHeading)listHeading.textContent=owner?'Входящие обращения':'Диалоги';
+  if(navLabel)navLabel.textContent='Чаты';
+  if(pageTitle)pageTitle.textContent='Чаты';
+  if(pageDescription)pageDescription.textContent=owner?'Диалоги по сделкам и входящие обращения пользователей.':'Переписка по заказам и связь с поддержкой.';
+  if(listHeading)listHeading.textContent='Диалоги';
 }
 function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КБ':(n/1024/1024).toFixed(2)+' МБ';}
 function bmChatListItem(chat){
@@ -4913,14 +4913,17 @@ function bmRenderChatMessages(messages){
     const mine=Number(message.senderUserId)===Number(currentUser?.id);
     const media=(message.attachments||[]).map(file=>{
       const name=escapeHtml(file.name||'Вложение'),url=escapeHtml(file.url||''),type=String(file.type||'').toLowerCase();
-      if(type.startsWith('image/'))return '<img class="chat-attachment-image" alt="'+name+'" data-chat-media-url="'+url+'">';
+      if(type.startsWith('image/'))return '<div class="chat-image-wrap"><img class="chat-attachment-image" alt="'+name+'" data-chat-media-url="'+url+'"><button type="button" class="chat-image-save" data-chat-download-url="'+url+'" data-chat-download-name="'+name+'">Сохранить фото</button></div>';
       if(type.startsWith('video/'))return '<video class="chat-attachment-video" controls preload="metadata" data-chat-media-url="'+url+'"></video>';
       if(type.startsWith('audio/'))return '<audio class="chat-attachment-audio" controls preload="metadata" data-chat-media-url="'+url+'"></audio>';
       return '<button type="button" class="chat-file-attachment" data-chat-download-url="'+url+'" data-chat-download-name="'+name+'">⇩ '+name+' · '+bmChatBytes(file.sizeBytes)+'</button>';
     }).join('');
+    const canDelete=mine||isOwnerAccount();
+    const actions='<div class="chat-message-actions">'+(mine?'<button type="button" data-chat-edit="'+message.id+'">Изменить</button>':'')+(canDelete?'<button type="button" data-chat-delete="'+message.id+'">Удалить</button>':'')+'<button type="button" data-chat-forward="'+message.id+'">Переслать</button></div>';
     return '<article class="chat-message'+(mine?' chat-message--mine':'')+'"><div class="chat-message-sender">'+escapeHtml(message.senderName||'Пользователь')+'</div>'+
       (message.body?'<div class="chat-message-body">'+escapeHtml(message.body).replace(/\n/g,'<br>')+'</div>':'')+
       (media?'<div class="chat-message-attachments">'+media+'</div>':'')+
+      (message.editedAt?'<div class="chat-message-edited">изменено</div>':'')+actions+
       '<time>'+escapeHtml(formatSecurityDate(message.createdAt))+'</time></article>';
   }).join('')||'<p class="chat-no-messages">Сообщений пока нет. Напишите первым.</p>';
   host.scrollTop=host.scrollHeight;
@@ -4959,7 +4962,7 @@ function renderChatWorkspace(chat,result){
     paymentInfo='<div class="chat-locked-notice">Покупатель ещё не оплатил заказ. Чат откроется после проверки TON-перевода сервером.</div>';
   }
   const storageText=bmChatBytes(result.storageBytes||chat.storageBytes||0)+' / 10 МБ';
-  host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+(chat.kind==='support'?(isOwnerAccount()?'ВХОДЯЩЕЕ ОБРАЩЕНИЕ':'ПОДДЕРЖКА'):'СДЕЛКА С ЭСКРОУ')+'</span><h3>'+escapeHtml(chat.title||'Чат')+'</h3>'+(chat.peerName?'<div class="chat-peer-name">Собеседник: <strong>'+escapeHtml(chat.peerName)+'</strong></div>':'')+'</div><div class="chat-workspace-actions"><span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
+  host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+(chat.kind==='support'?(isOwnerAccount()?'ОБРАЩЕНИЕ В ПОДДЕРЖКУ':'ПОДДЕРЖКА'):'СДЕЛКА С ЭСКРОУ')+'</span><h3>'+escapeHtml(chat.title||'Чат')+'</h3>'+(chat.peerName?'<div class="chat-peer-name">Собеседник: <strong>'+escapeHtml(chat.peerName)+'</strong></div>':'')+'</div><div class="chat-workspace-actions">'+(chat.kind!=='support'?'<button type="button" class="btn btn-outline chat-rename-btn" data-chat-rename>Изменить название</button>':'')+'<span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
     orderHeader+confirmation+paymentInfo+
     '<div class="chat-messages" id="chatMessages"></div>'+
     (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
@@ -5066,10 +5069,14 @@ function setupChats(){
     if(event.target.id==='chatFileInput'){const files=Array.from(event.target.files||[]);const names=document.getElementById('chatFileNames');if(names)names.textContent=files.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');}
   });
   workspace?.addEventListener('click',async event=>{
-    const confirm=event.target.closest('[data-chat-confirm]'),check=event.target.closest('[data-chat-check-payment]'),voice=event.target.closest('#chatVoiceBtn'),download=event.target.closest('[data-chat-download-url]');
+    const confirm=event.target.closest('[data-chat-confirm]'),check=event.target.closest('[data-chat-check-payment]'),voice=event.target.closest('#chatVoiceBtn'),download=event.target.closest('[data-chat-download-url]'),edit=event.target.closest('[data-chat-edit]'),remove=event.target.closest('[data-chat-delete]'),forward=event.target.closest('[data-chat-forward]'),rename=event.target.closest('[data-chat-rename]');
     if(confirm){bmConfirmEscrowSide(confirm.dataset.chatConfirm);return;}
     if(check){bmCheckEscrowPayment();return;}
     if(voice){bmToggleVoiceRecording(voice);return;}
+    if(rename){const chat=bmEscrowChatState.chats.find(item=>item.id===bmEscrowChatState.activeId);if(!chat||chat.kind==='support')return;const title=window.prompt('Новое название чата:',chat.title||'');if(title===null)return;try{await apiRequest('/api/chats/'+encodeURIComponent(chat.id)+'/title',{method:'PATCH',body:JSON.stringify({title})});await loadChats(false);await openChatThread(chat.id,true);showToast('Название чата изменено.','success');}catch(error){showToast(error.message||'Не удалось переименовать чат.','error');}return;}
+    if(edit){const message=bmEscrowChatState.messages.find(item=>Number(item.id)===Number(edit.dataset.chatEdit));if(!message)return;const value=window.prompt('Изменить сообщение:',message.body||'');if(value===null)return;try{await apiRequest('/api/chats/'+encodeURIComponent(bmEscrowChatState.activeId)+'/messages/'+message.id,{method:'PATCH',body:JSON.stringify({text:value})});await openChatThread(bmEscrowChatState.activeId,true);}catch(error){showToast(error.message||'Не удалось изменить сообщение.','error');}return;}
+    if(remove){if(!window.confirm('Удалить это сообщение без возможности восстановления?'))return;try{await apiRequest('/api/chats/'+encodeURIComponent(bmEscrowChatState.activeId)+'/messages/'+remove.dataset.chatDelete,{method:'DELETE'});await openChatThread(bmEscrowChatState.activeId,true);await loadChats(false);}catch(error){showToast(error.message||'Не удалось удалить сообщение.','error');}return;}
+    if(forward){const targets=(bmEscrowChatState.chats||[]).filter(item=>item.id!==bmEscrowChatState.activeId&&item.canWrite!==false);if(!targets.length){showToast('Нет других доступных чатов для пересылки.','error');return;}const choices=targets.map((item,index)=>(index+1)+'. '+item.title+(item.peerName?' — '+item.peerName:'')).join('\n');const answer=window.prompt('Переслать сообщение в чат. Введите номер:\n'+choices,'1');if(answer===null)return;const target=targets[Number(answer)-1];if(!target){showToast('Неверный номер чата.','error');return;}try{await apiRequest('/api/chats/'+encodeURIComponent(bmEscrowChatState.activeId)+'/messages/'+forward.dataset.chatForward+'/forward',{method:'POST',body:JSON.stringify({targetChatId:target.id})});showToast('Сообщение переслано.','success');}catch(error){showToast(error.message||'Не удалось переслать сообщение.','error');}return;}
     if(download){
       event.preventDefault();
       try{const blob=await bmFetchPrivateBlob(download.dataset.chatDownloadUrl),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=download.dataset.chatDownloadName||'attachment';document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),30000);}
