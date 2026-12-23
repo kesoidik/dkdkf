@@ -2334,7 +2334,7 @@ function validateChatAttachment(raw,index){
   const buffer=Buffer.from(match[2],'base64');
   if(!buffer.length||buffer.toString('base64')!==match[2])throw Object.assign(new Error('Повреждённый файл'),{status:400});
   const name=path.basename(String(raw.name||('attachment-'+(index+1)))).replace(/[\r\n"]/g,'').slice(0,120)||('attachment-'+(index+1));
-  const allowed=new Set(['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav','application/pdf','text/plain','application/zip','application/octet-stream']);
+  const allowed=new Set(['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','video/quicktime','video/3gpp','audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav','application/pdf','text/plain','text/csv','application/rtf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/zip','application/octet-stream']);
   if(!allowed.has(mime))throw Object.assign(new Error('Формат файла не поддерживается'),{status:400});
   if(buffer.length>8*1024*1024)throw Object.assign(new Error('Один файл не должен превышать 8 МБ'),{status:413});
   if(mime==='image/jpeg'&&!(buffer[0]===255&&buffer[1]===216&&buffer[2]===255))throw Object.assign(new Error('Файл не является JPEG'),{status:400});
