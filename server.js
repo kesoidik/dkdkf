@@ -4083,7 +4083,13 @@ async function routeApi(req, res, url) {
       const body=await readBody(req,16000),text=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000);
       const hasFiles=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_attachments WHERE message_id=?').get(messageId).count)>0;
       if(!text&&!hasFiles)return sendJson(res,400,{error:'Сообщение не может быть пустым.'});
-      const now=Date.now();db.prepare('UPDATE chat_messages SET body=?,edited_at=? WHERE id=?').run(text,now,messageId);db.prepare('UPDATE chats SET updated_at=? WHERE id=?').run(now,access.row.id);
+      const oldBytes=Buffer.byteLength(String(message.body||''),'utf8'),newBytes=Buffer.byteLength(text,'utf8'),delta=newBytes-oldBytes,now=Date.now();
+      db.exec('BEGIN IMMEDIATE');try{
+        const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);
+        if(!current||Number(current.storage_bytes)+delta>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ.'});}
+        db.prepare('UPDATE chat_messages SET body=?,edited_at=? WHERE id=?').run(text,now,messageId);
+        db.prepare('UPDATE chats SET storage_bytes=MAX(0,storage_bytes+?),updated_at=? WHERE id=?').run(delta,now,access.row.id);db.exec('COMMIT');
+      }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
       return sendJson(res,200,{ok:true,editedAt:now});
     }
     if(method==='DELETE'&&!forwardAction){
