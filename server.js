@@ -239,6 +239,40 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS balance_ledger_no_delete
     BEFORE DELETE ON balance_ledger BEGIN SELECT RAISE(ABORT, 'balance ledger is immutable'); END;
 `);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chats (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('order','support')),
+    order_id TEXT UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    storage_bytes INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE kind='support';
+  CREATE INDEX IF NOT EXISTS idx_chats_updated ON chats(updated_at DESC);
+  CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    sender_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_chat_messages_chat ON chat_messages(chat_id,id);
+  CREATE TABLE IF NOT EXISTS chat_attachments (
+    id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL, mime_type TEXT NOT NULL, data BLOB NOT NULL, size_bytes INTEGER NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_chat_attachments_message ON chat_attachments(message_id);
+  CREATE TABLE IF NOT EXISTS chat_reads (
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_read_at INTEGER NOT NULL, PRIMARY KEY(chat_id,user_id)
+  );
+  CREATE TABLE IF NOT EXISTS withdrawal_requests (
+    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    asset TEXT NOT NULL CHECK(asset IN ('RUB','USDT')), amount TEXT NOT NULL, amount_atomic TEXT NOT NULL,
+    wallet_address TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', tx_hash TEXT,
+    receipt_mime TEXT, receipt_name TEXT, receipt_data BLOB, admin_note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, paid_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_withdrawals_user ON withdrawal_requests(user_id,created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON withdrawal_requests(status,created_at DESC);
+`);
 
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
@@ -2251,6 +2285,80 @@ function orderBelongsTo(orderId, user, guestHash = '') {
   if (user && (Number(row.user_id) === Number(user.id) || Number(row.seller_id) === Number(user.id))) return true;
   return !!guestHash && !!row.guest_token_hash && safeEqual(row.guest_token_hash, guestHash);
 }
+
+function decimalToAtomic18(value) {
+  const match=String(value??'').trim().match(/^(0|[1-9]\d{0,11})(?:\.(\d{1,18}))?$/);
+  if(!match) throw Object.assign(new Error('Укажите корректную сумму (до 18 знаков после запятой)'),{status:400});
+  return BigInt(match[1])*(10n**18n)+BigInt((match[2]||'').padEnd(18,'0')||'0');
+}
+function atomic18ToDecimal(value) {
+  const atomic=BigInt(value||'0'),negative=atomic<0n,abs=negative?-atomic:atomic;
+  const whole=abs/(10n**18n),fraction=(abs%(10n**18n)).toString().padStart(18,'0').replace(/0+$/,'');
+  return (negative?'-':'')+whole.toString()+(fraction?'.'+fraction:'');
+}
+function chatId(){return 'CHT-'+crypto.randomBytes(12).toString('hex').toUpperCase();}
+function ensureSupportChat(userId){
+  const found=db.prepare("SELECT id FROM chats WHERE kind='support' AND owner_user_id=?").get(userId);
+  if(found)return found.id;
+  const id=chatId(),now=Date.now();
+  db.prepare("INSERT OR IGNORE INTO chats(id,kind,owner_user_id,storage_bytes,created_at,updated_at) VALUES(?,'support',?,0,?,?)").run(id,userId,now,now);
+  return db.prepare("SELECT id FROM chats WHERE kind='support' AND owner_user_id=?").get(userId)?.id||id;
+}
+function ensureOrderChat(order){
+  if(!order||order.type!=='escrow'||!Number(order.buyerUserId||order.userId||0))return '';
+  const found=db.prepare('SELECT id FROM chats WHERE order_id=?').get(order.id);
+  if(found)return found.id;
+  const id=chatId(),now=Date.now();
+  db.prepare("INSERT OR IGNORE INTO chats(id,kind,order_id,owner_user_id,storage_bytes,created_at,updated_at) VALUES(?,'order',?,?,0,?,?)")
+    .run(id,order.id,Number(order.buyerUserId||order.userId),now,now);
+  return db.prepare('SELECT id FROM chats WHERE order_id=?').get(order.id)?.id||id;
+}
+function getChatAccess(chatIdValue,user){
+  const row=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id FROM chats c LEFT JOIN orders o ON o.id=c.order_id WHERE c.id=?").get(chatIdValue);
+  if(!row)return null;
+  const isOwner=Boolean(user&&user.role==='admin'&&Number(user.id)===OWNER_USER_ID);
+  const isSupportOwner=Boolean(user&&row.kind==='support'&&Number(row.owner_user_id)===Number(user.id));
+  const order=row.order_data?JSON.parse(row.order_data):null;
+  const isBuyer=Boolean(user&&order&&Number(row.buyer_id)===Number(user.id));
+  const isSeller=Boolean(user&&order&&Number(order.sellerId)===Number(user.id));
+  if(!isOwner&&!isSupportOwner&&!isBuyer&&!isSeller)return null;
+  const funded=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='funded');
+  const released=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='released');
+  return {row,order,isOwner,isSupportOwner,isBuyer,isSeller,canRead:row.kind==='support'||funded||released,canWrite:row.kind==='support'||funded};
+}
+function validateChatAttachment(raw,index){
+  if(!raw||typeof raw!=='object')throw Object.assign(new Error('Некорректное вложение'),{status:400});
+  const mime=String(raw.type||'').trim().toLowerCase(),encoded=String(raw.data||'');
+  const match=encoded.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i);
+  if(!match||match[1].toLowerCase()!==mime)throw Object.assign(new Error('Некорректный формат файла'),{status:400});
+  const buffer=Buffer.from(match[2],'base64');
+  if(!buffer.length||buffer.toString('base64')!==match[2])throw Object.assign(new Error('Повреждённый файл'),{status:400});
+  const name=path.basename(String(raw.name||('attachment-'+(index+1)))).replace(/[\r\n"]/g,'').slice(0,120)||('attachment-'+(index+1));
+  const allowed=new Set(['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav','application/pdf','text/plain','application/zip','application/octet-stream']);
+  if(!allowed.has(mime))throw Object.assign(new Error('Формат файла не поддерживается'),{status:400});
+  if(buffer.length>8*1024*1024)throw Object.assign(new Error('Один файл не должен превышать 8 МБ'),{status:413});
+  if(mime==='image/jpeg'&&!(buffer[0]===255&&buffer[1]===216&&buffer[2]===255))throw Object.assign(new Error('Файл не является JPEG'),{status:400});
+  if(mime==='image/png'&&!buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Object.assign(new Error('Файл не является PNG'),{status:400});
+  if(mime==='image/gif'&&!['GIF87a','GIF89a'].includes(buffer.toString('ascii',0,6)))throw Object.assign(new Error('Файл не является GIF'),{status:400});
+  if(mime==='image/webp'&&!(buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP'))throw Object.assign(new Error('Файл не является WebP'),{status:400});
+  if(mime==='video/mp4'&&buffer.toString('ascii',4,8)!=='ftyp')throw Object.assign(new Error('Файл не является MP4'),{status:400});
+  if(mime==='video/webm'&&!buffer.subarray(0,4).equals(Buffer.from([0x1A,0x45,0xDF,0xA3])))throw Object.assign(new Error('Файл не является WebM'),{status:400});
+  if(mime==='application/pdf'&&buffer.toString('ascii',0,4)!=='%PDF')throw Object.assign(new Error('Файл не является PDF'),{status:400});
+  if(mime==='application/zip'&&!buffer.subarray(0,2).equals(Buffer.from([0x50,0x4B])))throw Object.assign(new Error('Файл не является ZIP'),{status:400});
+  return {name,mime,buffer};
+}
+function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceId){
+  if(db.prepare('SELECT id FROM balance_ledger WHERE entry_type=? AND reference_id=?').get(entryType,referenceId))return false;
+  const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(userId,asset);
+  const next=BigInt(current?.amount_atomic||'0')+BigInt(amountAtomic),now=Date.now();
+  db.prepare('INSERT INTO balance_ledger(user_id,asset,amount_atomic,entry_type,reference_id,amount_decimals,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(userId,asset,BigInt(amountAtomic).toString(),entryType,referenceId,18,now);
+  db.prepare("INSERT INTO account_balances(user_id,asset,amount_atomic,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,asset) DO UPDATE SET amount_atomic=excluded.amount_atomic,updated_at=excluded.updated_at")
+    .run(userId,asset,next.toString(),now);
+  return true;
+}
+function safeChatFilename(value){return encodeURIComponent(String(value||'file').replace(/[\r\n"]/g,'').slice(0,120)||'file').replace(/['()]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());}
+
 function getContactLinks() {
   const raw = db.prepare('SELECT value FROM settings WHERE key=?').get('contactLinks')?.value;
   try { return Array.isArray(JSON.parse(raw || '[]')) ? JSON.parse(raw || '[]') : []; }
@@ -2319,7 +2427,8 @@ async function verifyTonOrder(order) {
         return { ...(getOrder(order.id) || order), verifiedByServer: true };
       }
       const paidAt = Date.now();
-      const nextOrder = { ...order, status: 'paid', paidAt, txHash: hash };
+      const nextOrder = { ...order, status: 'paid', paidAt, txHash: hash,
+        ...(order.type === 'escrow' ? { escrowStatus: 'funded', fundedAt: paidAt } : {}) };
       const changed = db.prepare(`UPDATE orders SET data=?
         WHERE id=? AND json_extract(data, '$.status')='awaiting_payment'
           AND (json_extract(data, '$.txHash') IS NULL OR json_extract(data, '$.txHash')='')`)
@@ -2351,7 +2460,8 @@ async function routeApi(req, res, url) {
   // BERSERK_DEVICE_KEY_BINDING_V1: cookies alone are not sufficient to authenticate a browser.
   const deviceBindingBootstrapPaths = new Set(['/api/auth/login', '/api/auth/login/2fa', '/api/auth/register']);
   if (user && !deviceBindingBootstrapPaths.has(pathname)) {
-    const rawRequestBody = await bmCaptureRawRequestBody(req);
+    const chatUploadRequest = pathname.startsWith('/api/chats/') && method === 'POST';
+    const rawRequestBody = await bmCaptureRawRequestBody(req, chatUploadRequest ? 14 * 1024 * 1024 : 4 * 1024 * 1024);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
     if (!user.device_public_key) return sendJson(res, 401, { error: 'Сессия не привязана к ключу исходного браузера. Выполните вход заново.' });
@@ -3680,7 +3790,7 @@ async function routeApi(req, res, url) {
     const isSeller = Boolean(user && Number(user.id) === sellerId);
     let allowed = isOwner || isSeller || (product.aiTariff === 'FREE' && product.active !== false);
     if (!allowed && product.aiTariff !== 'FREE') {
-      const buyerOrder = user ? db.prepare("SELECT id FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.aiProduct')=1 AND json_extract(data,'$.status')='completed' LIMIT 1").get(Number(user.id), productId) : null;
+      const buyerOrder = user ? db.prepare("SELECT id FROM orders WHERE user_id=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.aiProduct')=1 AND json_extract(data,'$.status')='completed' AND json_extract(data,'$.type') IN ('service','escrow') LIMIT 1").get(Number(user.id), productId) : null;
       const guestHash = !user ? guestTokenHash(req) : '';
       const guestOrder = guestHash ? db.prepare("SELECT id FROM orders WHERE guest_token_hash=? AND CAST(json_extract(data,'$.productId') AS INTEGER)=? AND json_extract(data,'$.type')='service' AND json_extract(data,'$.aiProduct')=1 AND json_extract(data,'$.status')='completed' LIMIT 1").get(guestHash, productId) : null;
       allowed = Boolean(buyerOrder || guestOrder);
@@ -3872,6 +3982,114 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, updatedSettings);
   }
 
+
+  // BERSERK_ESCROW_CHATS_V1
+  if(pathname==='/api/chats'&&method==='GET'){
+    requireAuth(user);checkRateLimit(req,'chats-list',60,60000);if(user.role!=='admin')ensureSupportChat(user.id);
+    let rows;
+    if(user.role==='admin'&&Number(user.id)===OWNER_USER_ID)rows=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,COALESCE(NULLIF(u.display_name,''),u.email) AS support_name,(SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,(SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at FROM chats c LEFT JOIN orders o ON o.id=c.order_id LEFT JOIN users u ON u.id=c.owner_user_id ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all();
+    else rows=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,COALESCE(NULLIF(u.display_name,''),u.email) AS support_name,(SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,(SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at FROM chats c LEFT JOIN orders o ON o.id=c.order_id LEFT JOIN users u ON u.id=c.owner_user_id WHERE (c.kind='support' AND c.owner_user_id=?) OR (o.user_id=? OR json_extract(o.data,'$.sellerId')=?) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all(user.id,user.id,user.id);
+    const chats=rows.map(row=>{
+      const order=row.order_data?JSON.parse(row.order_data):null;
+      const readAt=Number(db.prepare('SELECT last_read_at FROM chat_reads WHERE chat_id=? AND user_id=?').get(row.id,user.id)?.last_read_at||0);
+      const unreadCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=? AND sender_user_id<>? AND created_at>?').get(row.id,user.id,readAt).count);
+      const title=row.kind==='support'?(user.role==='admin'?row.support_name:'Поддержка'):(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#');
+      return {id:row.id,kind:row.kind,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
+        storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
+        canWrite:row.kind==='support'||(order?.escrowStatus==='funded'&&order?.status==='paid'),locked:row.kind==='order'&&order?.escrowStatus!=='funded'&&order?.escrowStatus!=='released',
+        tonAmount:order?.tonAmount||null,memo:order?.memo||'',walletAddress:order?.wallet||'',isBuyer:Boolean(order&&Number(row.buyer_id)===Number(user.id))};
+    });
+    const unreadTotal=chats.reduce((sum,c)=>sum+c.unreadCount,0),pendingWithdrawals=user.role==='admin'?Number(db.prepare("SELECT COUNT(*) AS count FROM withdrawal_requests WHERE status='pending'").get().count):0;
+    return sendJson(res,200,{chats,unreadTotal,pendingWithdrawals});
+  }
+  const chatMessagesMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/messages$/i);
+  if(chatMessagesMatch&&method==='GET'){
+    requireAuth(user);const access=getChatAccess(chatMessagesMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
+    if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
+    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,u.display_name FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
+    const messages=rows.map(m=>{
+      const supportUser=access.row.kind==='support'&&Number(m.senderUserId)!==OWNER_USER_ID,profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
+      const senderName=access.row.kind==='support'&&access.isOwner&&supportUser?'['+profile+']':Number(m.senderUserId)===OWNER_USER_ID?'Поддержка':profile;
+      const attachments=db.prepare('SELECT id,file_name AS name,mime_type AS type,size_bytes AS sizeBytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(m.id).map(f=>({...f,url:'/api/chat-attachments/'+f.id}));
+      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,createdAt:m.createdAt,attachments};
+    });
+    db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
+    return sendJson(res,200,{messages,locked:false,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
+  }
+  if(chatMessagesMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'chat-send-'+chatMessagesMatch[1],40,60000);const access=getChatAccess(chatMessagesMatch[1],user);
+    if(!access)return sendJson(res,404,{error:'Чат не найден'});if(!access.canWrite)return sendJson(res,423,{error:'Переписка откроется после подтверждения оплаты и заморозки средств.'});
+    if(access.row.kind==='order'&&access.order?.escrowStatus!=='funded')return sendJson(res,423,{error:'Эскроу уже завершён или пока не оплачен.'});
+    const body=await readBody(req,14*1024*1024),messageText=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000),rawFiles=Array.isArray(body.attachments)?body.attachments:[];
+    if(!messageText&&!rawFiles.length)return sendJson(res,400,{error:'Напишите сообщение или прикрепите файл.'});if(rawFiles.length>8)return sendJson(res,400,{error:'За одно сообщение можно отправить не более 8 файлов.'});
+    const files=rawFiles.map(validateChatAttachment),textBytes=Buffer.byteLength(messageText,'utf8'),incomingBytes=textBytes+files.reduce((sum,f)=>sum+f.buffer.length,0);
+    if(incomingBytes>9*1024*1024)return sendJson(res,413,{error:'Одно сообщение не должно превышать 9 МБ.'});
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
+      if(Number(current.storage_bytes)+incomingBytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ. История не будет удаляться автоматически.'});}
+      const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at) VALUES(?,?,?,?)').run(access.row.id,user.id,messageText,now);
+      const messageId=Number(inserted.lastInsertRowid),addFile=db.prepare('INSERT INTO chat_attachments(id,chat_id,message_id,file_name,mime_type,data,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?)');
+      for(const f of files)addFile.run('ATT-'+crypto.randomBytes(12).toString('hex').toUpperCase(),access.row.id,messageId,f.name,f.mime,f.buffer,f.buffer.length,now);
+      db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?').run(incomingBytes,now,access.row.id);db.exec('COMMIT');
+      return sendJson(res,201,{ok:true,messageId,storageBytes:Number(current.storage_bytes)+incomingBytes});
+    }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+  }
+  const chatAttachmentMatch=pathname.match(/^\/api\/chat-attachments\/(ATT-[A-F0-9]{24})$/i);
+  if(chatAttachmentMatch&&method==='GET'){
+    requireAuth(user);const file=db.prepare("SELECT a.file_name,a.mime_type,a.data,a.chat_id,c.kind FROM chat_attachments a JOIN chats c ON c.id=a.chat_id WHERE a.id=?").get(chatAttachmentMatch[1]);
+    if(!file)return sendJson(res,404,{error:'Файл не найден'});const access=getChatAccess(file.chat_id,user);if(!access)return sendJson(res,404,{error:'Файл не найден'});if(!access.canRead)return sendJson(res,423,{error:'Чат пока закрыт.'});
+    const inline=/^(image\/|video\/|audio\/)/.test(file.mime_type);
+    res.writeHead(200,{'Content-Type':file.mime_type,'Content-Length':file.data.length,'Content-Disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+safeChatFilename(file.file_name),'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store, max-age=0'});
+    return res.end(file.data);
+  }
+  // BERSERK_ESCROW_WITHDRAWALS_V1
+  if(pathname==='/api/withdrawals'&&method==='GET'){
+    requireAuth(user);
+    const balances=db.prepare('SELECT asset,amount_atomic AS amountAtomic,updated_at AS updatedAt FROM account_balances WHERE user_id=? ORDER BY asset').all(user.id);
+    const withdrawals=db.prepare('SELECT id,asset,amount,wallet_address AS walletAddress,status,tx_hash AS txHash,admin_note AS adminNote,created_at AS createdAt,updated_at AS updatedAt,paid_at AS paidAt FROM withdrawal_requests WHERE user_id=? ORDER BY created_at DESC LIMIT 50').all(user.id);
+    return sendJson(res,200,{balances,withdrawals});
+  }
+  if(pathname==='/api/withdrawals'&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'withdrawals-create',5,60000);const body=await readBody(req,6000),asset=String(body.asset||'').trim().toUpperCase(),walletAddress=String(body.walletAddress||'').trim();
+    if(!['RUB','USDT'].includes(asset))return sendJson(res,400,{error:'Выберите RUB или USDT.'});if(!walletAddress||walletAddress.length>256||/[\r\n\u0000]/.test(walletAddress))return sendJson(res,400,{error:'Укажите корректный адрес кошелька.'});
+    let amount;try{amount=decimalToAtomic18(body.amount)}catch(error){return sendJson(res,error.status||400,{error:error.message})}if(amount<=0n)return sendJson(res,400,{error:'Сумма вывода должна быть больше нуля.'});
+    const id='WDR-'+crypto.randomBytes(10).toString('hex').toUpperCase(),now=Date.now();db.exec('BEGIN IMMEDIATE');
+    try{
+      const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(user.id,asset),available=BigInt(current?.amount_atomic||'0');
+      if(available<amount){db.exec('ROLLBACK');return sendJson(res,409,{error:'Недостаточно средств на балансе '+asset+'.'});}
+      db.prepare("INSERT INTO withdrawal_requests(id,user_id,asset,amount,amount_atomic,wallet_address,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,?)").run(id,user.id,asset,atomic18ToDecimal(amount),amount.toString(),walletAddress,now,now);
+      createBalanceLedgerEntry(user.id,asset,-amount,'withdrawal_hold',id);db.exec('COMMIT');return sendJson(res,201,{ok:true,withdrawal:{id,asset,amount:atomic18ToDecimal(amount),walletAddress,status:'pending',createdAt:now}});
+    }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+  }
+  if(pathname==='/api/admin/withdrawals'&&method==='GET'){
+    requireAdmin(user);
+    const rows=db.prepare("SELECT w.id,w.user_id AS userId,w.asset,w.amount,w.wallet_address AS walletAddress,w.status,w.tx_hash AS txHash,w.admin_note AS adminNote,w.receipt_name AS receiptName,w.created_at AS createdAt,w.updated_at AS updatedAt,w.paid_at AS paidAt,u.email,COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS displayName FROM withdrawal_requests w JOIN users u ON u.id=w.user_id ORDER BY CASE w.status WHEN 'pending' THEN 0 ELSE 1 END,w.created_at DESC LIMIT 200").all();
+    return sendJson(res,200,{withdrawals:rows,pendingCount:rows.filter(r=>r.status==='pending').length});
+  }
+  const withdrawalActionMatch=pathname.match(/^\/api\/admin\/withdrawals\/(WDR-[A-F0-9]{20})\/(complete|reject)$/i);
+  if(withdrawalActionMatch&&method==='POST'){
+    requireAdmin(user);const id=withdrawalActionMatch[1],action=withdrawalActionMatch[2],body=await readBody(req,12*1024*1024);db.exec('BEGIN IMMEDIATE');
+    try{
+      const withdrawal=db.prepare('SELECT * FROM withdrawal_requests WHERE id=?').get(id);if(!withdrawal){db.exec('ROLLBACK');return sendJson(res,404,{error:'Заявка на вывод не найдена.'})}
+      if(withdrawal.status!=='pending'){db.exec('ROLLBACK');return sendJson(res,409,{error:'Эта заявка уже обработана.'})}const now=Date.now();
+      if(action==='reject'){
+        createBalanceLedgerEntry(Number(withdrawal.user_id),withdrawal.asset,BigInt(withdrawal.amount_atomic),'withdrawal_refund',id);
+        db.prepare("UPDATE withdrawal_requests SET status='rejected',updated_at=?,admin_note=? WHERE id=? AND status='pending'").run(now,String(body.note||'').slice(0,500),id);
+      }else{
+        const txHash=String(body.txHash||'').trim();if(!txHash||txHash.length>256||/[\r\n\u0000]/.test(txHash)){db.exec('ROLLBACK');return sendJson(res,400,{error:'Укажите корректный хэш транзакции.'})}
+        let receipt=null;if(body.receipt){receipt=validateReviewMedia(body.receipt,0);if(receipt.kind!=='image'){db.exec('ROLLBACK');return sendJson(res,400,{error:'Чек должен быть изображением JPEG, PNG, GIF или WebP.'})}if(receipt.buffer.length>4*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Фото чека должно быть не больше 4 МБ.'})}}
+        db.prepare("UPDATE withdrawal_requests SET status='paid',tx_hash=?,receipt_mime=?,receipt_name=?,receipt_data=?,updated_at=?,paid_at=?,admin_note=? WHERE id=? AND status='pending'").run(txHash,receipt?.mime||null,receipt?.name||null,receipt?.buffer||null,now,now,String(body.note||'').slice(0,500),id);
+      }
+      db.exec('COMMIT');return sendJson(res,200,{ok:true,status:action==='complete'?'paid':'rejected'});
+    }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+  }
+  const withdrawalReceiptMatch=pathname.match(/^\/api\/admin\/withdrawal-receipts\/(WDR-[A-F0-9]{20})$/i);
+  if(withdrawalReceiptMatch&&method==='GET'){
+    requireAdmin(user);const receipt=db.prepare("SELECT receipt_name,receipt_mime,receipt_data FROM withdrawal_requests WHERE id=? AND status='paid'").get(withdrawalReceiptMatch[1]);
+    if(!receipt?.receipt_data)return sendJson(res,404,{error:'Фото чека не найдено.'});
+    res.writeHead(200,{'Content-Type':receipt.receipt_mime,'Content-Length':receipt.receipt_data.length,'Content-Disposition':"inline; filename*=UTF-8''"+safeChatFilename(receipt.receipt_name),'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store, max-age=0'});return res.end(receipt.receipt_data);
+  }
   if (pathname === '/api/orders' && method === 'GET') {
     const guestHash = guestTokenHash(req);
     let rows;
@@ -3920,6 +4138,27 @@ async function routeApi(req, res, url) {
       guestHash = hashToken(guestToken);
     }
     const orderHeaders = guestSetCookie ? { 'Set-Cookie': guestSetCookie } : {};
+    if (type === 'escrow') {
+      requireAuth(user);
+      requireSessionAge(user, 2 * 60 * 60 * 1000, 'Покупки через эскроу доступны через 2 часа после входа с этого устройства.');
+      const product = getProduct(Number(body.productId));
+      if (!product || !product.active || product.category === 'crypto' || ['stars','premium','usdt'].includes(String(product.special || ''))) return sendJson(res,404,{error:'Этот товар нельзя оформить через эскроу. Выберите обычное объявление с фиксированной ценой.'});
+      const sellerId=resolveProductSellerId(product.sellerId);
+      if(sellerId===Number(user.id))return sendJson(res,400,{error:'Нельзя купить собственное объявление.'});
+      const rubAmount=Number(product.price),tonAmount=Number(product.priceTon);
+      if(!Number.isFinite(rubAmount)||rubAmount<=0)return sendJson(res,400,{error:'В объявлении не указана цена в рублях.'});
+      if(!Number.isFinite(tonAmount)||tonAmount<=0)return sendJson(res,400,{error:'Продавец должен указать цену эскроу в TON в своём объявлении.'});
+      const tonAddress=getTonAddress();
+      if(!validateWallet(tonAddress,'TON'))return sendJson(res,500,{error:'В настройках владельца указан некорректный TON-адрес.'});
+      if(product.category==='ai'&&!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id))return sendJson(res,409,{error:'Файл ИИ-продукта пока не загружен продавцом.'});
+      const order={id:randomOrderId(),type:'escrow',productId:product.id,productTitle:product.title,sellerId,sellerLabel:sellerDisplayName(sellerId),buyerContact,
+        rubAmount:Math.round(rubAmount*100)/100,tonAmount,network:'TON',wallet:tonAddress,memo:randomMemo(),status:'awaiting_payment',escrowStatus:'awaiting_payment',
+        buyerConfirmed:false,sellerConfirmed:false,createdAt:Date.now(),paidAt:null,fundedAt:null,txHash:null,note:'',
+        aiProduct:product.category==='ai',aiTariff:product.aiTariff||'',aiModel:product.aiModel||'',aiFileName:product.aiFileName||''};
+      saveOrder(order,user.id);order.buyerUserId=user.id;
+      const chatIdValue=ensureOrderChat(order);
+      return sendJson(res,201,{order:{...order,chatId:chatIdValue},tonAddress});
+    }
     if (type === 'usdt' || type === 'crypto_product') {
       if (!NETWORKS.includes(network)) return sendJson(res, 400, { error: 'Неизвестная сеть' });
       if (!validateWallet(wallet, network)) return sendJson(res, 400, { error: `Некорректный адрес сети ${network}` });
@@ -3999,7 +4238,7 @@ async function routeApi(req, res, url) {
     saveOrder(order, user?.id || null, guestHash);
     return sendJson(res, 201, { order: { ...order, buyerEmail: user?.email || '' }, tonAddress: getTonAddress(), contactLinks: getContactLinks() }, orderHeaders);
   }
-  const orderMatch = pathname.match(/^\/api\/orders\/([A-Z0-9-]+)(?:\/(check-payment|fulfill|complete|history))?$/i);
+  const orderMatch = pathname.match(/^\/api\/orders\/([A-Z0-9-]+)(?:\/(check-payment|fulfill|complete|history|buyer-confirm|seller-confirm))?$/i);
   if (orderMatch) {
     const orderId = orderMatch[1];
     const action = orderMatch[2] || '';
@@ -4015,7 +4254,7 @@ async function routeApi(req, res, url) {
       return sendJson(res, 200, { events });
     }
     if (method === 'POST' && action === 'check-payment') {
-      if (!['usdt', 'crypto_product'].includes(order.type) || !['awaiting_payment', 'paid', 'usdt_sent'].includes(order.status)) return sendJson(res, 409, { error: 'Для этого заказа проверка TON не применяется' });
+      if (!['usdt', 'crypto_product', 'escrow'].includes(order.type) || !['awaiting_payment', 'paid', 'usdt_sent'].includes(order.status)) return sendJson(res, 409, { error: 'Для этого заказа проверка TON не применяется' });
       checkRateLimit(req, `toncheck-${orderId}`, 12, 60_000);
       try {
         const verified = await verifyTonOrder(order);
@@ -4023,6 +4262,28 @@ async function routeApi(req, res, url) {
       } catch (e) {
         return sendJson(res, e.status || 502, { error: e.message || 'Не удалось проверить платёж' });
       }
+    }
+    if(method==='POST'&&(action==='buyer-confirm'||action==='seller-confirm')){
+      requireAuth(user);
+      if(order.type!=='escrow'||order.status!=='paid'||order.escrowStatus!=='funded')return sendJson(res,409,{error:'Подтверждение доступно только после заморозки средств.'});
+      const isBuyer=action==='buyer-confirm',allowed=isBuyer?Number(order.buyerUserId)===Number(user.id):Number(order.sellerId)===Number(user.id);
+      if(!allowed)return sendJson(res,403,{error:'Подтвердить сделку может только соответствующая сторона.'});
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const current=getOrder(orderId);
+        if(!current||current.status!=='paid'||current.escrowStatus!=='funded'){db.exec('ROLLBACK');return sendJson(res,409,{error:'Статус эскроу уже изменился.'});}
+        const now=Date.now(),next={...current,...(isBuyer?{buyerConfirmed:true,buyerConfirmedAt:current.buyerConfirmedAt||now}:{sellerConfirmed:true,sellerConfirmedAt:current.sellerConfirmedAt||now})};
+        if(next.buyerConfirmed&&next.sellerConfirmed){
+          const amount=decimalToAtomic18(Number(next.rubAmount).toFixed(2));
+          createBalanceLedgerEntry(Number(next.sellerId),'RUB',amount,'escrow_release',orderId);
+          next.status='completed';next.escrowStatus='released';next.completedAt=now;
+        }
+        const updated=db.prepare("UPDATE orders SET data=? WHERE id=? AND json_extract(data,'$.status')='paid' AND json_extract(data,'$.escrowStatus')='funded'").run(JSON.stringify(next),orderId);
+        if(updated.changes!==1){db.exec('ROLLBACK');return sendJson(res,409,{error:'Статус заказа уже изменился.'});}
+        appendOrderEvent(orderId,user.id,isBuyer?'buyer':'seller',action,'paid',next.status,{buyerConfirmed:next.buyerConfirmed,sellerConfirmed:next.sellerConfirmed},now);
+        if(next.escrowStatus==='released')appendOrderEvent(orderId,null,'system','escrow_released','funded','released',{sellerUserId:next.sellerId,asset:'RUB',amount:next.rubAmount},now);
+        db.exec('COMMIT');return sendJson(res,200,{order:next,released:next.escrowStatus==='released'});
+      }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
     }
     if (method === 'POST' && action === 'complete') {
       requireAuth(user);
