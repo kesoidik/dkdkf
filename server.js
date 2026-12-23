@@ -4069,7 +4069,9 @@ async function routeApi(req, res, url) {
   if(pathname==='/api/withdrawals'&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'withdrawals-create',5,60000);const body=await readBody(req,6000),asset=String(body.asset||'').trim().toUpperCase(),walletAddress=String(body.walletAddress||'').trim();
     if(!['RUB','USDT'].includes(asset))return sendJson(res,400,{error:'Выберите RUB или USDT.'});if(!walletAddress||walletAddress.length>256||/[\r\n\u0000]/.test(walletAddress))return sendJson(res,400,{error:'Укажите корректный адрес кошелька.'});
-    let amount;try{amount=decimalToAtomic18(body.amount)}catch(error){return sendJson(res,error.status||400,{error:error.message})}if(amount<=0n)return sendJson(res,400,{error:'Сумма вывода должна быть больше нуля.'});
+    const rawAmount=String(body.amount??'').trim(),fraction=(rawAmount.split('.')[1]||'');
+    if((asset==='RUB'&&fraction.length>2)||(asset==='USDT'&&fraction.length>6))return sendJson(res,400,{error:asset==='RUB'?'Для RUB допускается не более 2 знаков после запятой.':'Для USDT допускается не более 6 знаков после запятой.'});
+    let amount;try{amount=decimalToAtomic18(rawAmount)}catch(error){return sendJson(res,error.status||400,{error:error.message})}if(amount<=0n)return sendJson(res,400,{error:'Сумма вывода должна быть больше нуля.'});
     const id='WDR-'+crypto.randomBytes(10).toString('hex').toUpperCase(),now=Date.now();db.exec('BEGIN IMMEDIATE');
     try{
       const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(user.id,asset),available=BigInt(current?.amount_atomic||'0');
