@@ -5068,6 +5068,20 @@ function setupChats(){
   workspace?.addEventListener('change',event=>{
     if(event.target.id==='chatFileInput'){const files=Array.from(event.target.files||[]);const names=document.getElementById('chatFileNames');if(names)names.textContent=files.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');}
   });
+  workspace?.addEventListener('keydown',event=>{
+    if(event.target.id!=='chatMessageInput'||event.isComposing||event.key!=='Enter'||event.shiftKey)return;
+    event.preventDefault();
+    const input=event.target,fileInput=document.getElementById('chatFileInput');
+    bmSendChatMessage(input.value,Array.from(fileInput?.files||[]));
+  });
+  workspace?.addEventListener('paste',event=>{
+    if(event.target.id!=='chatMessageInput')return;
+    const items=Array.from(event.clipboardData?.items||[]),images=items.filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
+    if(!images.length)return;
+    const input=document.getElementById('chatFileInput');if(!input)return;
+    event.preventDefault();
+    try{const transfer=new DataTransfer();Array.from(input.files||[]).forEach(file=>transfer.items.add(file));images.forEach((file,index)=>{const ext=(file.type.split('/')[1]||'png').replace('jpeg','jpg');transfer.items.add(new File([file],'pasted-image-'+Date.now()+'-'+(index+1)+'.'+ext,{type:file.type,lastModified:Date.now()}));});input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));showToast(images.length===1?'Изображение добавлено к сообщению.':'Изображения добавлены к сообщению.','success');}catch(error){showToast('Не удалось вставить изображение. Используйте кнопку «＋ Файл».','error');}
+  });
   workspace?.addEventListener('click',async event=>{
     const confirm=event.target.closest('[data-chat-confirm]'),check=event.target.closest('[data-chat-check-payment]'),voice=event.target.closest('#chatVoiceBtn'),download=event.target.closest('[data-chat-download-url]'),edit=event.target.closest('[data-chat-edit]'),remove=event.target.closest('[data-chat-delete]'),forward=event.target.closest('[data-chat-forward]'),rename=event.target.closest('[data-chat-rename]');
     if(confirm){bmConfirmEscrowSide(confirm.dataset.chatConfirm);return;}
