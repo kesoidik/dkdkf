@@ -4812,7 +4812,7 @@ async function loadAdminWithdrawals(){
         '<td><strong>'+escapeHtml(item.amount+' '+item.asset)+'</strong><small style="display:block;">'+escapeHtml(item.status==='pending'?'Ожидает':item.status==='paid'?'Выплачено':'Отклонено')+'</small></td>'+
         '<td class="withdraw-wallet-cell">'+escapeHtml(item.walletAddress)+'</td>'+
         '<td>'+(pending?'<input type="text" data-withdrawal-hash placeholder="Хэш транзакции" maxlength="256" style="width:100%;margin-bottom:6px;"><input type="file" data-withdrawal-receipt accept="image/jpeg,image/png,image/webp,image/gif">':(item.txHash?'<code>'+escapeHtml(item.txHash)+'</code>':'—'))+
-          (item.receiptName?'<button type="button" class="btn btn-outline" data-withdrawal-view-receipt="'+escapeHtml(item.id)+'">Открыть чек</button>':'')+'</td>'+
+          (item.receiptName?'<button type="button" class="btn btn-outline" data-withdrawal-view-receipt="'+escapeHtml(item.id)+'">Скачать чек</button>':'')+'</td>'+
         '<td>'+(pending?'<div class="withdraw-admin-actions"><button type="button" class="btn btn-primary" data-withdrawal-complete="'+escapeHtml(item.id)+'">Подтвердить отправку</button><button type="button" class="btn btn-outline" data-withdrawal-reject="'+escapeHtml(item.id)+'">Отклонить</button></div>':'—')+'</td></tr>';
     }).join(''):'<tr><td colspan="5">Заявок на вывод пока нет.</td></tr>';
     status.textContent='Всего заявок: '+rows.length+'.';
@@ -4832,7 +4832,7 @@ async function handleAdminWithdrawalAction(event){
   const complete=event.target.closest('[data-withdrawal-complete]'),reject=event.target.closest('[data-withdrawal-reject]'),receiptView=event.target.closest('[data-withdrawal-view-receipt]');
   if(receiptView){
     const id=receiptView.dataset.withdrawalViewReceipt;
-    try{const blob=await bmFetchPrivateBlob('/api/admin/withdrawal-receipts/'+encodeURIComponent(id)),url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    try{const blob=await bmFetchPrivateBlob('/api/admin/withdrawal-receipts/'+encodeURIComponent(id)),url=URL.createObjectURL(blob),extension=blob.type==='image/png'?'png':blob.type==='image/webp'?'webp':blob.type==='image/gif'?'gif':'jpg',link=document.createElement('a');link.href=url;link.download='withdrawal-receipt-'+id+'.'+extension;document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
     catch(error){showToast(error.message||'Не удалось открыть чек.','error');}
     return;
   }
