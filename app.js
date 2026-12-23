@@ -4931,7 +4931,7 @@ function renderChatWorkspace(chat,result){
   if(order&&order.escrowStatus==='funded'){
     if(order.isSeller){
       confirmation='<div class="chat-buyer-confirm-state '+(order.buyerConfirmed?'is-confirmed':'is-pending')+'">'+
-        (order.buyerConfirmed?'Покупатель подтвердил получение товара':'Покупатель не потвердил получение товара')+'</div>';
+        (order.buyerConfirmed?'Покупатель подтвердил получение товара':'Покупатель не подтвердил получение товара')+'</div>';
     }
     if(order.isBuyer&&!order.buyerConfirmed)confirmation+='<button type="button" class="btn btn-primary chat-confirm-btn" data-chat-confirm="buyer">Подтвердить получение</button>';
     if(order.isSeller&&!order.sellerConfirmed)confirmation+='<button type="button" class="btn btn-outline chat-confirm-btn" data-chat-confirm="seller">Подтвердить передачу товара</button>';
@@ -5104,9 +5104,9 @@ function showEscrowPayment(order,tonAddress,product){
   });
 }
 function bmInstallEscrowProductActions(product){
-  if(!product||!currentUser)return;
+  if(!product)return;
   const sellerId=Number(product.sellerId||0);
-  if(sellerId===Number(currentUser.id))return;
+  if(currentUser&&sellerId===Number(currentUser.id))return;
   if(product.category==='crypto'||['stars','premium','usdt'].includes(String(product.special||'')))return;
   const hasTon=Number(product.priceTon)>0&&Number(product.price)>0;
   let button=document.getElementById('communitySellerContactBtn')||document.getElementById('aiProductBuyBtn')||document.getElementById('defaultBuyBtn');
