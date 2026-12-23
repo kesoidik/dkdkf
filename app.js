@@ -4906,7 +4906,7 @@ function bmStartChatPolling(){
     bmEscrowChatTimer=window.setInterval(()=>{if(currentUser)loadChats(document.getElementById('page-chats')?.classList.contains('active'));},10000);
   }
 }
-function bmRenderChatMessages(messages){
+function bmRenderChatMessages(messages,scrollState=null){
   const host=document.getElementById('chatMessages');if(!host)return;
   bmEscrowMediaUrls.forEach(url=>URL.revokeObjectURL(url));bmEscrowMediaUrls=[];
   host.innerHTML=(messages||[]).map(message=>{
@@ -4926,7 +4926,11 @@ function bmRenderChatMessages(messages){
       (message.editedAt?'<div class="chat-message-edited">изменено</div>':'')+actions+
       '<time>'+escapeHtml(formatSecurityDate(message.createdAt))+'</time></article>';
   }).join('')||'<p class="chat-no-messages">Сообщений пока нет. Напишите первым.</p>';
-  host.scrollTop=host.scrollHeight;
+  if(scrollState&&scrollState.atBottom===false){
+    host.scrollTop=Math.min(scrollState.scrollTop,Math.max(0,host.scrollHeight-host.clientHeight));
+  }else{
+    host.scrollTop=host.scrollHeight;
+  }
   hydrateChatMedia(host);
 }
 async function hydrateChatMedia(host){
@@ -4937,7 +4941,7 @@ async function hydrateChatMedia(host){
     catch(error){node.outerHTML='<span class="chat-file-error">'+escapeHtml(error.message||'Файл недоступен')+'</span>';}
   }
 }
-function renderChatWorkspace(chat,result){
+function renderChatWorkspace(chat,result,scrollState=null){
   const host=document.getElementById('chatWorkspace');if(!host)return;
   const locked=Boolean(result.locked),order=result.order||null,readOnly=order?.escrowStatus==='released';
   bmEscrowChatState.messages=result.messages||[];bmEscrowChatState.order=order;bmEscrowChatState.locked=locked;
@@ -4971,16 +4975,22 @@ function renderChatWorkspace(chat,result){
       '<div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
       '<button type="button" id="chatVoiceBtn" class="btn btn-outline">Записать голосовое</button><span id="chatFileNames" class="chat-file-names"></span></div>'+
       '<button type="submit" class="btn btn-primary" id="chatSendBtn">Отправить</button></div><div id="chatStorageInfo" class="chat-storage-hint">Максимальный размер истории этого чата — 10 МБ.</div></form>');
-  bmRenderChatMessages(bmEscrowChatState.messages);
+  bmRenderChatMessages(bmEscrowChatState.messages,scrollState);
 }
 async function openChatThread(chatIdValue,silent){
   if(!chatIdValue||!currentUser)return;
+  const shouldPreserveScroll=Boolean(silent&&bmEscrowChatState.activeId===chatIdValue);
   bmEscrowChatState.activeId=chatIdValue;renderChatList();
   const host=document.getElementById('chatWorkspace');if(!silent&&host)host.innerHTML='<div class="chat-empty-state">Загружаем сообщения…</div>';
   const chat=bmEscrowChatState.chats.find(item=>item.id===chatIdValue)||{id:chatIdValue,title:'Чат',storageBytes:0};
   try{
     const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages');
-    renderChatWorkspace(chat,result);
+    const messagesHost=shouldPreserveScroll?document.getElementById('chatMessages'):null;
+    const scrollState=messagesHost?{
+      atBottom:messagesHost.scrollHeight-messagesHost.clientHeight-messagesHost.scrollTop<=80,
+      scrollTop:messagesHost.scrollTop
+    }:null;
+    renderChatWorkspace(chat,result,scrollState);
     renderChatList();
     const used=Number(result.storageBytes||chat.storageBytes||0);
     const info=document.getElementById('chatStorageInfo');if(info)info.textContent='Занято '+bmChatBytes(used)+' из 10 МБ.';
