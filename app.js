@@ -4749,3 +4749,403 @@ function setupSearch() {
   });
 }
 
+
+
+// BERSERK_ESCROW_UI_V1 — escrow checkout, conversations, seller balances and withdrawal moderation.
+let bmEscrowChatState={chats:[],activeId:'',messages:[],order:null,storageBytes:0,locked:false,loading:false};
+let bmEscrowChatTimer=null;
+let bmEscrowChatInitialized=false;
+let bmEscrowRecording=null;
+let bmEscrowRecordingStream=null;
+let bmEscrowMediaUrls=[];
+let bmAdminWithdrawalsLoading=false;
+
+function bmFormatAtomicBalance(value,decimals){
+  try{
+    const atomic=BigInt(value||'0'),base=10n**18n,whole=atomic/base,fraction=(atomic%base).toString().padStart(18,'0').slice(0,decimals).replace(/0+$/,'');
+    return whole.toString()+(fraction?'.'+fraction:'');
+  }catch{return '0';}
+}
+function bmMoneyLabel(asset,amountAtomic){
+  const n=Number(bmFormatAtomicBalance(amountAtomic,asset==='RUB'?2:6));
+  if(!Number.isFinite(n))return '0 '+asset;
+  return (asset==='RUB'?formatPrice(n):n.toFixed(6).replace(/0+$/,'').replace(/\.$/,''))+' '+asset;
+}
+async function loadAccountBalance(){
+  const status=document.getElementById('accountBalanceStatus'),cards=document.getElementById('sellerBalanceCards'),history=document.getElementById('sellerWithdrawalsList');
+  if(!status||!cards||!history)return;
+  status.textContent='Загружаем баланс и историю выплат…';
+  try{
+    const result=await apiRequest('/api/withdrawals');
+    const balanceMap=new Map((result.balances||[]).map(item=>[item.asset,item.amountAtomic]));
+    cards.innerHTML=['RUB','USDT'].map(asset=>'<div class="seller-balance-card"><span>'+asset+'</span><strong>'+escapeHtml(bmMoneyLabel(asset,balanceMap.get(asset)||'0'))+'</strong></div>').join('');
+    const rows=Array.isArray(result.withdrawals)?result.withdrawals:[];
+    history.innerHTML=rows.length?rows.map(item=>'<div class="seller-withdraw-row"><div><strong>'+escapeHtml(item.amount+' '+item.asset)+'</strong><span>'+escapeHtml(item.walletAddress)+'</span></div><div><span class="withdraw-status withdraw-status--'+escapeHtml(item.status)+'">'+escapeHtml(item.status==='pending'?'Ожидает подтверждения':item.status==='paid'?'Выплачено':'Отклонено')+'</span><small>'+escapeHtml(formatSecurityDate(item.createdAt))+'</small>'+(item.txHash?'<small>Хэш: '+escapeHtml(item.txHash)+'</small>':'')+'</div></div>').join(''):'<p class="empty-state">Заявок пока нет.</p>';
+    status.textContent='Баланс обновлён. Доступно для вывода: '+bmMoneyLabel('RUB',balanceMap.get('RUB')||'0')+' и '+bmMoneyLabel('USDT',balanceMap.get('USDT')||'0')+'.';
+  }catch(error){status.textContent='Не удалось загрузить баланс: '+(error.message||'ошибка');}
+}
+async function submitSellerWithdrawal(){
+  const asset=document.getElementById('sellerWithdrawAsset')?.value||'RUB';
+  const amount=String(document.getElementById('sellerWithdrawAmount')?.value||'').trim();
+  const walletAddress=String(document.getElementById('sellerWithdrawWallet')?.value||'').trim();
+  const button=document.getElementById('sellerWithdrawSubmitBtn');
+  if(!amount||!walletAddress){showToast('Укажите сумму и адрес получения.','error');return;}
+  if(button)button.disabled=true;
+  try{
+    const result=await apiRequest('/api/withdrawals',{method:'POST',body:JSON.stringify({asset,amount,walletAddress})});
+    document.getElementById('sellerWithdrawAmount').value='';
+    showToast('Заявка '+result.withdrawal.id+' отправлена владельцу.','success');
+    await loadAccountBalance();
+  }catch(error){showToast(error.message||'Не удалось создать заявку.','error');}
+  finally{if(button)button.disabled=false;}
+}
+async function loadAdminWithdrawals(){
+  const status=document.getElementById('adminWithdrawalsStatus'),body=document.getElementById('adminWithdrawalsTableBody'),summary=document.getElementById('adminWithdrawalsSummary');
+  if(!status||!body||bmAdminWithdrawalsLoading||!isOwnerAccount())return;
+  bmAdminWithdrawalsLoading=true;status.textContent='Загружаем заявки на вывод…';
+  try{
+    const result=await apiRequest('/api/admin/withdrawals'),rows=Array.isArray(result.withdrawals)?result.withdrawals:[];
+    if(summary)summary.textContent='Ожидают подтверждения: '+Number(result.pendingCount||0)+'. Средства уже зарезервированы на балансе продавцов.';
+    body.innerHTML=rows.length?rows.map(item=>{
+      const pending=item.status==='pending';
+      return '<tr class="withdraw-admin-row" data-withdrawal-row="'+escapeHtml(item.id)+'"><td>'+escapeHtml(item.displayName)+'<small style="display:block;color:var(--text-muted);">'+escapeHtml(item.email||('#'+item.userId))+' · '+escapeHtml(formatSecurityDate(item.createdAt))+'</small></td>'+
+        '<td><strong>'+escapeHtml(item.amount+' '+item.asset)+'</strong><small style="display:block;">'+escapeHtml(item.status==='pending'?'Ожидает':item.status==='paid'?'Выплачено':'Отклонено')+'</small></td>'+
+        '<td class="withdraw-wallet-cell">'+escapeHtml(item.walletAddress)+'</td>'+
+        '<td>'+(pending?'<input type="text" data-withdrawal-hash placeholder="Хэш транзакции" maxlength="256" style="width:100%;margin-bottom:6px;"><input type="file" data-withdrawal-receipt accept="image/jpeg,image/png,image/webp,image/gif">':(item.txHash?'<code>'+escapeHtml(item.txHash)+'</code>':'—'))+
+          (item.receiptName?'<button type="button" class="btn btn-outline" data-withdrawal-view-receipt="'+escapeHtml(item.id)+'">Открыть чек</button>':'')+'</td>'+
+        '<td>'+(pending?'<div class="withdraw-admin-actions"><button type="button" class="btn btn-primary" data-withdrawal-complete="'+escapeHtml(item.id)+'">Подтвердить отправку</button><button type="button" class="btn btn-outline" data-withdrawal-reject="'+escapeHtml(item.id)+'">Отклонить</button></div>':'—')+'</td></tr>';
+    }).join(''):'<tr><td colspan="5">Заявок на вывод пока нет.</td></tr>';
+    status.textContent='Всего заявок: '+rows.length+'.';
+    const badge=document.getElementById('adminWithdrawalBadge');
+    if(badge){badge.textContent=Number(result.pendingCount||0)>99?'99+':String(result.pendingCount||0);badge.hidden=!(Number(result.pendingCount||0)>0);}
+  }catch(error){status.textContent='Не удалось загрузить заявки: '+(error.message||'ошибка');body.innerHTML='<tr><td colspan="5">Ошибка загрузки.</td></tr>';}
+  finally{bmAdminWithdrawalsLoading=false;}
+}
+async function bmFetchPrivateBlob(url){
+  const proof=await bmCreateDeviceRequestProof(url,'GET',null,'');
+  const headers={};if(proof)headers['X-BM-Device-Proof']=JSON.stringify(proof);
+  const response=await fetch(url,{method:'GET',headers,credentials:'same-origin'});
+  if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||'Не удалось загрузить файл.');}
+  return response.blob();
+}
+async function handleAdminWithdrawalAction(event){
+  const complete=event.target.closest('[data-withdrawal-complete]'),reject=event.target.closest('[data-withdrawal-reject]'),receiptView=event.target.closest('[data-withdrawal-view-receipt]');
+  if(receiptView){
+    const id=receiptView.dataset.withdrawalViewReceipt;
+    try{const blob=await bmFetchPrivateBlob('/api/admin/withdrawal-receipts/'+encodeURIComponent(id)),url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    catch(error){showToast(error.message||'Не удалось открыть чек.','error');}
+    return;
+  }
+  if(!complete&&!reject)return;
+  const id=(complete||reject).dataset.withdrawalComplete||(reject&&reject.dataset.withdrawalReject);
+  const row=complete?.closest('[data-withdrawal-row]')||reject?.closest('[data-withdrawal-row]');
+  if(!id||!row)return;
+  if(reject){
+    if(!window.confirm('Отклонить заявку и вернуть сумму на баланс продавца?'))return;
+    reject.disabled=true;
+    try{await apiRequest('/api/admin/withdrawals/'+encodeURIComponent(id)+'/reject',{method:'POST',body:JSON.stringify({})});showToast('Заявка отклонена, средства возвращены продавцу.','success');await loadAdminWithdrawals();}
+    catch(error){showToast(error.message||'Не удалось отклонить заявку.','error');reject.disabled=false;}
+    return;
+  }
+  const hash=String(row.querySelector('[data-withdrawal-hash]')?.value||'').trim();
+  const receiptFile=row.querySelector('[data-withdrawal-receipt]')?.files?.[0]||null;
+  if(!hash){showToast('Сначала укажите хэш отправленной транзакции.','error');return;}
+  if(receiptFile&&receiptFile.size>4*1024*1024){showToast('Фото чека должно быть не больше 4 МБ.','error');return;}
+  complete.disabled=true;
+  try{
+    const payload={txHash:hash};
+    if(receiptFile)payload.receipt=await fileAsDataUrl(receiptFile);
+    await apiRequest('/api/admin/withdrawals/'+encodeURIComponent(id)+'/complete',{method:'POST',body:JSON.stringify(payload)});
+    showToast('Выплата отмечена отправленной.','success');await loadAdminWithdrawals();
+  }catch(error){showToast(error.message||'Не удалось подтвердить выплату.','error');complete.disabled=false;}
+}
+function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КБ':(n/1024/1024).toFixed(2)+' МБ';}
+function bmChatListItem(chat){
+  return '<button type="button" class="chat-list-item'+(chat.id===bmEscrowChatState.activeId?' active':'')+'" data-chat-open="'+escapeHtml(chat.id)+'">'+
+    '<span class="chat-list-item-top"><strong>'+escapeHtml(chat.title||'Чат')+'</strong>'+(chat.unreadCount?'<span class="chat-unread-pill">'+(chat.unreadCount>99?'99+':chat.unreadCount)+'</span>':'')+'</span>'+
+    '<span class="chat-list-preview">'+escapeHtml(chat.lastMessage|| (chat.locked?'Ожидает оплаты эскроу':chat.kind==='support'?'Напишите в поддержку':'Откройте переписку'))+'</span>'+
+    '<span class="chat-list-meta">'+escapeHtml(chat.kind==='support'?'Поддержка':chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты')+'</span></button>';
+}
+function renderChatList(){
+  const host=document.getElementById('chatList');if(!host)return;
+  const chats=bmEscrowChatState.chats||[];
+  host.innerHTML=chats.length?chats.map(bmChatListItem).join(''):'<p class="empty-state">Чатов пока нет.</p>';
+}
+async function loadChats(refreshActive){
+  if(!currentUser)return;
+  try{
+    const result=await apiRequest('/api/chats'),chats=Array.isArray(result.chats)?result.chats:[];
+    bmEscrowChatState.chats=chats;
+    const badge=document.getElementById('chatUnreadBadge'),unread=Number(result.unreadTotal||0);
+    if(badge){badge.textContent=unread>99?'99+':String(unread);badge.hidden=unread<=0;}
+    const adminBadge=document.getElementById('adminWithdrawalBadge');
+    if(adminBadge){const pending=Number(result.pendingWithdrawals||0);adminBadge.textContent=pending>99?'99+':String(pending);adminBadge.hidden=pending<=0;}
+    renderChatList();
+    if(isAdmin&&document.getElementById('page-admin')?.classList.contains('active'))loadAdminWithdrawals();
+    if(refreshActive&&bmEscrowChatState.activeId&&document.getElementById('page-chats')?.classList.contains('active'))await openChatThread(bmEscrowChatState.activeId,true);
+  }catch(error){
+    if(document.getElementById('chatList')&&!bmEscrowChatState.chats.length)document.getElementById('chatList').innerHTML='<p class="empty-state">'+escapeHtml(error.message||'Не удалось загрузить чаты.')+'</p>';
+  }
+}
+function bmStartChatPolling(){
+  if(!currentUser){if(bmEscrowChatTimer){clearInterval(bmEscrowChatTimer);bmEscrowChatTimer=null;}return;}
+  if(!bmEscrowChatTimer){
+    loadChats(false);
+    bmEscrowChatTimer=window.setInterval(()=>{if(currentUser)loadChats(document.getElementById('page-chats')?.classList.contains('active'));},10000);
+  }
+}
+function bmRenderChatMessages(messages){
+  const host=document.getElementById('chatMessages');if(!host)return;
+  bmEscrowMediaUrls.forEach(url=>URL.revokeObjectURL(url));bmEscrowMediaUrls=[];
+  host.innerHTML=(messages||[]).map(message=>{
+    const mine=Number(message.senderUserId)===Number(currentUser?.id);
+    const media=(message.attachments||[]).map(file=>{
+      const name=escapeHtml(file.name||'Вложение'),url=escapeHtml(file.url||''),type=String(file.type||'').toLowerCase();
+      if(type.startsWith('image/'))return '<img class="chat-attachment-image" alt="'+name+'" data-chat-media-url="'+url+'">';
+      if(type.startsWith('video/'))return '<video class="chat-attachment-video" controls preload="metadata" data-chat-media-url="'+url+'"></video>';
+      if(type.startsWith('audio/'))return '<audio class="chat-attachment-audio" controls preload="metadata" data-chat-media-url="'+url+'"></audio>';
+      return '<button type="button" class="chat-file-attachment" data-chat-download-url="'+url+'" data-chat-download-name="'+name+'">⇩ '+name+' · '+bmChatBytes(file.sizeBytes)+'</button>';
+    }).join('');
+    return '<article class="chat-message'+(mine?' chat-message--mine':'')+'"><div class="chat-message-sender">'+escapeHtml(message.senderName||'Пользователь')+'</div>'+
+      (message.body?'<div class="chat-message-body">'+escapeHtml(message.body).replace(/\n/g,'<br>')+'</div>':'')+
+      (media?'<div class="chat-message-attachments">'+media+'</div>':'')+
+      '<time>'+escapeHtml(formatSecurityDate(message.createdAt))+'</time></article>';
+  }).join('')||'<p class="chat-no-messages">Сообщений пока нет. Напишите первым.</p>';
+  host.scrollTop=host.scrollHeight;
+  hydrateChatMedia(host);
+}
+async function hydrateChatMedia(host){
+  for(const node of Array.from(host.querySelectorAll('[data-chat-media-url]'))){
+    const url=node.dataset.chatMediaUrl;if(!url||node.dataset.loaded==='1')continue;
+    node.dataset.loaded='1';
+    try{const blob=await bmFetchPrivateBlob(url),objectUrl=URL.createObjectURL(blob);bmEscrowMediaUrls.push(objectUrl);node.src=objectUrl;}
+    catch(error){node.outerHTML='<span class="chat-file-error">'+escapeHtml(error.message||'Файл недоступен')+'</span>';}
+  }
+}
+function renderChatWorkspace(chat,result){
+  const host=document.getElementById('chatWorkspace');if(!host)return;
+  const locked=Boolean(result.locked),order=result.order||null,readOnly=order?.escrowStatus==='released';
+  bmEscrowChatState.messages=result.messages||[];bmEscrowChatState.order=order;bmEscrowChatState.locked=locked;
+  const orderHeader=order?'<div class="chat-escrow-summary"><div><span>Заказ</span><strong>'+escapeHtml(order.id)+'</strong></div><div><span>Статус эскроу</span><strong>'+(order.escrowStatus==='funded'?'Средства заморожены':order.escrowStatus==='released'?'Завершён':'Ожидает оплаты')+'</strong></div></div>':'';
+  let confirmation='';
+  if(order&&order.escrowStatus==='funded'){
+    if(order.isSeller){
+      confirmation='<div class="chat-buyer-confirm-state '+(order.buyerConfirmed?'is-confirmed':'is-pending')+'">'+
+        (order.buyerConfirmed?'Покупатель подтвердил получение товара':'Покупатель не потвердил получение товара')+'</div>';
+    }
+    if(order.isBuyer&&!order.buyerConfirmed)confirmation+='<button type="button" class="btn btn-primary chat-confirm-btn" data-chat-confirm="buyer">Подтвердить получение</button>';
+    if(order.isSeller&&!order.sellerConfirmed)confirmation+='<button type="button" class="btn btn-outline chat-confirm-btn" data-chat-confirm="seller">Подтвердить передачу товара</button>';
+    if(order.buyerConfirmed&&order.sellerConfirmed)confirmation+='<div class="chat-deal-complete">Обе стороны подтвердили сделку. Средства зачислены на баланс продавца.</div>';
+    else if(order.isSeller&&order.sellerConfirmed)confirmation+='<div class="chat-deal-waiting">Вы подтвердили передачу. Ожидается подтверждение покупателя.</div>';
+  }else if(order&&order.escrowStatus==='released')confirmation='<div class="chat-deal-complete">Сделка завершена. Средства зачислены на баланс продавца.</div>';
+  let paymentInfo='';
+  if(locked&&order&&order.isBuyer){
+    paymentInfo='<div class="chat-escrow-payment"><strong>Оплатите эскроу, чтобы открыть переписку</strong><p>Переведите точную сумму нативной монетой TON в сети TON. Обязательно укажите уникальный комментарий.</p>'+
+      '<label>Сумма</label><code>'+escapeHtml(String(order.tonAmount))+' TON</code><label>TON-адрес владельца</label><code>'+escapeHtml(order.walletAddress||'')+'</code>'+
+      '<label>Комментарий к переводу</label><code>'+escapeHtml(order.memo||'')+'</code><button type="button" class="btn btn-primary" data-chat-check-payment>Проверить оплату</button></div>';
+  }else if(locked){
+    paymentInfo='<div class="chat-locked-notice">Покупатель ещё не оплатил заказ. Чат откроется после проверки TON-перевода сервером.</div>';
+  }
+  const storageText=bmChatBytes(result.storageBytes||chat.storageBytes||0)+' / 10 МБ';
+  host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+(chat.kind==='support'?'ПОДДЕРЖКА':'СДЕЛКА С ЭСКРОУ')+'</span><h3>'+escapeHtml(chat.title||'Чат')+'</h3></div><div class="chat-workspace-actions"><span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
+    orderHeader+confirmation+paymentInfo+
+    '<div class="chat-messages" id="chatMessages"></div>'+
+    (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
+      readOnly?'<div class="chat-composer-locked">Сделка завершена. История чата доступна только для чтения.</div>':
+      '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Напишите сообщение…" aria-label="Сообщение"></textarea>'+
+      '<div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/mp4,video/webm,audio/*,.pdf,.txt,.zip" hidden></label>'+
+      '<button type="button" id="chatVoiceBtn" class="btn btn-outline">Записать голосовое</button><span id="chatFileNames" class="chat-file-names"></span></div>'+
+      '<button type="submit" class="btn btn-primary" id="chatSendBtn">Отправить</button></div><div id="chatStorageInfo" class="chat-storage-hint">Максимальный размер истории этого чата — 10 МБ.</div></form>'));
+  bmRenderChatMessages(bmEscrowChatState.messages);
+}
+async function openChatThread(chatIdValue,silent){
+  if(!chatIdValue||!currentUser)return;
+  bmEscrowChatState.activeId=chatIdValue;renderChatList();
+  const host=document.getElementById('chatWorkspace');if(!silent&&host)host.innerHTML='<div class="chat-empty-state">Загружаем сообщения…</div>';
+  const chat=bmEscrowChatState.chats.find(item=>item.id===chatIdValue)||{id:chatIdValue,title:'Чат',storageBytes:0};
+  try{
+    const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages');
+    renderChatWorkspace(chat,result);
+    renderChatList();
+    const used=Number(result.storageBytes||chat.storageBytes||0);
+    const info=document.getElementById('chatStorageInfo');if(info)info.textContent='Занято '+bmChatBytes(used)+' из 10 МБ.';
+    const current=bmEscrowChatState.chats.find(item=>item.id===chatIdValue);if(current)current.unreadCount=0;
+    const badge=document.getElementById('chatUnreadBadge');if(badge){const total=bmEscrowChatState.chats.reduce((sum,item)=>sum+Number(item.unreadCount||0),0);badge.textContent=total>99?'99+':String(total);badge.hidden=total===0;}
+  }catch(error){if(host)host.innerHTML='<div class="chat-empty-state">'+escapeHtml(error.message||'Не удалось открыть чат.')+'</div>';}
+}
+async function bmSendChatMessage(textValue,files){
+  const chatIdValue=bmEscrowChatState.activeId;if(!chatIdValue)return;
+  const send=document.getElementById('chatSendBtn'),text=String(textValue||'').trim();
+  if(!text&&(!files||!files.length))return;
+  if(send)send.disabled=true;
+  try{
+    const attachments=[];
+    for(const file of files||[]){
+      if(file.size>8*1024*1024)throw new Error('Файл '+file.name+' превышает 8 МБ.');
+      attachments.push(await fileAsDataUrl(file));
+    }
+    const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages',{method:'POST',body:JSON.stringify({text,attachments})});
+    const input=document.getElementById('chatMessageInput'),fileInput=document.getElementById('chatFileInput');
+    if(input)input.value='';if(fileInput)fileInput.value='';
+    const names=document.getElementById('chatFileNames');if(names)names.textContent='';
+    const info=document.getElementById('chatStorageInfo');if(info)info.textContent='Занято '+bmChatBytes(result.storageBytes)+' из 10 МБ.';
+    await openChatThread(chatIdValue,true);await loadChats(false);
+  }catch(error){showToast(error.message||'Сообщение не отправлено.','error');}
+  finally{if(send&&document.getElementById('chatSendBtn'))document.getElementById('chatSendBtn').disabled=false;}
+}
+async function bmConfirmEscrowSide(side){
+  const order=bmEscrowChatState.order;if(!order)return;
+  try{
+    const action=side==='buyer'?'buyer-confirm':'seller-confirm';
+    await apiRequest('/api/orders/'+encodeURIComponent(order.id)+'/'+action,{method:'POST',body:'{}'});
+    showToast(side==='buyer'?'Получение подтверждено.':'Передача товара подтверждена.','success');
+    await openChatThread(bmEscrowChatState.activeId,true);await loadOrders();await loadChats(false);
+    await loadAccountBalance();
+  }catch(error){showToast(error.message||'Не удалось подтвердить сделку.','error');}
+}
+async function bmCheckEscrowPayment(){
+  const order=bmEscrowChatState.order;if(!order)return;
+  try{
+    const result=await apiRequest('/api/orders/'+encodeURIComponent(order.id)+'/check-payment',{method:'POST'});
+    if(result.order?.status==='paid'){showToast('Оплата найдена и проверена сетью. Переписка разблокирована.','success');}
+    else showToast('Платёж пока не найден. Проверьте сумму и комментарий.', 'error');
+    await loadChats(false);await openChatThread(bmEscrowChatState.activeId,true);
+  }catch(error){showToast(error.message||'Не удалось проверить платёж.','error');}
+}
+async function bmToggleVoiceRecording(button){
+  if(bmEscrowRecording){
+    const recorder=bmEscrowRecording;bmEscrowRecording=null;
+    try{recorder.stop();}catch{}
+    if(button)button.textContent='Записать голосовое';
+    return;
+  }
+  if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){showToast('Запись голоса недоступна в этом браузере. Прикрепите аудиофайл.','error');return;}
+  try{
+    bmEscrowRecordingStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const preferred=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
+    const recorder=new MediaRecorder(bmEscrowRecordingStream,{mimeType:preferred}),chunks=[];
+    bmEscrowRecording=recorder;if(button)button.textContent='Остановить запись';
+    recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)chunks.push(event.data);});
+    recorder.addEventListener('stop',async()=>{
+      if(bmEscrowRecordingStream)bmEscrowRecordingStream.getTracks().forEach(track=>track.stop());
+      bmEscrowRecordingStream=null;bmEscrowRecording=null;
+      if(chunks.length){const blob=new Blob(chunks,{type:'audio/webm'}),file=new File([blob],'voice-'+Date.now()+'.webm',{type:'audio/webm'});await bmSendChatMessage('',[file]);}
+    },{once:true});
+    recorder.start();
+  }catch(error){if(bmEscrowRecordingStream)bmEscrowRecordingStream.getTracks().forEach(track=>track.stop());bmEscrowRecordingStream=null;bmEscrowRecording=null;if(button)button.textContent='Записать голосовое';showToast(error.message||'Не удалось включить микрофон.','error');}
+}
+function setupChats(){
+  if(bmEscrowChatInitialized)return;bmEscrowChatInitialized=true;
+  document.getElementById('refreshChatsBtn')?.addEventListener('click',()=>loadChats(true));
+  document.getElementById('chatList')?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-chat-open]');if(button)openChatThread(button.dataset.chatOpen,false);
+  });
+  const workspace=document.getElementById('chatWorkspace');
+  workspace?.addEventListener('submit',event=>{
+    if(event.target.id!=='chatComposer')return;
+    event.preventDefault();
+    const input=document.getElementById('chatMessageInput'),fileInput=document.getElementById('chatFileInput');
+    bmSendChatMessage(input?.value||'',Array.from(fileInput?.files||[]));
+  });
+  workspace?.addEventListener('change',event=>{
+    if(event.target.id==='chatFileInput'){const files=Array.from(event.target.files||[]);const names=document.getElementById('chatFileNames');if(names)names.textContent=files.map(file=>file.name+' ('+bmChatBytes(file.size)+')').join(', ');}
+  });
+  workspace?.addEventListener('click',async event=>{
+    const confirm=event.target.closest('[data-chat-confirm]'),check=event.target.closest('[data-chat-check-payment]'),voice=event.target.closest('#chatVoiceBtn'),download=event.target.closest('[data-chat-download-url]');
+    if(confirm){bmConfirmEscrowSide(confirm.dataset.chatConfirm);return;}
+    if(check){bmCheckEscrowPayment();return;}
+    if(voice){bmToggleVoiceRecording(voice);return;}
+    if(download){
+      event.preventDefault();
+      try{const blob=await bmFetchPrivateBlob(download.dataset.chatDownloadUrl),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=download.dataset.chatDownloadName||'attachment';document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      catch(error){showToast(error.message||'Не удалось скачать файл.','error');}
+    }
+  });
+  document.getElementById('sellerWithdrawSubmitBtn')?.addEventListener('click',submitSellerWithdrawal);
+  document.getElementById('refreshAdminWithdrawalsBtn')?.addEventListener('click',loadAdminWithdrawals);
+  document.getElementById('adminWithdrawalsTableBody')?.addEventListener('click',handleAdminWithdrawalAction);
+}
+async function bmCreateEscrowOrder(product){
+  if(!currentUser){showToast('Для покупки через эскроу войдите в аккаунт.','error');navigateTo('account');return;}
+  const buyerContact=requestBuyerContact();if(!buyerContact)return;
+  try{
+    const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({type:'escrow',productId:product.id,buyerContact})});
+    const order=result.order;orders.unshift(order);renderMyOrders();renderSellerOrders();
+    showEscrowPayment(order,result.tonAddress||order.wallet,product);
+  }catch(error){showToast(error.message||'Не удалось создать заказ эскроу.','error');}
+}
+function showEscrowPayment(order,tonAddress,product){
+  const body=document.getElementById('modalBody');if(!body)return;
+  body.innerHTML='<div class="escrow-payment-screen"><button type="button" class="btn btn-outline" id="escrowPaymentBack">← Назад</button>'+
+    '<span class="right-sidebar-eyebrow">BERSERK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
+    '<p>После подтверждения TON-транзакции откроется чат. Продавец получит зачисление на баланс только после подтверждения получения с обеих сторон.</p>'+
+    '<div class="escrow-payment-field"><label>Сумма к оплате · TON</label><code id="escrowTonAmount">'+escapeHtml(String(order.tonAmount))+' TON</code><button type="button" class="btn btn-outline" id="escrowCopyAmount">Копировать</button></div>'+
+    '<div class="escrow-payment-field"><label>Адрес владельца сайта · сеть TON</label><code id="escrowTonWallet">'+escapeHtml(tonAddress)+'</code><button type="button" class="btn btn-outline" id="escrowCopyWallet">Копировать</button></div>'+
+    '<div class="escrow-payment-field"><label>Уникальный комментарий · обязателен</label><code id="escrowTonMemo">'+escapeHtml(order.memo)+'</code><button type="button" class="btn btn-outline" id="escrowCopyMemo">Копировать</button></div>'+
+    '<div class="escrow-payment-warning">Отправляйте точную сумму нативной монетой TON в сети TON. Не используйте Jetton, другую сеть или иной комментарий. Платёж проверяется сервером через данные сети.</div>'+
+    '<div id="escrowPaymentStatus" class="escrow-payment-status">Ожидаем поступление TON. Средства пока не считаются замороженными.</div>'+
+    '<button type="button" id="escrowOpenChatBtn" class="btn btn-primary" hidden>Открыть чат заказа</button>'+
+    '<button type="button" id="escrowCancelOrderBtn" class="btn btn-outline">Отменить заказ</button></div>';
+  document.getElementById('escrowPaymentBack')?.addEventListener('click',()=>closeModal());
+  const copy=async value=>{try{await navigator.clipboard.writeText(value);showToast('Скопировано.','success');}catch{showToast(value,'success');}};
+  document.getElementById('escrowCopyAmount')?.addEventListener('click',()=>copy(String(order.tonAmount)));
+  document.getElementById('escrowCopyWallet')?.addEventListener('click',()=>copy(tonAddress));
+  document.getElementById('escrowCopyMemo')?.addEventListener('click',()=>copy(order.memo));
+  document.getElementById('escrowCancelOrderBtn')?.addEventListener('click',async()=>{try{await updateOrder(order.id,{status:'cancelled'});showToast('Заказ отменён.','success');closeModal();}catch(error){showToast(error.message||'Не удалось отменить заказ.','error');}});
+  document.getElementById('escrowOpenChatBtn')?.addEventListener('click',async()=>{closeModal();navigateTo('chats');await loadChats(false);if(order.chatId)await openChatThread(order.chatId,false);});
+  startPaymentPoll(order.id,()=>{
+    const status=document.getElementById('escrowPaymentStatus');if(status)status.textContent='Оплата подтверждена сетью TON. Сумма удерживается на кошельке владельца до подтверждения сделки обеими сторонами.';
+    const button=document.getElementById('escrowOpenChatBtn');if(button)button.hidden=false;
+    const cancel=document.getElementById('escrowCancelOrderBtn');if(cancel)cancel.textContent='Закрыть';
+    loadChats(false);
+    showToast('TON-платёж проверен. Чат заказа открыт.','success');
+  },(tries,error)=>{
+    const status=document.getElementById('escrowPaymentStatus');if(status&&error)status.textContent='Проверка '+tries+': '+error;
+  });
+}
+function bmInstallEscrowProductActions(product){
+  if(!product||!currentUser)return;
+  const sellerId=Number(product.sellerId||0);
+  if(sellerId===Number(currentUser.id))return;
+  if(product.category==='crypto'||['stars','premium','usdt'].includes(String(product.special||'')))return;
+  const hasTon=Number(product.priceTon)>0&&Number(product.price)>0;
+  let button=document.getElementById('communitySellerContactBtn')||document.getElementById('aiProductBuyBtn')||document.getElementById('defaultBuyBtn');
+  if(!button)return;
+  const replacement=button.cloneNode(true);
+  button.replaceWith(replacement);
+  replacement.disabled=!hasTon;
+  replacement.textContent=hasTon?'Купить через эскроу':'Эскроу недоступно: продавец не указал цену TON';
+  replacement.title=hasTon?'Оплата через кошелёк владельца с заморозкой до подтверждения сторон':'Попросите продавца указать цену TON для эскроу';
+  replacement.addEventListener('click',()=>{if(!hasTon){showToast('Продавец ещё не настроил цену TON для эскроу.','error');return;}bmCreateEscrowOrder(product);});
+}
+const bmOriginalOpenProductModal=openProductModal;
+openProductModal=function(id){
+  bmOriginalOpenProductModal(id);
+  const product=products.find(item=>Number(item.id)===Number(id));
+  if(product)bmInstallEscrowProductActions(product);
+};
+const bmOriginalNavigateTo=navigateTo;
+navigateTo=function(page){
+  if(page==='chats'&&!currentUser){showToast('Войдите в аккаунт, чтобы открыть чаты.','error');return bmOriginalNavigateTo('account');}
+  const result=bmOriginalNavigateTo(page);
+  if(page==='chats'){loadChats(false);if(!bmEscrowChatState.activeId&&bmEscrowChatState.chats[0])openChatThread(bmEscrowChatState.chats[0].id,false);}
+  if(page==='admin'&&isOwnerAccount())loadAdminWithdrawals();
+  return result;
+};
+const bmOriginalRefreshAccountUI=refreshAccountUI;
+refreshAccountUI=function(){
+  const result=bmOriginalRefreshAccountUI();
+  const chatNav=document.getElementById('chatNav');if(chatNav)chatNav.hidden=!currentUser;
+  if(currentUser)bmStartChatPolling();else{bmStartChatPolling();bmEscrowChatState={chats:[],activeId:'',messages:[],order:null,storageBytes:0,locked:false,loading:false};}
+  return result;
+};
+const bmOriginalSetAccountTab=setAccountTab;
+setAccountTab=function(tab){const result=bmOriginalSetAccountTab(tab);if(tab==='balance')loadAccountBalance();return result;};
+const bmOriginalSetupAccount=setupAccount;
+setupAccount=function(){bmOriginalSetupAccount();setupChats();};
+const bmOriginalSetupAdmin=setupAdmin;
+setupAdmin=function(){bmOriginalSetupAdmin();setupChats();if(isOwnerAccount())loadAdminWithdrawals();};
+document.addEventListener('DOMContentLoaded',()=>{
+  setupChats();
+  if(currentUser)bmStartChatPolling();
+});
