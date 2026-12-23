@@ -2578,7 +2578,7 @@ select {
   display:inline-grid!important;place-items:center;min-width:19px;height:19px;padding:0 5px;
   margin-left:auto;border-radius:20px;background:#d83b48;color:#fff;font-size:.68rem;font-weight:800;line-height:1;
 }
-#chatNav[hidden],#adminWithdrawalBadge[hidden] { display:none!important; }
+#chatNav[hidden],#chatUnreadBadge[hidden],#adminWithdrawalBadge[hidden] { display:none!important; }
 @media (min-width:761px) {
   .nav { position:relative; }
   /* Keep the left advertisement rail at its existing vertical position. */
