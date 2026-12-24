@@ -67,7 +67,7 @@ test('the admin editor and role-specific catalogue empty state are wired', () =>
   }
   assert.ok(app.includes('loadAdminInfoPages'));
   assert.ok(app.includes('infoPageEditorTextToSections'));
-  assert.ok(app.includes('isAdmin ?'));
+  assert.ok(app.includes('const emptyMessage = isAdmin'));
   assert.ok(app.includes('Товаров пока нет.'));
   assert.ok(app.includes('Добавьте объявление через админ-панель.'));
   assert.ok(html.includes('<p>Товаров пока нет.</p>'));
