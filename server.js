@@ -4521,6 +4521,8 @@ async function routeApi(req, res, url) {
   return sendJson(res, 404, { error: 'API маршрут не найден' });
 }
 
+const PUBLIC_INFO_ROUTES = new Set(['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners']);
+
 function serveStatic(req, res, url) {
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); }
@@ -4536,6 +4538,8 @@ function serveStatic(req, res, url) {
     return res.end('Not found');
   }
   if (pathname === '/') pathname = '/index.html';
+  const infoSlug = pathname.replace(/^\\//, '').replace(/\\/$/, '');
+  if (PUBLIC_INFO_ROUTES.has(infoSlug)) pathname = '/info.html';
 
   const segments = pathname.split('/').slice(1);
   if (segments.some(part => part === '.' || part === '..' || part.startsWith('.'))) {
@@ -4544,7 +4548,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/style.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });

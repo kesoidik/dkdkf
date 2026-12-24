@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261221-inline-product-brand-icons-v2"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261224-footer-help-center-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -73,7 +73,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
   assert.ok(app.includes('https://cdn.simpleicons.org/discord/ffffff'), 'Discord must use its official mark');
   assert.ok(app.includes("return 'discord'"), 'Discord listings must be detected from their title');
   assert.ok(!app.includes('getProductServiceIconMarkup'), 'product modals must use the inline title icon helper');
-  assert.ok(app.includes("getProductTitleMarkup(p, p.serviceTitle || p.title, 'card')"), 'catalog must render an inline icon before the displayed title');
+  assert.ok(app.includes("getProductTitleBrandMarkup(p, 'meta')"), 'catalog cards must show the service icon beside price and seller details');
   assert.ok(app.includes("getProductTitleMarkup(product, product.title, 'small')"), 'seller and admin lists must also show inline brand icons');
   assert.ok(app.includes("getProductTitleMarkup(p, p.title, 'modal')"), 'product details must show inline brand icons');
   const imageHelper = app.slice(app.indexOf('function getProductImageMarkup'), app.indexOf('// ===================== RENDER CATALOG'));
@@ -81,7 +81,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('20261221-inline-product-brand-icons-v2'), 'assets must be cache-busted');
+  assert.ok(html.includes('20261224-footer-help-center-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -159,7 +159,7 @@ test('account dashboard is organized into accessible independent sections', () =
   const html = read('index.html');
   const app = read('app.js');
   const server = read('server.js');
-  const expected = ['overview','deposits','profile','security','sessions','activity','listings','orders'];
+  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders'];
   const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
   const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(panels, expected, 'account panels must remain in the agreed order');
@@ -239,4 +239,37 @@ test('site uses a deep navy #080B24 background and has no legacy Berserk video b
   assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the deep navy background');
   assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the deep navy background');
   assert.doesNotMatch(css, /margin:\s*38vh/, 'the catalog must not keep the old video-specific vertical spacing');
+});
+
+
+test('public footer links to every help, seller and community page', () => {
+  const html = read('index.html');
+  const server = read('server.js');
+  const info = read('info.js');
+  const expectedRoutes = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners'];
+  for (const route of expectedRoutes) {
+    assert.ok(html.includes('href="/' + route + '"'), 'footer is missing /' + route);
+    assert.ok(server.includes("'" + route + "'"), 'static route is not allow-listed: ' + route);
+    assert.ok(info.includes("'" + route + "':"), 'help page content is missing: ' + route);
+  }
+  assert.ok(html.includes('class="site-footer"'), 'main marketplace must include its footer');
+  assert.ok(html.includes('Условия общего пользования'), 'footer must show common usage conditions');
+  assert.ok(html.includes('Политика конфиденциальности'), 'footer must show privacy information');
+});
+test('public information pages are served through a strict route allow-list', () => {
+  const server = read('server.js');
+  assert.ok(server.includes('const PUBLIC_INFO_ROUTES = new Set('));
+  assert.ok(server.includes('if (PUBLIC_INFO_ROUTES.has(infoSlug)) pathname = \'/info.html\';'));
+  assert.ok(server.includes("'/info.html', '/info.js', '/info.css'"));
+  const infoHtml = read('info.html');
+  assert.ok(infoHtml.includes('src="/info.js'));
+  assert.ok(infoHtml.includes('href="/info.css'));
+});
+test('privacy and refund information reflect existing Berserk Market behavior', () => {
+  const info = read('info.js');
+  assert.ok(info.includes('настоящее имя не требуется'));
+  assert.ok(info.includes('email'));
+  assert.ok(info.includes('автоматический арбитраж'));
+  assert.ok(info.includes('вручную'));
+  assert.ok(info.includes('псевдоним'));
 });

@@ -548,6 +548,7 @@ function getProductTitleBrandMarkup(product, size = 'card') {
   };
   const icon = icons[brand];
   const iconClass = `product-title-brand product-title-brand--${brand} product-title-brand--${size}`;
+  if (brand === 'eldenring') return `<span class="${iconClass} is-fallback" role="img" aria-label="Elden Ring"><span class="product-title-brand-fallback" aria-hidden="true">ER</span></span>`;
   const fallbackText = icon.fallback || icon.label.slice(0, 2).toUpperCase();
   return `<span class="${iconClass}" role="img" aria-label="${icon.label}"><span class="product-title-brand-fallback" aria-hidden="true">${escapeHtml(fallbackText)}</span><img src="${icon.src}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
 }
@@ -672,7 +673,7 @@ function renderProducts() {
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class='product-card' data-id='${p.id}'>
-      <div class='product-service-title' title='${escapeHtml(p.title || p.serviceTitle)}'><span class='product-title-text'>${escapeHtml(p.title || p.serviceTitle)}</span></div>
+      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'><span class='product-title-text'>${escapeHtml(p.serviceTitle || p.title)}</span></div>
       <div class='product-image'>
         ${getProductImageMarkup(p)}
       </div>
