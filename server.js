@@ -1043,12 +1043,11 @@ function logSecurityEvent(req, userId, eventType, details = {}) {
 
 // BERSERK_TRANSACTIONAL_EMAIL_V2: prefer Brevo HTTPS API because Railway Free/Hobby blocks outbound SMTP.
 function getMailSender() {
-  const raw = String(process.env.MAIL_FROM || process.env.SMTP_USER || '').trim();
-  const match = raw.match(/^(.*?)\\s*<([^<>]+)>$/);
+  const match = raw.match(/^(.*?)\s*<([^<>]+)>$/);
   const email = String(match ? match[2] : raw).trim();
   const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Berserk Market').trim();
-  if (!/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(email)) return null;
-  return { email, name, formatted: match ? raw : `"${name.replace(/["\\\\]/g, '')}" <${email}>` };
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return null;
+  return { email, name, formatted: match ? raw : '"' + name.replace(/["\\]/g, '') + '" <' + email + '>' };
 }
 function getMailTransport() {
   const host = String(process.env.SMTP_HOST || '').trim();
