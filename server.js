@@ -1114,6 +1114,14 @@ async function sendTransactionalEmail({ to, subject, text }) {
   if (!config) throw Object.assign(new Error('Почтовый сервис ещё не настроен.'), { code: 'MAIL_NOT_CONFIGURED' });
   await config.transporter.sendMail({ from: config.from, to, subject, text, headers: { 'X-Auto-Response-Suppress': 'All' } });
 }
+function safeMailError(error) {
+  return {
+    code: String(error?.code || 'UNKNOWN').slice(0, 64),
+    status: Number.isInteger(error?.status) ? error.status : null,
+    message: String(error?.message || 'Unknown mail error').slice(0, 240)
+  };
+}
+
 function emailVerificationPage(res, status, title, message) {
   const safeTitle = String(title).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
   const safeMessage = String(message).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
@@ -2820,7 +2828,7 @@ async function routeApi(req, res, url) {
       });
     } catch (error) {
       db.prepare('DELETE FROM pending_email_changes WHERE user_id=? AND purpose=? AND token_hash=?').run(user.id, 'primary', tokenHash);
-      console.error('email verification resend delivery failed:', error.code || error.message);
+      console.error('email verification resend delivery failed:', safeMailError(error));
       return sendJson(res, 503, { error: 'Не удалось отправить письмо подтверждения. Проверьте настройки отправителя и повторите попытку.' });
     }
     logSecurityEvent(req, user.id, 'email_verification_resent');
@@ -2887,7 +2895,7 @@ async function routeApi(req, res, url) {
       await sendTransactionalEmail({ to: targetEmail, subject, text: message });
     } catch (error) {
       db.prepare('DELETE FROM pending_email_changes WHERE user_id=? AND purpose=? AND token_hash=?').run(user.id, purpose, tokenHash);
-      console.error('email verification delivery failed:', error.code || error.message);
+      console.error('email verification delivery failed:', safeMailError(error));
       return sendJson(res, 503, { error: error.code === 'MAIL_NOT_CONFIGURED' ? 'Почтовый сервис не настроен.' : 'Не удалось отправить письмо подтверждения. Адрес не изменён.' });
     }
     logSecurityEvent(req, user.id, 'email_change_requested', { purpose });
@@ -2937,7 +2945,7 @@ async function routeApi(req, res, url) {
           subject: 'Изменён основной email Berserk Market',
           text: 'Основной адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, немедленно войдите в аккаунт, завершите неизвестные сессии и смените пароль.'
         });
-      } catch (error) { console.error('old email change alert failed:', error.code || error.message); }
+      } catch (error) { console.error('old email change alert failed:', safeMailError(error)); }
     } else if (pending.purpose === 'backup' && pending.old_backup_email) {
       try {
         await sendTransactionalEmail({
@@ -2945,7 +2953,7 @@ async function routeApi(req, res, url) {
           subject: 'Изменён резервный email Berserk Market',
           text: 'Резервный адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, войдите в аккаунт и проверьте настройки безопасности.'
         });
-      } catch (error) { console.error('old backup email change alert failed:', error.code || error.message); }
+      } catch (error) { console.error('old backup email change alert failed:', safeMailError(error)); }
     }
     return emailVerificationPage(res, 200, 'Email подтверждён', pending.purpose === 'primary' ? 'Новый основной адрес успешно установлен. Постоянный ID аккаунта, заказы и история сохранены.' : 'Резервный адрес успешно подтверждён.');
   }
@@ -2984,7 +2992,7 @@ async function routeApi(req, res, url) {
           logSecurityEvent(req, account.id, 'password_reset_requested');
         }).catch(error => {
           db.prepare('DELETE FROM password_reset_tokens WHERE token_hash=?').run(tokenHash);
-          console.error('password reset email delivery failed:', error.code || error.message);
+          console.error('password reset email delivery failed:', safeMailError(error));
         });
       }
     }
@@ -3038,7 +3046,7 @@ async function routeApi(req, res, url) {
         subject: 'Пароль Berserk Market изменён',
         text: 'Пароль вашего аккаунта Berserk Market был изменён через процедуру восстановления. Все прежние сессии завершены, 2FA сохранена. Если это сделали не вы, немедленно обратитесь к владельцу сайта.'
       });
-    } catch (error) { console.error('password reset alert failed:', error.code || error.message); }
+    } catch (error) { console.error('password reset alert failed:', safeMailError(error)); }
     return emailVerificationPage(res, 200, 'Пароль изменён', 'Пароль успешно обновлён. Все прежние сессии завершены. Теперь можно войти с новым паролем; если была включена 2FA, она по-прежнему потребуется.');
   }
 
@@ -3649,7 +3657,7 @@ async function routeApi(req, res, url) {
           emailVerificationSent = true;
         } catch (error) {
           db.prepare('DELETE FROM pending_email_changes WHERE user_id=? AND purpose=? AND token_hash=?').run(created.id, 'primary', verificationHash);
-          console.error('registration email verification delivery failed:', error.code || error.message);
+          console.error('registration email verification delivery failed:', safeMailError(error));
         }
       }
       return sendJson(res, 201, { user: publicUser(created), emailVerificationSent }, { 'Set-Cookie': sessionCookie(token, SESSION_DAYS * 86400) });
