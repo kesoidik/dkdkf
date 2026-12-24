@@ -4538,7 +4538,8 @@ function serveStatic(req, res, url) {
     return res.end('Not found');
   }
   if (pathname === '/') pathname = '/index.html';
-  const infoSlug = pathname.replace(/^\\//, '').replace(/\\/$/, '');
+  let infoSlug = pathname.charAt(0) === '/' ? pathname.slice(1) : pathname;
+  if (infoSlug.endsWith('/')) infoSlug = infoSlug.slice(0, -1);
   if (PUBLIC_INFO_ROUTES.has(infoSlug)) pathname = '/info.html';
 
   const segments = pathname.split('/').slice(1);

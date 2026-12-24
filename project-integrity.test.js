@@ -260,6 +260,7 @@ test('public information pages are served through a strict route allow-list', ()
   const server = read('server.js');
   assert.ok(server.includes('const PUBLIC_INFO_ROUTES = new Set('));
   assert.ok(server.includes('if (PUBLIC_INFO_ROUTES.has(infoSlug)) pathname = \'/info.html\';'));
+  assert.ok(server.includes("pathname.charAt(0) === '/'") && server.includes("infoSlug.endsWith('/')"), 'route slug normalization must be valid JavaScript');
   assert.ok(server.includes("'/info.html', '/info.js', '/info.css'"));
   const infoHtml = read('info.html');
   assert.ok(infoHtml.includes('src="/info.js'));
@@ -269,7 +270,7 @@ test('privacy and refund information reflect existing Berserk Market behavior', 
   const info = read('info.js');
   assert.ok(info.includes('настоящее имя не требуется'));
   assert.ok(info.includes('email'));
-  assert.ok(info.includes('автоматический арбитраж'));
+  assert.ok(info.includes('автоматического арбитража'));
   assert.ok(info.includes('вручную'));
   assert.ok(info.includes('псевдоним'));
 });

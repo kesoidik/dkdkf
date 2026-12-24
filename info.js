@@ -127,7 +127,10 @@ const INFO_PAGES = {
   }
 };
 
-const slug = window.location.pathname.replace(/^\\/+|\\/+$/g, '') || 'faq';
+let slug = window.location.pathname;
+if (slug.startsWith('/')) slug = slug.slice(1);
+if (slug.endsWith('/')) slug = slug.slice(0, -1);
+slug = slug || 'faq';
 const page = INFO_PAGES[slug] || {
   category: 'Справочный центр',
   title: 'Раздел не найден',
