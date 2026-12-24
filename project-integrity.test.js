@@ -253,6 +253,7 @@ test('public footer links to every help, seller and community page', () => {
     assert.ok(info.includes("'" + route + "':"), 'help page content is missing: ' + route);
   }
   assert.ok(html.includes('class="site-footer"'), 'main marketplace must include its footer');
+  assert.ok(html.indexOf('class="site-footer"') < html.lastIndexOf('  </main>'), 'footer must stay inside the central marketplace column, above fixed side rails');
   assert.ok(html.includes('Условия общего пользования'), 'footer must show common usage conditions');
   assert.ok(html.includes('Политика конфиденциальности'), 'footer must show privacy information');
 });
