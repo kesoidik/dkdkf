@@ -669,7 +669,17 @@ function renderProducts() {
     const q = searchQuery.toLowerCase();
     filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
   }
-  if (filtered.length === 0) { grid.innerHTML = ''; empty.style.display = 'block'; return; }
+  if (filtered.length === 0) {
+    grid.innerHTML = '';
+    empty.style.display = 'block';
+    const emptyMessage = isAdmin
+      ? 'Товаров пока нет. Добавьте объявление через админ-панель.'
+      : 'Товаров пока нет.';
+    const emptyParagraph = empty.querySelector('p');
+    if (emptyParagraph) emptyParagraph.textContent = emptyMessage;
+    else empty.textContent = emptyMessage;
+    return;
+  }
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(p => `
     <div class='product-card' data-id='${p.id}'>
@@ -2454,11 +2464,151 @@ async function submitProductReview(event,productId){
 }
 
 // ===================== ADMIN =====================
+let adminInfoPages = [];
+
+function infoPageSectionsToEditorText(sections) {
+  return (Array.isArray(sections) ? sections : []).map(section => {
+    const parts = [];
+    if (section.heading) parts.push('## ' + section.heading);
+    for (const paragraph of Array.isArray(section.paragraphs) ? section.paragraphs : []) parts.push(paragraph);
+    for (const bullet of Array.isArray(section.bullets) ? section.bullets : []) parts.push('- ' + bullet);
+    return parts.join('\n\n');
+  }).join('\n\n');
+}
+
+function infoPageEditorTextToSections(value) {
+  const sections = [];
+  let current = null;
+  let paragraphLines = [];
+  const ensureSection = () => {
+    if (!current) current = { heading: '', paragraphs: [], bullets: [] };
+  };
+  const flushParagraph = () => {
+    if (!paragraphLines.length) return;
+    ensureSection();
+    current.paragraphs.push(paragraphLines.join('\n').trim());
+    paragraphLines = [];
+  };
+  const flushSection = () => {
+    flushParagraph();
+    if (current && (current.heading || current.paragraphs.length || current.bullets.length)) sections.push(current);
+    current = null;
+  };
+
+  for (const rawLine of String(value || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = rawLine.trim();
+    const heading = line.match(/^##\s+(.+)$/);
+    if (heading) {
+      flushSection();
+      current = { heading: heading[1].trim(), paragraphs: [], bullets: [] };
+      continue;
+    }
+    const bullet = line.match(/^[-*]\s+(.+)$/);
+    if (bullet) {
+      flushParagraph();
+      ensureSection();
+      current.bullets.push(bullet[1].trim());
+      continue;
+    }
+    if (!line) {
+      flushParagraph();
+      continue;
+    }
+    ensureSection();
+    paragraphLines.push(line);
+  }
+  flushSection();
+  return sections;
+}
+
+function renderAdminInfoPageEditor(slug) {
+  const page = adminInfoPages.find(item => item.slug === slug);
+  if (!page) return;
+  const title = document.getElementById('adminInfoPageTitle');
+  const intro = document.getElementById('adminInfoPageIntro');
+  const content = document.getElementById('adminInfoPageContent');
+  const meta = document.getElementById('adminInfoPageMeta');
+  if (title) title.value = page.title || '';
+  if (intro) intro.value = page.intro || '';
+  if (content) content.value = infoPageSectionsToEditorText(page.sections);
+  if (meta) meta.textContent = page.category + ' · /' + page.slug +
+    (page.updatedAt ? ' · Изменено: ' + new Date(page.updatedAt).toLocaleString('ru-RU') : '');
+}
+
+async function loadAdminInfoPages() {
+  const status = document.getElementById('adminInfoPagesStatus');
+  const select = document.getElementById('adminInfoPageSelect');
+  if (status) status.textContent = 'Загрузка справочных страниц…';
+  try {
+    const result = await apiRequest('/api/admin/info-pages');
+    adminInfoPages = Array.isArray(result.pages) ? result.pages : [];
+    const selectedSlug = select?.value || '';
+    if (select) {
+      select.innerHTML = adminInfoPages.map(page =>
+        '<option value="' + escapeHtml(page.slug) + '">' +
+        escapeHtml(page.category + ' · ' + page.title) + '</option>'
+      ).join('');
+      const nextSlug = adminInfoPages.some(page => page.slug === selectedSlug)
+        ? selectedSlug : (adminInfoPages[0]?.slug || '');
+      select.value = nextSlug;
+      renderAdminInfoPageEditor(nextSlug);
+    }
+    if (status) status.textContent = 'Доступно страниц: ' + adminInfoPages.length + '. Изменения сохраняются в базе сайта.';
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить справочные страницы.';
+    showToast(error.message || 'Не удалось загрузить справочные страницы.', 'error');
+  }
+}
+
+async function saveAdminInfoPage(event) {
+  event.preventDefault();
+  const select = document.getElementById('adminInfoPageSelect');
+  const status = document.getElementById('adminInfoPagesStatus');
+  const button = document.getElementById('adminInfoPageSaveBtn');
+  const slug = String(select?.value || '');
+  if (!slug) {
+    showToast('Сначала выберите справочную страницу.', 'error');
+    return;
+  }
+  const payload = {
+    title: document.getElementById('adminInfoPageTitle')?.value || '',
+    intro: document.getElementById('adminInfoPageIntro')?.value || '',
+    sections: infoPageEditorTextToSections(document.getElementById('adminInfoPageContent')?.value || '')
+  };
+  if (!payload.sections.length) {
+    showToast('Добавьте хотя бы один раздел или абзац.', 'error');
+    return;
+  }
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Сохраняем страницу…';
+  try {
+    const result = await apiRequest('/api/admin/info-pages/' + encodeURIComponent(slug), {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+    const index = adminInfoPages.findIndex(page => page.slug === slug);
+    if (index >= 0) adminInfoPages[index] = result.page;
+    const option = select.options[select.selectedIndex];
+    if (option) option.textContent = result.page.category + ' · ' + result.page.title;
+    renderAdminInfoPageEditor(slug);
+    if (status) status.textContent = 'Страница сохранена. Изменения уже доступны посетителям.';
+    showToast('Справочная страница сохранена.', 'success');
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось сохранить страницу.';
+    showToast(error.message || 'Не удалось сохранить страницу.', 'error');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function setupAdmin() {
   document.getElementById('refreshAdminUsersBtn')?.addEventListener('click', loadAdminUsers);
   document.getElementById('adminUsersTableBody')?.addEventListener('click', handleAdminUserAction);
   document.getElementById('refreshAdminAuditBtn')?.addEventListener('click', () => loadAdminAudit(true));
   document.getElementById('refreshAdminAdsBtn')?.addEventListener('click', loadAdminAds);
+  document.getElementById('refreshAdminInfoPagesBtn')?.addEventListener('click', loadAdminInfoPages);
+  document.getElementById('adminInfoPageSelect')?.addEventListener('change', event => renderAdminInfoPageEditor(event.target.value));
+  document.getElementById('adminInfoPageForm')?.addEventListener('submit', saveAdminInfoPage);
   const adminAdForm = document.getElementById('adminAdForm');
   adminAdForm?.addEventListener('submit', saveAdminAd);
   // Keep clipboard paste working in every text field of the ad editor.
@@ -2991,6 +3141,7 @@ async function showDashboard() {
   loadAdminAudit(true);
   loadAdminDeposits(true);
   loadAdminUsers();
+  loadAdminInfoPages();
   try { await loadOrders(); } catch (error) { showToast(error.message, 'error'); }
 }
 
