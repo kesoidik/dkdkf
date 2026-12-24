@@ -245,7 +245,7 @@ test('site uses a deep navy #080B24 background and has no legacy Berserk video b
 test('public footer links to every help, seller and community page', () => {
   const html = read('index.html');
   const server = read('server.js');
-  const info = read('info.js');
+  const info = read('info-pages-defaults.js');
   const expectedRoutes = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners'];
   for (const route of expectedRoutes) {
     assert.ok(html.includes('href="/' + route + '"'), 'footer is missing /' + route);
@@ -268,7 +268,7 @@ test('public information pages are served through a strict route allow-list', ()
   assert.ok(infoHtml.includes('href="/info.css'));
 });
 test('privacy and refund information reflect existing Berserk Market behavior', () => {
-  const info = read('info.js');
+  const info = read('info-pages-defaults.js');
   assert.ok(info.includes('настоящее имя не требуется'));
   assert.ok(info.includes('email'));
   assert.ok(info.includes('автоматического арбитража'));
