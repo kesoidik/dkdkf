@@ -159,7 +159,7 @@ async function apiRequest(path, options = {}) {
     const deviceProof = await bmCreateDeviceRequestProof(path, requestMethod, options.body, contentType);
     if (deviceProof) headers['X-BM-Device-Proof'] = JSON.stringify(deviceProof);
   }
-  const passkeyExemptPaths = ['/api/auth/logout', '/api/auth/passkeys/register-options', '/api/auth/passkeys/register-verify', '/api/auth/passkeys/recover'];
+  const passkeyExemptPaths = ['/api/auth/logout', '/api/auth/passkeys/register-options', '/api/auth/passkeys/register-verify', '/api/auth/passkeys/recover', '/api/auth/email-verification/resend'];
   if (currentUser?.isRootSession && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(requestMethod) && !passkeyExemptPaths.includes(requestPath)) {
     const proof = await createRootPasskeyProof(requestPath, requestMethod);
     if (proof) headers['X-BM-Passkey-Proof'] = JSON.stringify(proof);
