@@ -9,6 +9,8 @@ const { generateRegistrationOptions, verifyRegistrationResponse, generateAuthent
 const nodemailer = require('nodemailer');
 const { normalizeTonApiTrace, verifyNativeGramTrace, verifyJettonNotificationTrace, decodeTonStackAddress, verifySolanaTransaction, verifyEvmTransaction, verifyTronTransaction, tronBase58ToHex } = require('./ton-raw-deposit-verifier');
 const { canonicalBalanceAtomic, randomIncrementAtomic, normalizeDecimalInput } = require('./deposit-accounting');
+const DEFAULT_INFO_PAGES = require('./info-pages-defaults');
+const { normalizeInfoPagePayload } = require('./site-pages');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -857,6 +859,24 @@ function bootstrapOwnerAccount() {
 }
 bootstrapOwnerAccount();
 
+// BERSERK_INFO_PAGES_V1: public help pages are persisted so the owner can edit them.
+// Seed defaults only for missing slugs; never overwrite existing owner edits.
+db.exec(\`
+  CREATE TABLE IF NOT EXISTS site_pages (
+    slug TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    intro TEXT NOT NULL,
+    sections_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+  );
+\`);
+const seedInfoPage = db.prepare('INSERT OR IGNORE INTO site_pages(slug,category,title,intro,sections_json,updated_at) VALUES(?,?,?,?,?,?)');
+for (const [slug, page] of Object.entries(DEFAULT_INFO_PAGES)) {
+  seedInfoPage.run(slug, page.category, page.title, page.intro, JSON.stringify(page.sections || []), Date.now());
+}
+
 // BERSERK_MARKETPLACE_SELLERS_V1
 function resolveProductSellerId(value) {
   const id = Number(value);
@@ -1241,6 +1261,20 @@ function requireAuth(user) {
 function requireAdmin(user) {
   requireAuth(user);
   if (user.role !== 'admin') throw Object.assign(new Error('Доступ разрешён только владельцу сайта'), { status: 403 });
+}
+function presentInfoPageRow(row) {
+  if (!row) return null;
+  let sections = [];
+  try { sections = JSON.parse(row.sections_json || '[]'); } catch {}
+  if (!Array.isArray(sections)) sections = [];
+  return {
+    slug: row.slug,
+    category: row.category,
+    title: row.title,
+    intro: row.intro,
+    sections,
+    updatedAt: Number(row.updated_at) || 0
+  };
 }
 
 function normalizeAdvertisementPayload(body) {
@@ -2541,7 +2575,9 @@ async function routeApi(req, res, url) {
 
   // BERSERK_DEVICE_KEY_BINDING_V1: cookies alone are not sufficient to authenticate a browser.
   const deviceBindingBootstrapPaths = new Set(['/api/auth/login', '/api/auth/login/2fa', '/api/auth/register']);
-  if (user && !deviceBindingBootstrapPaths.has(pathname)) {
+  // Public help pages contain no account data; allow their read-only request from any browser.
+  const publicInfoRead = method === 'GET' && /^\/api\/info-pages\/[a-z0-9-]+$/.test(pathname);
+  if (user && !deviceBindingBootstrapPaths.has(pathname) && !publicInfoRead) {
     const chatUploadRequest = pathname.startsWith('/api/chats/') && method === 'POST';
     const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
     const rawBodyLimit = chatUploadRequest ? 14 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
@@ -3747,6 +3783,44 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
   }
 
+
+  const publicInfoPageMatch = pathname.match(/^\/api\/info-pages\/([a-z0-9-]+)$/);
+  if (publicInfoPageMatch && method === 'GET') {
+    checkRateLimit(req, 'public-info-pages-read', 120, 60_000);
+    const slug = publicInfoPageMatch[1];
+    if (!Object.hasOwn(DEFAULT_INFO_PAGES, slug)) return sendJson(res, 404, { error: 'Справочная страница не найдена.' });
+    const row = db.prepare('SELECT slug,category,title,intro,sections_json,updated_at FROM site_pages WHERE slug=?').get(slug);
+    if (!row) return sendJson(res, 404, { error: 'Справочная страница не найдена.' });
+    return sendJson(res, 200, { page: presentInfoPageRow(row) });
+  }
+
+  if (pathname === '/api/admin/info-pages' && method === 'GET') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-info-pages-read', 30, 60_000);
+    const pages = db.prepare('SELECT slug,category,title,intro,sections_json,updated_at FROM site_pages ORDER BY slug').all()
+      .map(presentInfoPageRow);
+    return sendJson(res, 200, { pages });
+  }
+
+  const adminInfoPageMatch = pathname.match(/^\/api\/admin\/info-pages\/([a-z0-9-]+)$/);
+  if (adminInfoPageMatch && method === 'PUT') {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-info-page-update', 20, 60_000);
+    const slug = adminInfoPageMatch[1];
+    const fallbackPage = DEFAULT_INFO_PAGES[slug];
+    if (!fallbackPage) return sendJson(res, 404, { error: 'Справочная страница не найдена.' });
+    const beforeRow = db.prepare('SELECT slug,category,title,intro,sections_json,updated_at FROM site_pages WHERE slug=?').get(slug);
+    if (!beforeRow) return sendJson(res, 404, { error: 'Справочная страница не найдена.' });
+    const body = await readBody(req, 96 * 1024);
+    const page = normalizeInfoPagePayload(body, fallbackPage);
+    const now = Date.now();
+    db.prepare('UPDATE site_pages SET title=?,intro=?,sections_json=?,updated_at=?,updated_by=? WHERE slug=?')
+      .run(page.title, page.intro, JSON.stringify(page.sections), now, user.id, slug);
+    const updatedRow = db.prepare('SELECT slug,category,title,intro,sections_json,updated_at FROM site_pages WHERE slug=?').get(slug);
+    const updatedPage = presentInfoPageRow(updatedRow);
+    recordAdminAudit(user.id, 'info_page_updated', 'info_page', slug, presentInfoPageRow(beforeRow), updatedPage);
+    return sendJson(res, 200, { page: updatedPage });
+  }
 
   if (pathname === '/api/ads' && method === 'GET') {
     checkRateLimit(req, 'ads-public-read', 120, 60_000);
