@@ -2763,7 +2763,7 @@ async function routeApi(req, res, url) {
           '',
           'Ссылка действует 30 минут и используется один раз.',
           'Если вы не запрашивали это действие, проигнорируйте письмо.'
-        ].join('\\n')
+        ].join('\n')
       });
     } catch (error) {
       db.prepare('DELETE FROM pending_email_changes WHERE user_id=? AND purpose=? AND token_hash=?').run(user.id, 'primary', tokenHash);
