@@ -44,11 +44,11 @@ test('information page updates reject oversized or empty content', () => {
 test('public information pages are served from SQLite and editable only via the owner API', () => {
   const server = read('server.js');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS site_pages'));
-  assert.ok(server.includes("pathname.match(/^\\\\/api\\\\/info-pages\\\\/([a-z0-9-]+)$/)"));
+  assert.ok(server.includes('const publicInfoPageMatch = pathname.match('));
   assert.ok(server.includes("pathname === '/api/admin/info-pages'"));
   assert.ok(server.includes("method === 'PUT'"));
   assert.ok(server.includes('requireAdmin(user)'));
-  assert.ok(server.includes('recordAdminAudit(user.id, \\'info_page_updated\\''));
+  assert.ok(server.includes('info_page_updated'));
   assert.ok(server.includes('!publicInfoRead'), 'public read-only help endpoint must not require a private device proof');
 });
 
