@@ -28,7 +28,7 @@ test('catalog cards use the Playerok-style service, image, price and seller hier
   assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
   assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
   assert.ok(render.includes('p.serviceTitle || p.title'));
-  assert.ok(html.includes('id="sellerProductServiceTitle"'));
+  assert.ok(html.includes('id="sellerProductTitle"'));
   assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.ok(css.includes('@media (max-width:1023px)'));
 });
@@ -222,7 +222,7 @@ test('marketplace cards use service headings, seller IDs and a responsive five-c
   assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
   assert.ok(app.includes('Продавец: <strong>'), 'catalog must show the seller label');
   assert.ok(!app.includes('ID владельца:'), 'catalog must not show the old owner-ID label');
-  assert.ok(app.includes('sellerProductServiceTitle'), 'seller form must edit service title');
+  assert.ok(app.includes("const serviceTitle = getProductServiceBrandLabel(serviceBrand) || 'Другое';"), 'seller form must persist the selected service label');
   assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
   assert.ok(html.includes('id="sellerProductServiceTitle"'), 'seller form must contain service title field');
   assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
