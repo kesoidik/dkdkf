@@ -1041,23 +1041,75 @@ function logSecurityEvent(req, userId, eventType, details = {}) {
   } catch (error) { console.error('security event logging failed:', error.message); }
 }
 
-// BERSERK_TRANSACTIONAL_EMAIL_V1: SMTP secrets stay in the local environment, never in source control.
+// BERSERK_TRANSACTIONAL_EMAIL_V2: prefer Brevo HTTPS API because Railway Free/Hobby blocks outbound SMTP.
+function getMailSender() {
+  const raw = String(process.env.MAIL_FROM || process.env.SMTP_USER || '').trim();
+  const match = raw.match(/^(.*?)\\s*<([^<>]+)>$/);
+  const email = String(match ? match[2] : raw).trim();
+  const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Berserk Market').trim();
+  if (!/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(email)) return null;
+  return { email, name, formatted: match ? raw : `"${name.replace(/["\\\\]/g, '')}" <${email}>` };
+}
 function getMailTransport() {
   const host = String(process.env.SMTP_HOST || '').trim();
   const port = Number(process.env.SMTP_PORT || 587);
   const user = String(process.env.SMTP_USER || '').trim();
   const pass = String(process.env.SMTP_PASS || '');
-  const from = String(process.env.MAIL_FROM || user).trim();
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !from) return null;
+  const sender = getMailSender();
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !sender) return null;
   const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || port === 465;
   return { transporter: nodemailer.createTransport({
     host, port, secure, auth: { user, pass },
     requireTLS: !secure,
     connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000,
     tls: { minVersion: 'TLSv1.2' }
-  }), from };
+  }), from: sender.formatted };
 }
 async function sendTransactionalEmail({ to, subject, text }) {
+  const sender = getMailSender();
+  if (!sender) throw Object.assign(new Error('Не настроен корректный адрес отправителя.'), { code: 'MAIL_NOT_CONFIGURED' });
+
+  const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim();
+  if (brevoApiKey) {
+    let response;
+    try {
+      response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'content-type': 'application/json',
+          'api-key': brevoApiKey
+        },
+        body: JSON.stringify({
+          sender: { name: sender.name, email: sender.email },
+          to: [{ email: String(to).trim() }],
+          subject: String(subject || ''),
+          textContent: String(text || ''),
+          headers: { 'X-Auto-Response-Suppress': 'All' }
+        }),
+        signal: AbortSignal.timeout(15_000)
+      });
+    } catch (error) {
+      const wrapped = new Error(error && error.name === 'TimeoutError'
+        ? 'Brevo HTTPS API timed out.'
+        : 'Brevo HTTPS API connection failed.');
+      wrapped.code = error && error.name === 'TimeoutError' ? 'BREVO_API_TIMEOUT' : 'BREVO_API_NETWORK_ERROR';
+      throw wrapped;
+    }
+
+    let result = {};
+    try { result = await response.json(); } catch {}
+    if (!response.ok) {
+      const detail = String(result.message || result.code || `HTTP ${response.status}`).slice(0, 180);
+      const error = new Error(`Brevo API rejected the email: ${detail}`);
+      error.code = 'BREVO_API_ERROR';
+      error.status = response.status;
+      throw error;
+    }
+    return result;
+  }
+
+  // SMTP remains available for deployments whose hosting plan allows outbound SMTP.
   const config = getMailTransport();
   if (!config) throw Object.assign(new Error('Почтовый сервис ещё не настроен.'), { code: 'MAIL_NOT_CONFIGURED' });
   await config.transporter.sendMail({ from: config.from, to, subject, text, headers: { 'X-Auto-Response-Suppress': 'All' } });
@@ -1074,8 +1126,9 @@ function emailVerificationPage(res, status, title, message) {
   res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + safeTitle + '</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>' + safeTitle + '</h1><p>' + safeMessage + '</p><p><a style="color:#93c5fd" href="/">Вернуться в Berserk Market</a></p></body></html>');
 }
 function mailConfigAvailable() {
+  if (String(process.env.BREVO_API_KEY || '').trim()) return Boolean(getMailSender());
   const port = Number(process.env.SMTP_PORT || 587);
-  return Boolean(String(process.env.SMTP_HOST || '').trim() && Number.isInteger(port) && port > 0 && port <= 65535 && String(process.env.SMTP_USER || '').trim() && process.env.SMTP_PASS && String(process.env.MAIL_FROM || process.env.SMTP_USER || '').trim());
+  return Boolean(String(process.env.SMTP_HOST || '').trim() && Number.isInteger(port) && port > 0 && port <= 65535 && String(process.env.SMTP_USER || '').trim() && process.env.SMTP_PASS && getMailSender());
 }
 function validAppBaseUrl() {
   try {
