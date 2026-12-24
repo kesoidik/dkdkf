@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261224-footer-help-center-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261224-admin-info-editor-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -81,7 +81,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('20261224-footer-help-center-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('20261224-admin-info-editor-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -245,7 +245,7 @@ test('site uses a deep navy #080B24 background and has no legacy Berserk video b
 test('public footer links to every help, seller and community page', () => {
   const html = read('index.html');
   const server = read('server.js');
-  const info = read('info.js');
+  const info = read('info-pages-defaults.js');
   const expectedRoutes = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners'];
   for (const route of expectedRoutes) {
     assert.ok(html.includes('href="/' + route + '"'), 'footer is missing /' + route);
@@ -268,7 +268,7 @@ test('public information pages are served through a strict route allow-list', ()
   assert.ok(infoHtml.includes('href="/info.css'));
 });
 test('privacy and refund information reflect existing Berserk Market behavior', () => {
-  const info = read('info.js');
+  const info = read('info-pages-defaults.js');
   assert.ok(info.includes('настоящее имя не требуется'));
   assert.ok(info.includes('email'));
   assert.ok(info.includes('автоматического арбитража'));

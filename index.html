@@ -103,7 +103,7 @@
         </div>
 
         <div class="empty-state" id="emptyState" style="display:none;">
-          <p>Товаров пока нет. Зайдите в админ-панель и создайте первое объявление.</p>
+          <p>Товаров пока нет.</p>
         </div>
       </div>
     </section>
@@ -619,6 +619,42 @@
             </div>
           </section>
 
+          <section class="admin-settings glass" id="adminInfoPagesPanel" style="margin:20px 0;padding:18px 20px;">
+            <div class="admin-ads-heading">
+              <div>
+                <h3 style="margin:0 0 6px;">Справочные страницы</h3>
+                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Редактируйте тексты FAQ, документации, правил продавца, возвратов и остальных разделов. Изменения сохраняются в базе сайта.</p>
+              </div>
+              <button type="button" class="btn btn-outline" id="refreshAdminInfoPagesBtn">Обновить</button>
+            </div>
+            <form id="adminInfoPageForm" class="admin-ad-form">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="adminInfoPageSelect">Страница</label>
+                  <select id="adminInfoPageSelect" required></select>
+                </div>
+                <div class="form-group">
+                  <label for="adminInfoPageTitle">Заголовок страницы</label>
+                  <input id="adminInfoPageTitle" type="text" maxlength="120" required>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="adminInfoPageIntro">Краткое описание</label>
+                <textarea id="adminInfoPageIntro" rows="2" maxlength="800" required></textarea>
+              </div>
+              <div class="form-group">
+                <label for="adminInfoPageContent">Содержание страницы</label>
+                <textarea id="adminInfoPageContent" rows="18" maxlength="50000" required spellcheck="true" placeholder="## Заголовок раздела&#10;Текст первого абзаца.&#10;&#10;Текст второго абзаца.&#10;&#10;- Первый пункт списка&#10;- Второй пункт списка"></textarea>
+              </div>
+              <p id="adminInfoPageMeta" style="color:var(--text-muted);font-size:.82rem;margin:0 0 10px;"></p>
+              <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 12px;">Формат: строка с ## создаёт заголовок раздела, строки с - или * создают пункты списка, пустая строка разделяет абзацы. HTML не нужен — разметка отображается как обычный безопасный текст.</p>
+              <div class="admin-ad-actions">
+                <button type="submit" class="btn btn-primary" id="adminInfoPageSaveBtn">Сохранить страницу</button>
+              </div>
+            </form>
+            <div id="adminInfoPagesStatus" role="status" style="margin-top:14px;color:var(--text-muted);font-size:.9rem;">Список страниц ещё не загружен.</div>
+          </section>
+
           <!-- Actions -->
           <div class="admin-actions">
             <button id="btnNewProduct" class="btn btn-primary">+ Создать объявление</button>
@@ -890,7 +926,7 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
-  <script src="app.js?v=20261224-footer-help-center-v1"></script>
+  <script src="app.js?v=20261224-admin-info-editor-v1"></script>
   <script>
     (function () {
       const root = document.documentElement;
