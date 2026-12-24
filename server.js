@@ -2727,6 +2727,53 @@ async function routeApi(req, res, url) {
     }
   }
 
+  // BERSERK_EMAIL_VERIFICATION_RESEND_V1: allow an authenticated user to verify an existing account's current address.
+  if (pathname === '/api/auth/email-verification/resend' && method === 'POST') {
+    requireAuth(user);
+    checkRateLimit(req, 'email-verification-resend', 3, 15 * 60_000);
+    const account = db.prepare('SELECT email,email_verified_at FROM users WHERE id=?').get(user.id);
+    if (!account) return sendJson(res, 404, { error: 'Аккаунт не найден.' });
+    if (account.email_verified_at) return sendJson(res, 409, { error: 'Этот email уже подтверждён.' });
+    const baseUrl = validAppBaseUrl();
+    if (!baseUrl || !mailConfigAvailable()) {
+      return sendJson(res, 503, { error: 'Почтовый сервис пока не настроен. Повторите попытку позже.' });
+    }
+    const existing = db.prepare("SELECT target_email FROM pending_email_changes WHERE user_id=? AND purpose='primary'").get(user.id);
+    if (existing && String(existing.target_email || '').toLowerCase() !== String(account.email || '').toLowerCase()) {
+      return sendJson(res, 409, { error: 'Уже ожидает подтверждения другой основной email. Сначала завершите или отмените его изменение.' });
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = hashToken(token);
+    const now = Date.now();
+    const expiresAt = now + 30 * 60_000;
+    db.prepare('DELETE FROM pending_email_changes WHERE expires_at<=?').run(now);
+    db.prepare('INSERT INTO pending_email_changes(user_id,purpose,target_email,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,purpose) DO UPDATE SET target_email=excluded.target_email,token_hash=excluded.token_hash,expires_at=excluded.expires_at,created_at=excluded.created_at')
+      .run(user.id, 'primary', account.email, tokenHash, expiresAt, now);
+    const verifyUrl = new URL('/api/auth/email/verify', baseUrl);
+    verifyUrl.searchParams.set('token', token);
+    try {
+      await sendTransactionalEmail({
+        to: account.email,
+        subject: 'Подтвердите email — Berserk Market',
+        text: [
+          'Вы запросили подтверждение адреса электронной почты Berserk Market.',
+          '',
+          'Чтобы подтвердить адрес, откройте ссылку:',
+          verifyUrl.toString(),
+          '',
+          'Ссылка действует 30 минут и используется один раз.',
+          'Если вы не запрашивали это действие, проигнорируйте письмо.'
+        ].join('\\n')
+      });
+    } catch (error) {
+      db.prepare('DELETE FROM pending_email_changes WHERE user_id=? AND purpose=? AND token_hash=?').run(user.id, 'primary', tokenHash);
+      console.error('email verification resend delivery failed:', error.code || error.message);
+      return sendJson(res, 503, { error: 'Не удалось отправить письмо подтверждения. Проверьте настройки отправителя и повторите попытку.' });
+    }
+    logSecurityEvent(req, user.id, 'email_verification_resent');
+    return sendJson(res, 200, { ok: true, expiresAt, message: 'Письмо подтверждения отправлено на текущий основной email.' });
+  }
+
   // BERSERK_EMAIL_CHANGE_V1: the current address remains active until the target mailbox proves ownership.
   if (pathname === '/api/auth/email-change' && method === 'POST') {
     requireAuth(user);

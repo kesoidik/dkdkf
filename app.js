@@ -1233,7 +1233,7 @@ function setupAccount() {
       if (isAdmin) { await loadProducts(); await migrateLegacyProducts(); }
       await loadOrders();
       refreshAccountUI();
-      showToast(wasRegister ? (result.emailVerificationSent ? 'Аккаунт создан. Проверьте почту для подтверждения email.' : 'Аккаунт создан') : 'Вы вошли в аккаунт', 'success');
+      showToast(wasRegister ? (result.emailVerificationSent ? 'Аккаунт создан. Проверьте почту для подтверждения email.' : 'Аккаунт создан. Откройте настройки безопасности в профиле и запросите письмо подтверждения.') : 'Вы вошли в аккаунт', 'success');
       if (isAdmin) navigateTo('admin');
     } catch (error) {
       showToast(error.message, 'error');
@@ -1365,7 +1365,19 @@ async function loadAccountProfile() {
     const backupState = document.getElementById('accountBackupEmailState');
     if (primary) primary.textContent = String(profile.email || '');
     const primaryState = document.getElementById('accountPrimaryEmailState');
-    if (primaryState) primaryState.textContent = profile.emailVerified ? 'Подтверждён' : 'Статус подтверждения не проверен';
+    if (primaryState) primaryState.textContent = profile.emailVerified ? 'Подтверждён' : 'Не подтверждён';
+    let resendVerificationButton = document.getElementById('accountEmailVerificationResendBtn');
+    if (!profile.emailVerified && !resendVerificationButton && primaryState) {
+      resendVerificationButton = document.createElement('button');
+      resendVerificationButton.type = 'button';
+      resendVerificationButton.id = 'accountEmailVerificationResendBtn';
+      resendVerificationButton.className = 'btn btn-outline';
+      resendVerificationButton.style.margin = '6px 0 8px';
+      resendVerificationButton.textContent = 'Отправить письмо подтверждения повторно';
+      resendVerificationButton.addEventListener('click', resendAccountEmailVerification);
+      primaryState.insertAdjacentElement('afterend', resendVerificationButton);
+    }
+    if (resendVerificationButton) resendVerificationButton.hidden = Boolean(profile.emailVerified);
     if (backup) backup.textContent = profile.backupEmail || 'Не указан';
     if (backupState) backupState.textContent = profile.backupEmailVerified ? 'Подтверждён' : (profile.backupEmail ? 'Не подтверждён' : 'Не настроен');
     const pending = document.getElementById('accountEmailPending');
@@ -1373,6 +1385,26 @@ async function loadAccountProfile() {
     if (status) status.textContent = 'Профиль загружен.';
   } catch (error) {
     if (status) status.textContent = error.message || 'Не удалось загрузить профиль.';
+  }
+}
+
+async function resendAccountEmailVerification() {
+  const button = document.getElementById('accountEmailVerificationResendBtn');
+  const status = document.getElementById('accountEmailChangeStatus');
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Отправляем письмо подтверждения…';
+  try {
+    const result = await apiRequest('/api/auth/email-verification/resend', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    if (status) status.textContent = result.message || 'Письмо отправлено.';
+    showToast(result.message || 'Письмо подтверждения отправлено.', 'success');
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось отправить письмо.';
+    showToast(error.message || 'Не удалось отправить письмо.', 'error');
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
