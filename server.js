@@ -861,7 +861,7 @@ bootstrapOwnerAccount();
 
 // BERSERK_INFO_PAGES_V1: public help pages are persisted so the owner can edit them.
 // Seed defaults only for missing slugs; never overwrite existing owner edits.
-db.exec(\`
+db.exec(`
   CREATE TABLE IF NOT EXISTS site_pages (
     slug TEXT PRIMARY KEY,
     category TEXT NOT NULL,
@@ -871,7 +871,7 @@ db.exec(\`
     updated_at INTEGER NOT NULL,
     updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
   );
-\`);
+`);
 const seedInfoPage = db.prepare('INSERT OR IGNORE INTO site_pages(slug,category,title,intro,sections_json,updated_at) VALUES(?,?,?,?,?,?)');
 for (const [slug, page] of Object.entries(DEFAULT_INFO_PAGES)) {
   seedInfoPage.run(slug, page.category, page.title, page.intro, JSON.stringify(page.sections || []), Date.now());
