@@ -2577,7 +2577,8 @@ async function routeApi(req, res, url) {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const requestOrigin = String(req.headers.origin || '');
     const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-    if (!requestOrigin || requestOrigin !== WEBAUTHN_ORIGIN || fetchSite === 'cross-site') {
+    const expectedOrigin = `${bmRequestProtocol(req)}://${req.headers.host}`;
+    if (!requestOrigin || requestOrigin !== expectedOrigin || fetchSite === 'cross-site') {
       return sendJson(res, 403, { error: 'Запрос с другого источника запрещён' });
     }
   }
