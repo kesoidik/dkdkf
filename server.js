@@ -2773,6 +2773,7 @@ async function routeApi(req, res, url) {
   if (pathname === '/api/auth/email-verification/resend' && method === 'POST') {
     requireAuth(user);
     checkRateLimit(req, 'email-verification-resend', 3, 15 * 60_000);
+    checkRateLimit.bySubject('email-verification-resend:' + String(user.id), 3, 15 * 60_000);
     const account = db.prepare('SELECT email,email_verified_at FROM users WHERE id=?').get(user.id);
     if (!account) return sendJson(res, 404, { error: 'Аккаунт не найден.' });
     if (account.email_verified_at) return sendJson(res, 409, { error: 'Этот email уже подтверждён.' });
@@ -2944,6 +2945,7 @@ async function routeApi(req, res, url) {
     checkRateLimit(req, 'password-reset-request', 5, 15 * 60_000);
     const body = await readBody(req, 4_000);
     const email = String(body.email || '').trim().toLowerCase();
+    checkRateLimit.bySubject('password-reset-email:' + hashToken(email), 3, 60 * 60_000);
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254) {
       const account = db.prepare('SELECT id,email,email_verified_at FROM users WHERE email=?').get(email);
       const baseUrl = validAppBaseUrl();
