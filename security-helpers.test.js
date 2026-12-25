@@ -127,3 +127,12 @@ test('SQL statements only interpolate prebuilt filter clauses into prepared SQL'
   assert.match(server, /params\.push\(\.\.\.networks\)/);
   assert.match(server, /const where = clauses\.length \? ' WHERE ' \+ clauses\.join\(' AND '\) : ''/);
 });
+
+
+test('session, client and guest cookies default to Secure unless explicitly disabled', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const securePolicy = "process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE !== 'false'";
+  assert.equal(server.split(securePolicy).length - 1, 3);
+});
