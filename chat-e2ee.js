@@ -348,6 +348,23 @@
     return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').match(/.{1,4}/g).join(' ');
   }
 
+
+  async function fingerprintIdentityBundle(bundle, cryptoImpl) {
+    const crypto = getCrypto(cryptoImpl);
+    const normalize = value => {
+      if (!value || value.kty !== 'EC' || value.crv !== 'P-256' || !value.x || !value.y) {
+        throw new Error('В комплекте E2EE отсутствует корректный открытый ключ.');
+      }
+      return { kty: 'EC', crv: 'P-256', x: value.x, y: value.y };
+    };
+    const canonical = JSON.stringify({
+      encryptionKey: normalize(bundle?.encryptionKey),
+      signingKey: normalize(bundle?.signingKey)
+    });
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', textEncoder.encode(canonical)));
+    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('').match(/.{1,4}/g).join(' ');
+  }
+
   return {
     VERSION,
     ALGORITHM,
@@ -358,6 +375,7 @@
     restoreIdentityKeyPair,
     encryptMessage,
     decryptMessage,
-    fingerprint
+    fingerprint,
+    fingerprintIdentityBundle
   };
 });
