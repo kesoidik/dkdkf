@@ -2633,7 +2633,11 @@ async function routeApi(req, res, url) {
     }
   }
 
-  if (pathname === '/api/health' && method === 'GET') return sendJson(res, 200, { ok: true, database: 'sqlite' });
+  if (pathname === '/api/health' && method === 'GET') {
+    const health = db.prepare('SELECT 1 AS ok').get();
+    if (Number(health?.ok) !== 1) throw Object.assign(new Error('Database unavailable'), { status: 503 });
+    return sendJson(res, 200, { ok: true, database: 'sqlite' });
+  }
 
   if (pathname === '/api/auth/me' && method === 'GET') return sendJson(res, 200, { user: publicUser(user) });
 
@@ -4558,6 +4562,10 @@ async function routeApi(req, res, url) {
 const PUBLIC_INFO_ROUTES = new Set(['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners']);
 
 function serveStatic(req, res, url) {
+  if (!['GET', 'HEAD'].includes(req.method || 'GET')) {
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
+    return res.end('Method not allowed');
+  }
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); }
   catch {
@@ -4604,26 +4612,31 @@ function serveStatic(req, res, url) {
     }
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(fullPath).toLowerCase()] || 'application/octet-stream',
+      'Content-Length': data.length,
       'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Referrer-Policy': 'no-referrer',
       'X-Frame-Options': 'DENY',
       'Cache-Control': path.extname(fullPath).toLowerCase() === '.html' ? 'no-cache' : 'public, max-age=3600'
     });
-    res.end(data);
+    res.end(req.method === 'HEAD' ? undefined : data);
   });
 }
 const server = http.createServer(async (req, res) => {
+  // Set baseline protections before rate limiting so rejection responses are protected too.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Origin-Agent-Cluster', '?1');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-attr 'none'; script-src-elem 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https://fonts.gstatic.com https:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests");
   try {
     checkRateLimit(req, 'http-global', 600, 60_000);
   } catch (error) {
     sendJson(res, 429, { error: error.message || 'Слишком много запросов. Попробуйте позже.' }, { 'Retry-After': String(error.retryAfterSeconds || 60) });
     return;
   }
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-attr 'none'; script-src-elem 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https://fonts.gstatic.com https:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests");
   const productionMode = process.env.NODE_ENV === 'production' || Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN || '').trim());
   const secureRequest = bmRequestProtocol(req) === 'https';
   const localLoopbackRequest = bmIsLocalLoopbackRequest(req);
