@@ -146,3 +146,12 @@ test('Railway public-domain presence enables production HTTPS enforcement', () =
   assert.match(server, /if \(productionMode && !secureRequest && !localLoopbackRequest\)/);
   assert.match(server, /if \(productionMode && secureRequest\) res\.setHeader\('Strict-Transport-Security'/);
 });
+
+
+test('seller ownership migration waits until owner bootstrap has completed', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /ownerBootstrapPromise\.then\(\(\) => \{\s*ensureProductSellerOwnership\(\);\s*server\.listen/);
+  assert.doesNotMatch(server, /\}\nensureProductSellerOwnership\(\);\nfunction sellerDisplayName/);
+});
