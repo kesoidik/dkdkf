@@ -170,10 +170,140 @@ function validateChatAttachment(raw, index = 0) {
   return { name, mime, buffer };
 }
 
+
+/**
+ * Scan a raw upload using ClamAV clamd's INSTREAM protocol.
+ *
+ * The TCP endpoint must be reachable only over a trusted private network.
+ * ClamD does not authenticate TCP clients; never expose its port publicly.
+ */
+async function scanBufferWithClamAV(buffer, options = {}) {
+  if (!Buffer.isBuffer(buffer)) {
+    throw Object.assign(new TypeError('ClamAV scanner requires a Buffer'), { status: 400, code: 'INVALID_SCAN_BUFFER' });
+  }
+
+  const host = String(options.host ?? process.env.CLAMAV_HOST ?? '').trim();
+  const requiredValue = options.required ?? /^(1|true|yes)$/i.test(String(process.env.CLAMAV_REQUIRED || '').trim());
+  const maxBytes = Number(options.maxBytes || 32 * 1024 * 1024);
+
+  if (!host) {
+    if (requiredValue) {
+      throw Object.assign(new Error('Проверка файла временно недоступна. Повторите попытку позже.'), {
+        status: 503,
+        code: 'CLAMAV_NOT_CONFIGURED'
+      });
+    }
+    return { status: 'skipped', reason: 'scanner_not_configured' };
+  }
+
+  if (host.length > 253 || /\s|[/\\]/.test(host)) {
+    throw Object.assign(new Error('Некорректная конфигурация антивирусного сканера.'), {
+      status: 503,
+      code: 'CLAMAV_INVALID_HOST'
+    });
+  }
+  if (!buffer.length) return { status: 'clean', engine: 'clamd' };
+  if (buffer.length > maxBytes) {
+    throw Object.assign(new Error('Файл превышает лимит антивирусной проверки.'), {
+      status: 413,
+      code: 'CLAMAV_STREAM_TOO_LARGE'
+    });
+  }
+
+  const port = Number(options.port ?? process.env.CLAMAV_PORT ?? 3310);
+  const timeoutMs = Math.max(1000, Math.min(60_000, Number(options.timeoutMs ?? process.env.CLAMAV_TIMEOUT_MS ?? 15_000)));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw Object.assign(new Error('Некорректный порт антивирусного сканера.'), {
+      status: 503,
+      code: 'CLAMAV_INVALID_PORT'
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host, port });
+    socket.setNoDelay(true);
+    socket.setTimeout(timeoutMs);
+    let response = Buffer.alloc(0);
+    let settled = false;
+
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const scannerUnavailable = code => Object.assign(
+      new Error('Проверка файла временно недоступна. Повторите попытку позже.'),
+      { status: 503, code }
+    );
+
+    const consumeResponse = (allowPartial = false) => {
+      const nulIndex = response.indexOf(0);
+      const newlineIndex = response.indexOf(10);
+      const terminators = [nulIndex, newlineIndex].filter(index => index >= 0);
+      if (!terminators.length && !allowPartial) return false;
+      const endIndex = terminators.length ? Math.min(...terminators) : response.length;
+      const result = response.subarray(0, endIndex).toString('utf8').trim();
+      if (/\bFOUND\s*$/i.test(result)) {
+        finish(Object.assign(
+          new Error('Файл заблокирован: обнаружена вредоносная сигнатура.'),
+          { status: 422, code: 'MALWARE_DETECTED' }
+        ));
+        return true;
+      }
+      if (/\bOK\s*$/i.test(result)) {
+        finish(null, { status: 'clean', engine: 'clamd' });
+        return true;
+      }
+      finish(scannerUnavailable('CLAMAV_INVALID_RESPONSE'));
+      return true;
+    };
+
+    socket.once('connect', () => {
+      try {
+        socket.write(Buffer.from('zINSTREAM\\0', 'ascii'));
+        const chunkSize = 64 * 1024;
+        for (let offset = 0; offset < buffer.length; offset += chunkSize) {
+          const chunk = buffer.subarray(offset, Math.min(buffer.length, offset + chunkSize));
+          const header = Buffer.allocUnsafe(4);
+          header.writeUInt32BE(chunk.length, 0);
+          socket.write(header);
+          socket.write(chunk);
+        }
+        // A zero-length chunk terminates INSTREAM. Half-close the write side;
+        // the scanner can still return its NUL-terminated response.
+        socket.end(Buffer.from([0, 0, 0, 0]));
+      } catch {
+        finish(scannerUnavailable('CLAMAV_STREAM_FAILED'));
+      }
+    });
+
+    socket.on('data', chunk => {
+      if (settled) return;
+      response = Buffer.concat([response, chunk]);
+      if (response.length > 8192) {
+        finish(scannerUnavailable('CLAMAV_RESPONSE_TOO_LARGE'));
+        return;
+      }
+      consumeResponse(false);
+    });
+    socket.once('timeout', () => finish(scannerUnavailable('CLAMAV_TIMEOUT')));
+    socket.once('error', () => finish(scannerUnavailable('CLAMAV_CONNECTION_FAILED')));
+    socket.once('end', () => {
+      if (!settled) consumeResponse(true);
+    });
+    socket.once('close', () => {
+      if (!settled) finish(scannerUnavailable('CLAMAV_CONNECTION_CLOSED'));
+    });
+  });
+}
+
 module.exports = {
   resolveWebAuthnConfig,
   normalizeIp,
   resolveClientIp,
   createPersistentRateLimiter,
-  validateChatAttachment
+  validateChatAttachment,
+  scanBufferWithClamAV
 };
