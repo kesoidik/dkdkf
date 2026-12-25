@@ -80,7 +80,7 @@ function createPersistentRateLimiter(db, { railwayEdge = false, trustedProxyIps 
 
   function consume(bucketKey, max, windowMs) {
     const now = Date.now();
-    const row = upsert.get(bucketKey, now + windowMs, now, now, now, now);
+    const row = upsert.get(bucketKey, now + windowMs, now, now, now);
     const count = Number(row && row.count || 0);
     operations++;
     if (operations >= 128) {
