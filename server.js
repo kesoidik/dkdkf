@@ -943,18 +943,18 @@ function cookieValue(req, name) {
   return '';
 }
 function sessionCookie(token, maxAge) {
-  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
+  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE !== 'false';
   return `bm_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 
 // BERSERK_BROWSER_CLIENTS_V1: a browser marker is for connection recognition only,
 // never an authentication credential or a replacement for bm_session.
 function browserClientCookie(token, maxAge = 365 * 86400) {
-  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
+  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE !== 'false';
   return `bm_client=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 function guestCookie(token, maxAge = 365 * 86400) {
-  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
+  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE !== 'false';
   return `bm_guest=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 function hashToken(token) {
