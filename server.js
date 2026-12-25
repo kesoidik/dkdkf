@@ -12,6 +12,7 @@ const { canonicalBalanceAtomic, randomIncrementAtomic, normalizeDecimalInput } =
 const DEFAULT_INFO_PAGES = require('./info-pages-defaults');
 const { normalizeInfoPagePayload } = require('./site-pages');
 const { resolveWebAuthnConfig, createPersistentRateLimiter, validateChatAttachment, scanBufferIfConfigured } = require('./security-helpers');
+const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptTotpSecretWithKey } = require('./totp-crypto');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -745,17 +746,10 @@ function totpEncryptionKey() {
   return key;
 }
 function encryptTotpSecret(secret) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', totpEncryptionKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(String(secret), 'utf8'), cipher.final()]);
-  return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join(':');
+  return encryptTotpSecretWithKey(secret, totpEncryptionKey());
 }
 function decryptTotpSecret(payload) {
-  const parts = String(payload || '').split(':');
-  if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('Invalid encrypted TOTP secret');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', totpEncryptionKey(), Buffer.from(parts[1], 'base64url'));
-  decipher.setAuthTag(Buffer.from(parts[2], 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(parts[3], 'base64url')), decipher.final()]).toString('utf8');
+  return decryptTotpSecretWithKey(payload, totpEncryptionKey());
 }
 function base32Encode(buffer) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
