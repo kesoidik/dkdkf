@@ -2521,7 +2521,9 @@ async function routeApi(req, res, url) {
   if (user && !deviceBindingBootstrapPaths.has(pathname) && !publicInfoRead) {
     const chatUploadRequest = pathname.startsWith('/api/chats/') && method === 'POST';
     const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
-    const rawBodyLimit = chatUploadRequest ? 14 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
+    const reviewMediaUpload = /^\/api\/products\/\d+\/reviews$/.test(pathname) && method === 'POST';
+    const productImageUpload = (pathname === '/api/products' && method === 'POST') || (/^\/api\/products\/\d+$/.test(pathname) && method === 'PUT');
+    const rawBodyLimit = reviewMediaUpload ? 36_000_000 : chatUploadRequest ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
     const rawRequestBody = await bmCaptureRawRequestBody(req, rawBodyLimit);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
