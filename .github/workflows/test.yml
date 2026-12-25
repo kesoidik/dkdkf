@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/community-marketplace-sellers, security-hardening-usability-20261225, security-scans-20261225]
+    branches: [main, feature/community-marketplace-sellers, security-hardening-usability-20261225]
   schedule:
     - cron: '17 3 * * 1'
 
