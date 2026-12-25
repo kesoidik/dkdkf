@@ -300,3 +300,20 @@ test('browser code is protected by an enforced CSP without inline script handler
   assert.ok(app.includes('data-bm-hide-on-error'));
   assert.doesNotMatch(app, /\son(?:click|error|load|submit|change|input)\s*=/i);
 });
+
+
+test('order creation is rate-limited and production dependency audit can fail CI', () => {
+  const server = read('server.js');
+  const workflow = read('.github/workflows/test.yml');
+  const orderStart = server.indexOf("if (pathname === '/api/orders' && method === 'POST') {");
+  assert.ok(orderStart >= 0, 'order creation route must exist');
+  const orderHandler = server.slice(orderStart, orderStart + 650);
+  assert.match(orderHandler, /checkRateLimit\(req, 'orders-create', 30, 60_000\)/,
+    'guest and authenticated order creation must have an IP-based limit');
+  assert.match(orderHandler, /checkRateLimit\.bySubject\('orders-create-user:' \+ String\(user\.id\), 15, 60_000\)/,
+    'authenticated order creation must also have an account-based limit');
+  assert.match(workflow, /npm audit --omit=dev --audit-level=high/,
+    'high-severity production dependency advisories must fail CI');
+  assert.doesNotMatch(workflow, /npm audit[^\n]*\|\|\s*true/,
+    'the dependency audit must not swallow a failing exit code');
+});
