@@ -1,0 +1,277 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
+
+test('server and browser application parse as JavaScript', () => {
+  for (const file of ['server.js','app.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
+});
+test('HTML loads frontend assets and has unique static IDs', () => {
+  const html = read('index.html');
+  assert.ok(html.includes('<html lang="ru">'));
+  assert.ok(html.includes('src="app.js?v=20261224-admin-info-editor-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('href="style.css'));
+  const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
+  for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
+  assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
+});
+
+test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
+  const app = read('app.js'), css = read('style.css'), html = read('index.html');
+  const start = app.indexOf('function renderProducts()');
+  const end = app.indexOf('\nfunction getCategoryName', start);
+  const render = app.slice(start, end);
+  assert.ok(render.indexOf('product-service-title') < render.indexOf('product-image'));
+  assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
+  assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
+  assert.ok(render.includes('p.serviceTitle || p.title'));
+  assert.ok(html.includes('id="sellerProductTitle"'));
+  assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+  assert.ok(css.includes('@media (max-width:1023px)'));
+});
+
+test('registration requires a profile name and marketplace sellers resolve the current profile name', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html');
+  assert.ok(server.includes('const displayName = String(body.displayName ??'), 'registration must read a display name');
+  assert.ok(server.includes('display_name,created_at') && server.includes('displayName.length < 2 || displayName.length > 32'), 'registration must validate and persist a mandatory name');
+  assert.ok(server.includes('SELECT u.id, u.email, u.role, u.display_name'), 'authenticated user data must include the current profile name');
+  assert.ok(server.includes('function sellerDisplayName(sellerId)'), 'seller names must be resolved from the users table');
+  assert.ok(server.includes('sellerLabel: sellerDisplayName(sellerId)'), 'product responses must use the live seller profile name');
+  assert.ok(server.includes('currentSellerLabel'), 'order history must use the seller current profile name');
+  assert.ok(server.includes('isCommunitySeller: sellerId !== OWNER_USER_ID'), 'community listing status must not depend on the seller display name');
+  assert.ok(html.includes('id="authDisplayName"') && html.includes('id="authDisplayNameGroup"'), 'signup form must contain the name field');
+  assert.ok(app.includes("...(wasRegister ? { displayName } : {})"), 'signup must submit the profile name');
+  assert.ok(app.includes('Имя пользователя обязательно'), 'profile changes must not clear the required name');
+});
+
+test('Telegram and Steam listings display their official service marks in cards and product details', () => {
+  const app = read('app.js'), css = read('style.css');
+  assert.ok(app.includes('function getProductServiceBrand(product)'), 'missing service-brand detection');
+  assert.ok(app.includes('https://cdn.simpleicons.org/telegram/ffffff'), 'Telegram logo must use a white brand mark');
+  assert.ok(app.includes('https://cdn.simpleicons.org/steam/ffffff'), 'Steam logo must use a white brand mark');
+  assert.ok(app.includes('${getProductImageMarkup(p)}'), 'catalog cards must use service-aware visuals');
+  assert.ok(app.includes('product-modal-service-visual'), 'product details must also show service marks');
+  assert.ok(css.includes('background: #229ED9;') && css.includes('product-brand-icon--steam'), 'service marks must use their brand backgrounds');
+});
+
+
+test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before product names', () => {
+  const app = read('app.js'), css = read('style.css'), html = read('index.html');
+  for (const brand of ['telegram','steam','usdt','valorant','eldenring','cs2','discord']) {
+    assert.ok(app.includes(brand + ': {'), 'missing icon URL for ' + brand);
+    assert.ok(css.includes('product-title-brand--' + brand), 'missing title icon style for ' + brand);
+  }
+  assert.ok(app.includes('https://upload.wikimedia.org/wikipedia/commons/0/01/USDT_Logo.png'), 'USDT must use the green Tether logo');
+  assert.ok(app.includes('https://toppng.com/uploads/preview/valorant-logo-icon-11608279985p9bg0vbcxu.png'), 'Valorant must use its game mark');
+  assert.ok(app.includes("if (brand === 'eldenring')") && css.includes('product-title-brand--eldenring.is-fallback::after'), 'Elden Ring must use a clean, crisp text mark instead of a low-quality remote image');
+  assert.match(css, /\.product-title-brand\s*\{[^}]*width:\s*30px/s, 'main title icons must be slightly larger');
+  assert.match(css, /\.product-title-inline--small \.product-title-brand\s*\{[^}]*width:\s*25px/s, 'compact title icons must be slightly larger');
+  assert.ok(app.includes('https://liquipedia.net/commons/images/archive/6/69/20250102182756%21Counter-Strike_2_gameicon_allmode.png'), 'CS2 must use its game icon');
+  assert.ok(app.includes('https://cdn.simpleicons.org/discord/ffffff'), 'Discord must use its official mark');
+  assert.ok(app.includes("return 'discord'"), 'Discord listings must be detected from their title');
+  assert.ok(!app.includes('getProductServiceIconMarkup'), 'product modals must use the inline title icon helper');
+  assert.ok(app.includes("getProductTitleBrandMarkup(p, 'meta')"), 'catalog cards must show the service icon beside price and seller details');
+  assert.ok(app.includes("getProductTitleMarkup(product, product.title, 'small')"), 'seller and admin lists must also show inline brand icons');
+  assert.ok(app.includes("getProductTitleMarkup(p, p.title, 'modal')"), 'product details must show inline brand icons');
+  const imageHelper = app.slice(app.indexOf('function getProductImageMarkup'), app.indexOf('// ===================== RENDER CATALOG'));
+  assert.ok(!imageHelper.includes('getProductServiceBrand') && !imageHelper.includes('product-title-brand'),
+    'the product image renderer must never manage brand icon state');
+  assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
+    'brand icons must remain separate from image editing');
+  assert.ok(html.includes('20261224-admin-info-editor-v1'), 'frontend asset must be cache-busted');
+});
+
+test('deposit and admin endpoints remain wired to the frontend', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html');
+  for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
+    assert.ok(server.includes(route), 'missing server route ' + route);
+    assert.ok(app.includes(route), 'missing frontend call ' + route);
+  }
+  assert.ok(app.includes('function depositNetworkLabel(network)'), 'missing GRAM display-label helper');
+  assert.ok(app.includes('const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));'), 'buyer history must exclude incoming seller requests');
+  assert.ok(server.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_payment_amount_unique'), 'deposit amount index must be idempotent');
+  assert.ok(server.includes('users_primary_email_not_backup_insert'), 'primary and backup emails must not overlap');
+  assert.ok(!/UNIQUE\s*\(\s*user_id\s*,\s*product_id\s*\)/i.test(server.slice(0, server.indexOf('// BERSERK_DEPOSIT_PAYMENT_AMOUNT_V1:'))), 'reviews must not be unique per user and product');
+  assert.ok(server.includes('order_id TEXT NOT NULL UNIQUE REFERENCES orders(id)'), 'one review per purchase must be enforced by SQLite');
+  assert.ok(server.includes('NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)'), 'review eligibility must exclude purchases already reviewed');
+  assert.ok(server.includes('BERSERK_REVIEW_PER_PURCHASE_V2'), 'existing databases must migrate away from one-review-per-product uniqueness');
+  assert.ok(server.includes('reviewPurchaseFor(user.id,productId)'), 'reviews require an unused completed purchase by the author');
+  assert.ok(server.includes('mp4DurationSeconds(buffer)'), 'MP4 duration must be checked on the server');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS review_media'), 'review media must be stored persistently');
+  assert.ok(app.includes('function loadProductReviews(productId)'), 'product modal must load reviews');
+  assert.ok(app.includes('function submitProductReview(event,productId)'), 'review form must submit through the API');
+  assert.ok(html.includes('id="productReviews"'), 'product modal must include reviews section');
+  assert.ok(server.includes('Buffer.concat(chunks).toString(\'utf8\')'), 'request readers must decode complete UTF-8 buffers');
+  assert.ok(server.includes('BEGIN IMMEDIATE'), 'deposit allocation must be serialized');
+  assert.match(app, /data-deposit-verify/);
+});
+
+test('marketplace catalog uses five desktop columns and ranks sellers by verified reputation and liquidity', () => {
+  const server = read('server.js'), app = read('app.js'), css = read('style.css');
+  assert.ok(server.includes('function sellerMarketplaceSnapshot()'), 'seller metrics must be calculated server-side');
+  assert.ok(server.includes("level='top'") && server.includes("listingLimit=30"), 'top seller level and listing cap must exist');
+  assert.ok(server.includes("level='trusted'") && server.includes("listingLimit=10"), 'trusted seller level and listing cap must exist');
+  assert.ok(server.includes("listingLimit=3"), 'new sellers must be limited to three listings');
+  assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
+  assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
+  assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
+  assert.ok(app.includes("Продавец: <strong>\${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong>"), 'cards must show only the seller label');
+  const cardRender = app.slice(app.indexOf('function renderProducts()'), app.indexOf('\nfunction getCategoryName'));
+  assert.ok(!cardRender.includes('product-reputation'), 'catalog cards must not show seller level or rating badges');
+  assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
+  assert.match(css, /\.products-grid\s*\{[^}]*repeat\(5,minmax\(0,1fr\)\)/, 'desktop catalog must show five cards per row');
+});
+test('native deposit wallets are validated with their recipient address for every supported network', () => {
+  const server = read('server.js');
+  const start = server.indexOf('function cleanDepositWallets(raw) {');
+  const endMarker = '\n}\n// BERSERK_PRODUCT_REVIEWS_V1:';
+  const end = server.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, 'cleanDepositWallets must be available for regression testing');
+  const source = server.slice(start, end + 2).trim();
+  const calls = [];
+  const cleanDepositWallets = new vm.Script('(' + source + ')', { filename: 'cleanDepositWallets' })
+    .runInNewContext({
+      DEPOSIT_NETWORKS: ['SOL', 'ETH', 'BNB', 'TRX', 'TON', 'BASE'],
+      DEPOSIT_ASSETS: ['USDT', 'USDC', 'GRAM', 'TON', 'SOL', 'ETH', 'BNB', 'TRX'],
+      validateWallet: (address, network) => address === 'wallet-' + network,
+      isValidDepositWalletConfig: (network, asset, wallet) => {
+        assert.equal(wallet.address, 'wallet-' + network,
+          'recipient address must be passed to isValidDepositWalletConfig for ' + network + ':' + asset);
+        calls.push(network + ':' + asset);
+        return true;
+      }
+    });
+  const pairs = [
+    ['TON', 'GRAM'], ['TON', 'TON'], ['SOL', 'SOL'], ['TRX', 'TRX'],
+    ['ETH', 'ETH'], ['BNB', 'BNB'], ['BASE', 'ETH']
+  ];
+  const cleaned = cleanDepositWallets(pairs.map(([network, asset]) => ({
+    network, asset, address: 'wallet-' + network
+  })));
+  assert.equal(cleaned.length, pairs.length);
+  assert.deepEqual(calls, pairs.map(([network, asset]) => network + ':' + asset));
+});
+
+test('account dashboard is organized into accessible independent sections', () => {
+  const html = read('index.html');
+  const app = read('app.js');
+  const server = read('server.js');
+  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders'];
+  const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
+  const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(panels, expected, 'account panels must remain in the agreed order');
+  assert.deepEqual(nav, expected, 'every account panel must have one sidebar navigation item');
+  assert.ok(html.includes('class="account-workspace"'), 'account layout must use the section workspace');
+  assert.ok(html.includes('class="account-sidebar"'), 'account sidebar must be present');
+  assert.ok(html.includes('data-account-tab="deposits"'), 'overview shortcuts must open their target section');
+  assert.ok(html.includes('id="accountSessionsPanel"'), 'sessions must have a separate panel');
+  assert.ok(html.includes('id="accountActivityPanel"'), 'security history must have a separate panel');
+  assert.ok(app.includes('function setAccountTab(tab)'), 'account tab switching handler must exist');
+  assert.ok(html.includes('id="sellerProductForm"') && html.includes('id="sellerOrdersList"'), 'seller workspace form and order inbox must exist');
+  assert.ok(server.includes('/api/seller/products') && server.includes("json_extract(o.data,'$.sellerId')"), 'seller listings and seller order scoping must exist');
+  assert.ok(app.includes('function loadSellerWorkspace()') && app.includes('Продавец:'), 'seller workspace and seller label must be rendered');
+  assert.ok(app.includes("setAccountTab(currentUser ? activeAccountTab : 'overview')"), 'account navigation must initialize on login');
+});
+
+test('disabled 2FA and unregistered passkeys never become mandatory for deposits', () => {
+  const server = read('server.js');
+  const app = read('app.js');
+  const depositStart = server.indexOf('// BERSERK_DEPOSITS_V2:');
+  const depositEnd = server.indexOf('// BERSERK_EMAIL_CHANGE_V1:', depositStart);
+  assert.ok(depositStart >= 0 && depositEnd > depositStart, 'deposit handlers must remain isolated');
+  const depositHandlers = server.slice(depositStart, depositEnd);
+  assert.ok(!depositHandlers.includes('consumeTotpOrRecoveryCode'), 'deposit creation, submission and verification must not require TOTP');
+
+  assert.match(server, /const rootPasskeyCount = rootSession && mutatingMethod[\s\S]*?COUNT\(\*\).*?passkeys[\s\S]*?: 0;/,
+    'root WebAuthn protection must be based on actually registered passkeys');
+  assert.match(server, /if \(rootPasskeyCount > 0\) \{[\s\S]*?требуется подтверждение Windows Hello или FIDO2/,
+    'root actions require WebAuthn only when a passkey exists');
+  assert.match(server, /if \(!passkeys\.length\) return sendJson\(res, 200, \{ required: false \}\);/,
+    'root proof options must explicitly report that passkey proof is not required when none are registered');
+  assert.ok(app.includes('if (challengeData.required === false) return null;'),
+    'the browser must skip WebAuthn when the server reports no registered passkey');
+  assert.ok(app.includes('if (proof) headers[\'X-BM-Passkey-Proof\']'),
+    'the browser must attach passkey proof only when a proof was actually requested');
+});
+
+test('2FA fields and passkey recovery request a code only when 2FA is enabled', () => {
+  const html = read('index.html');
+  const app = read('app.js');
+  const server = read('server.js');
+  for (const id of ['accountEmailChangeTotp','accountPasswordTotp','accountLoginLockTotpCode','sessionRenewalTotpCode']) {
+    const field = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'));
+    assert.ok(field, 'missing optional 2FA field ' + id);
+    assert.match(field[0], /data-totp-optional/);
+    assert.match(field[0], /hidden/);
+  }
+  assert.ok(app.includes('function renderOptionalTotpInputs(enabled)'), 'optional 2FA fields must follow the actual account setting');
+  assert.match(app, /if \(currentStatus\.totpEnabled\) \{[\s\S]*?Введите действующий код 2FA/,
+    'passkey recovery prompts for TOTP only when it is enabled');
+  assert.match(server, /if \(Number\(account\.totp_enabled\) === 1\) \{\s*recoveryResult = consumeTotpOrRecoveryCode\(user\.id, totpCode\);/,
+    'passkey recovery verifies TOTP only when enabled');
+  assert.ok(!server.includes('Для безопасного восстановления сначала должна быть включена двухфакторная аутентификация'),
+    'passkey recovery must remain available when TOTP is disabled');
+});
+
+
+test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
+  const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
+  assert.ok(app.includes('Продавец: <strong>'), 'catalog must show the seller label');
+  assert.ok(!app.includes('ID владельца:'), 'catalog must not show the old owner-ID label');
+  assert.ok(app.includes("const serviceTitle = getProductServiceBrandLabel(serviceBrand) || 'Другое';"), 'seller form must persist the selected service label');
+  assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
+  assert.ok(html.includes('id="sellerProductTitle"'), 'seller form must contain the product title field');
+  assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
+  assert.ok(css.includes('@media (max-width:560px)'), 'catalog must adapt to mobile screens');
+});
+
+
+test('site uses a deep navy #080B24 background and has no legacy Berserk video background', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  assert.doesNotMatch(html, /bg-wrapper|bg-video|berserker-bg\.(?:webm|webp)/i, 'legacy video and poster markup must be removed');
+  assert.doesNotMatch(css, /\.bg-(?:wrapper|video|particles|overlay)\b/, 'legacy video background styles must be removed');
+  assert.match(css, /--bg-dark:\s*#080B24\s*;/i, 'the site background variable must use deep navy blue');
+  assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the deep navy background');
+  assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the deep navy background');
+  assert.doesNotMatch(css, /margin:\s*38vh/, 'the catalog must not keep the old video-specific vertical spacing');
+});
+
+
+test('public footer links to every help, seller and community page', () => {
+  const html = read('index.html');
+  const server = read('server.js');
+  const info = read('info-pages-defaults.js');
+  const expectedRoutes = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners'];
+  for (const route of expectedRoutes) {
+    assert.ok(html.includes('href="/' + route + '"'), 'footer is missing /' + route);
+    assert.ok(server.includes("'" + route + "'"), 'static route is not allow-listed: ' + route);
+    assert.ok(info.includes("'" + route + "':"), 'help page content is missing: ' + route);
+  }
+  assert.ok(html.includes('class="site-footer"'), 'main marketplace must include its footer');
+  assert.ok(html.indexOf('class="site-footer"') < html.lastIndexOf('  </main>'), 'footer must stay inside the central marketplace column, above fixed side rails');
+  assert.ok(html.includes('Условия общего пользования'), 'footer must show common usage conditions');
+  assert.ok(html.includes('Политика конфиденциальности'), 'footer must show privacy information');
+});
+test('public information pages are served through a strict route allow-list', () => {
+  const server = read('server.js');
+  assert.ok(server.includes('const PUBLIC_INFO_ROUTES = new Set('));
+  assert.ok(server.includes('if (PUBLIC_INFO_ROUTES.has(infoSlug)) pathname = \'/info.html\';'));
+  assert.ok(server.includes("pathname.charAt(0) === '/'") && server.includes("infoSlug.endsWith('/')"), 'route slug normalization must be valid JavaScript');
+  assert.ok(server.includes("'/info.html', '/info.js', '/info.css'"));
+  const infoHtml = read('info.html');
+  assert.ok(infoHtml.includes('src="/info.js'));
+  assert.ok(infoHtml.includes('href="/info.css'));
+});
+test('privacy and refund information reflect existing Berserk Market behavior', () => {
+  const info = read('info-pages-defaults.js');
+  assert.ok(info.includes('настоящее имя не требуется'));
+  assert.ok(info.includes('email'));
+  assert.ok(info.includes('автоматического арбитража'));
+  assert.ok(info.includes('вручную'));
+  assert.ok(info.includes('псевдоним'));
+});
