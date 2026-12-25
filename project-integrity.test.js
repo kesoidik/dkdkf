@@ -387,7 +387,8 @@ test('passive ZAP baseline is scheduled, manually runnable and does not perform 
   assert.match(workflow, /schedule:/);
   assert.match(workflow, /zaproxy\/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25/);
   assert.match(workflow, /allow_issue_writing: false/);
-  assert.match(workflow, /cmd_options: '-m 2 -I/);
+  assert.match(workflow, /cmd_options: '-m 2 -I'$/m);
+  assert.doesNotMatch(workflow, /-r report\.html|-J report\.json/);
   assert.match(workflow, /dkdkf-production-3190a98f\.up\.railway\.app/);
   assert.match(workflow, /fail_action: false/);
 });
