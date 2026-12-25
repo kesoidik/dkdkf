@@ -2576,6 +2576,19 @@ function renderAdminFinance(data) {
     ['Просмотры страниц за 30 дней',Number(m.pageViews30)||0],
     ['Активные рекламные объявления',Number(m.activeAds)||0]
   ].map(([label,value])=>'<div class="finance-traffic-item"><strong>'+escapeHtml(String(value))+'</strong><span>'+escapeHtml(label)+'</span></div>').join('');
+  const trafficChart=document.getElementById('adminFinanceTrafficChart');
+  if(trafficChart){
+    const rows=Array.isArray(data?.chart)?data.chart:[];
+    const maxTraffic=Math.max(1,...rows.map(day=>Math.max(Number(day.pageViews)||0,Number(day.visitors)||0)));
+    trafficChart.innerHTML=rows.map(day=>{
+      const pageViews=Number(day.pageViews)||0,visitors=Number(day.visitors)||0;
+      const h1=Math.max(1,Math.round(pageViews/maxTraffic*116)),h2=Math.max(1,Math.round(visitors/maxTraffic*116));
+      const date=String(day.date||'').slice(5).split('-').reverse().join('.');
+      return '<div class="finance-chart-day" title="'+escapeHtml(day.date+' · просмотры '+pageViews+' · посетители '+visitors)+'">'+
+        '<div class="finance-chart-bars"><span class="finance-chart-pageviews" style="height:'+h1+'px"></span><span class="finance-chart-visitors" style="height:'+h2+'px"></span></div>'+
+        '<small>'+escapeHtml(date)+'</small></div>';
+    }).join('');
+  }
   if(chart){
     const rows=Array.isArray(data?.chart)?data.chart:[];
     const max=Math.max(1,...rows.map(day=>Math.max(Number(day.turnoverRub)||0,(Number(day.commissionRub)||0)+(Number(day.donationsRub)||0)+(Number(day.advertisingRub)||0))));
