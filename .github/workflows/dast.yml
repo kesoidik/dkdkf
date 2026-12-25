@@ -29,4 +29,4 @@ jobs:
           allow_issue_writing: false
           fail_action: false
           artifact_name: 'berserk-market-zap-baseline'
-          cmd_options: '-m 2 -I -r report.html -J report.json'
+          cmd_options: '-m 2 -I'
