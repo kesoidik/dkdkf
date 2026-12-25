@@ -1,0 +1,187 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
+
+test('server and browser application parse as JavaScript', () => {
+  for (const file of ['server.js','app.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
+});
+test('HTML loads frontend assets and has unique static IDs', () => {
+  const html = read('index.html');
+  assert.ok(html.includes('<html lang="ru">'));
+  assert.ok(html.includes('src="app.js?v=20261221-playerok-catalog-cards"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('href="style.css'));
+  const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
+  for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
+  assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
+});
+
+test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
+  const app = read('app.js'), css = read('style.css'), html = read('index.html');
+  const start = app.indexOf('function renderProducts()');
+  const end = app.indexOf('\nfunction getCategoryName', start);
+  const render = app.slice(start, end);
+  assert.ok(render.indexOf('product-service-title') < render.indexOf('product-image'));
+  assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
+  assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
+  assert.ok(render.includes('p.serviceTitle || p.title'));
+  assert.ok(html.includes('id="sellerProductServiceTitle"'));
+  assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
+  assert.ok(css.includes('@media (max-width:1023px)'));
+});
+test('deposit and admin endpoints remain wired to the frontend', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html');
+  for (const route of ['/api/deposits','/api/admin/deposits','/api/admin/users','/api/admin/audit']) {
+    assert.ok(server.includes(route), 'missing server route ' + route);
+    assert.ok(app.includes(route), 'missing frontend call ' + route);
+  }
+  assert.ok(app.includes('function depositNetworkLabel(network)'), 'missing GRAM display-label helper');
+  assert.ok(app.includes('const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));'), 'buyer history must exclude incoming seller requests');
+  assert.ok(server.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_payment_amount_unique'), 'deposit amount index must be idempotent');
+  assert.ok(server.includes('users_primary_email_not_backup_insert'), 'primary and backup emails must not overlap');
+  assert.ok(!/UNIQUE\s*\(\s*user_id\s*,\s*product_id\s*\)/i.test(server.slice(0, server.indexOf('// BERSERK_DEPOSIT_PAYMENT_AMOUNT_V1:'))), 'reviews must not be unique per user and product');
+  assert.ok(server.includes('order_id TEXT NOT NULL UNIQUE REFERENCES orders(id)'), 'one review per purchase must be enforced by SQLite');
+  assert.ok(server.includes('NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)'), 'review eligibility must exclude purchases already reviewed');
+  assert.ok(server.includes('BERSERK_REVIEW_PER_PURCHASE_V2'), 'existing databases must migrate away from one-review-per-product uniqueness');
+  assert.ok(server.includes('reviewPurchaseFor(user.id,productId)'), 'reviews require an unused completed purchase by the author');
+  assert.ok(server.includes('mp4DurationSeconds(buffer)'), 'MP4 duration must be checked on the server');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS review_media'), 'review media must be stored persistently');
+  assert.ok(app.includes('function loadProductReviews(productId)'), 'product modal must load reviews');
+  assert.ok(app.includes('function submitProductReview(event,productId)'), 'review form must submit through the API');
+  assert.ok(html.includes('id="productReviews"'), 'product modal must include reviews section');
+  assert.ok(server.includes('Buffer.concat(chunks).toString(\'utf8\')'), 'request readers must decode complete UTF-8 buffers');
+  assert.ok(server.includes('BEGIN IMMEDIATE'), 'deposit allocation must be serialized');
+  assert.match(app, /data-deposit-verify/);
+});
+
+test('marketplace catalog uses five desktop columns and ranks sellers by verified reputation and liquidity', () => {
+  const server = read('server.js'), app = read('app.js'), css = read('style.css');
+  assert.ok(server.includes('function sellerMarketplaceSnapshot()'), 'seller metrics must be calculated server-side');
+  assert.ok(server.includes("level='top'") && server.includes("listingLimit=30"), 'top seller level and listing cap must exist');
+  assert.ok(server.includes("level='trusted'") && server.includes("listingLimit=10"), 'trusted seller level and listing cap must exist');
+  assert.ok(server.includes("listingLimit=3"), 'new sellers must be limited to three listings');
+  assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
+  assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
+  assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
+  assert.ok(app.includes('product-reputation') && app.includes('sellerLevelLabel'), 'cards must display seller level and reputation');
+  assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
+  assert.match(css, /\.products-grid\s*\{[^}]*repeat\(5,minmax\(0,1fr\)\)/, 'desktop catalog must show five cards per row');
+});
+test('native deposit wallets are validated with their recipient address for every supported network', () => {
+  const server = read('server.js');
+  const start = server.indexOf('function cleanDepositWallets(raw) {');
+  const endMarker = '\n}\n// BERSERK_PRODUCT_REVIEWS_V1:';
+  const end = server.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, 'cleanDepositWallets must be available for regression testing');
+  const source = server.slice(start, end + 2).trim();
+  const calls = [];
+  const cleanDepositWallets = new vm.Script('(' + source + ')', { filename: 'cleanDepositWallets' })
+    .runInNewContext({
+      DEPOSIT_NETWORKS: ['SOL', 'ETH', 'BNB', 'TRX', 'TON', 'BASE'],
+      DEPOSIT_ASSETS: ['USDT', 'USDC', 'GRAM', 'TON', 'SOL', 'ETH', 'BNB', 'TRX'],
+      validateWallet: (address, network) => address === 'wallet-' + network,
+      isValidDepositWalletConfig: (network, asset, wallet) => {
+        assert.equal(wallet.address, 'wallet-' + network,
+          'recipient address must be passed to isValidDepositWalletConfig for ' + network + ':' + asset);
+        calls.push(network + ':' + asset);
+        return true;
+      }
+    });
+  const pairs = [
+    ['TON', 'GRAM'], ['TON', 'TON'], ['SOL', 'SOL'], ['TRX', 'TRX'],
+    ['ETH', 'ETH'], ['BNB', 'BNB'], ['BASE', 'ETH']
+  ];
+  const cleaned = cleanDepositWallets(pairs.map(([network, asset]) => ({
+    network, asset, address: 'wallet-' + network
+  })));
+  assert.equal(cleaned.length, pairs.length);
+  assert.deepEqual(calls, pairs.map(([network, asset]) => network + ':' + asset));
+});
+
+test('account dashboard is organized into accessible independent sections', () => {
+  const html = read('index.html');
+  const app = read('app.js');
+  const server = read('server.js');
+  const expected = ['overview','deposits','profile','security','sessions','activity','listings','orders'];
+  const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
+  const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(panels, expected, 'account panels must remain in the agreed order');
+  assert.deepEqual(nav, expected, 'every account panel must have one sidebar navigation item');
+  assert.ok(html.includes('class="account-workspace"'), 'account layout must use the section workspace');
+  assert.ok(html.includes('class="account-sidebar"'), 'account sidebar must be present');
+  assert.ok(html.includes('data-account-tab="deposits"'), 'overview shortcuts must open their target section');
+  assert.ok(html.includes('id="accountSessionsPanel"'), 'sessions must have a separate panel');
+  assert.ok(html.includes('id="accountActivityPanel"'), 'security history must have a separate panel');
+  assert.ok(app.includes('function setAccountTab(tab)'), 'account tab switching handler must exist');
+  assert.ok(html.includes('id="sellerProductForm"') && html.includes('id="sellerOrdersList"'), 'seller workspace form and order inbox must exist');
+  assert.ok(server.includes('/api/seller/products') && server.includes("json_extract(o.data,'$.sellerId')"), 'seller listings and seller order scoping must exist');
+  assert.ok(app.includes('function loadSellerWorkspace()') && app.includes('Продавец:'), 'seller workspace and seller label must be rendered');
+  assert.ok(app.includes("setAccountTab(currentUser ? activeAccountTab : 'overview')"), 'account navigation must initialize on login');
+});
+
+test('disabled 2FA and unregistered passkeys never become mandatory for deposits', () => {
+  const server = read('server.js');
+  const app = read('app.js');
+  const depositStart = server.indexOf('// BERSERK_DEPOSITS_V2:');
+  const depositEnd = server.indexOf('// BERSERK_EMAIL_CHANGE_V1:', depositStart);
+  assert.ok(depositStart >= 0 && depositEnd > depositStart, 'deposit handlers must remain isolated');
+  const depositHandlers = server.slice(depositStart, depositEnd);
+  assert.ok(!depositHandlers.includes('consumeTotpOrRecoveryCode'), 'deposit creation, submission and verification must not require TOTP');
+
+  assert.match(server, /const rootPasskeyCount = rootSession && mutatingMethod[\s\S]*?COUNT\(\*\).*?passkeys[\s\S]*?: 0;/,
+    'root WebAuthn protection must be based on actually registered passkeys');
+  assert.match(server, /if \(rootPasskeyCount > 0\) \{[\s\S]*?требуется подтверждение Windows Hello или FIDO2/,
+    'root actions require WebAuthn only when a passkey exists');
+  assert.match(server, /if \(!passkeys\.length\) return sendJson\(res, 200, \{ required: false \}\);/,
+    'root proof options must explicitly report that passkey proof is not required when none are registered');
+  assert.ok(app.includes('if (challengeData.required === false) return null;'),
+    'the browser must skip WebAuthn when the server reports no registered passkey');
+  assert.ok(app.includes('if (proof) headers[\'X-BM-Passkey-Proof\']'),
+    'the browser must attach passkey proof only when a proof was actually requested');
+});
+
+test('2FA fields and passkey recovery request a code only when 2FA is enabled', () => {
+  const html = read('index.html');
+  const app = read('app.js');
+  const server = read('server.js');
+  for (const id of ['accountEmailChangeTotp','accountPasswordTotp','accountLoginLockTotpCode','sessionRenewalTotpCode']) {
+    const field = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'));
+    assert.ok(field, 'missing optional 2FA field ' + id);
+    assert.match(field[0], /data-totp-optional/);
+    assert.match(field[0], /hidden/);
+  }
+  assert.ok(app.includes('function renderOptionalTotpInputs(enabled)'), 'optional 2FA fields must follow the actual account setting');
+  assert.match(app, /if \(currentStatus\.totpEnabled\) \{[\s\S]*?Введите действующий код 2FA/,
+    'passkey recovery prompts for TOTP only when it is enabled');
+  assert.match(server, /if \(Number\(account\.totp_enabled\) === 1\) \{\s*recoveryResult = consumeTotpOrRecoveryCode\(user\.id, totpCode\);/,
+    'passkey recovery verifies TOTP only when enabled');
+  assert.ok(!server.includes('Для безопасного восстановления сначала должна быть включена двухфакторная аутентификация'),
+    'passkey recovery must remain available when TOTP is disabled');
+});
+
+
+test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
+  const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
+  assert.ok(app.includes('ID владельца:'), 'catalog must show the seller owner ID');
+  assert.ok(app.includes('sellerProductServiceTitle'), 'seller form must edit service title');
+  assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
+  assert.ok(html.includes('id="sellerProductServiceTitle"'), 'seller form must contain service title field');
+  assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
+  assert.ok(css.includes('@media (max-width:560px)'), 'catalog must adapt to mobile screens');
+});
+
+
+test('site uses a solid #3914AF background and has no legacy Berserk video background', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  assert.doesNotMatch(html, /bg-wrapper|bg-video|berserker-bg\.(?:webm|webp)/i, 'legacy video and poster markup must be removed');
+  assert.doesNotMatch(css, /\.bg-(?:wrapper|video|particles|overlay)\b/, 'legacy video background styles must be removed');
+  assert.match(css, /--bg-dark:\s*#3914AF\s*;/i, 'the site background variable must use the requested blue');
+  assert.match(css, /html\s*\{\s*background:\s*var\(--bg-dark\);\s*\}/, 'the document canvas must use the blue background');
+  assert.match(css, /body\s*\{[^}]*background:\s*var\(--bg-dark\);/s, 'the whole page must use the blue background');
+  assert.doesNotMatch(css, /margin:\s*38vh/, 'the catalog must not keep the old video-specific vertical spacing');
+});
