@@ -2511,7 +2511,6 @@ async function verifyTonOrder(order) {
 }
 
 async function routeApi(req, res, url) {
-  checkRateLimit(req, 'api-global', 600, 60_000);
   const method = req.method || 'GET';
   const pathname = url.pathname;
   const user = getUser(req);
@@ -4608,6 +4607,12 @@ function serveStatic(req, res, url) {
   });
 }
 const server = http.createServer(async (req, res) => {
+  try {
+    checkRateLimit(req, 'http-global', 600, 60_000);
+  } catch (error) {
+    sendJson(res, 429, { error: error.message || 'Слишком много запросов. Попробуйте позже.' }, { 'Retry-After': String(error.retryAfterSeconds || 60) });
+    return;
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
