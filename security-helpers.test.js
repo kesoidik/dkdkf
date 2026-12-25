@@ -105,7 +105,7 @@ test('all API traffic has a persistent global ceiling and unsafe mutations requi
   const fs = require('node:fs');
   const path = require('node:path');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-  assert.match(server, /checkRateLimit\(req, 'api-global', 600, 60_000\)/);
+  assert.match(server, /checkRateLimit\(req, 'http-global', 600, 60_000\)/);
   assert.match(server, /requestOrigin !== WEBAUTHN_ORIGIN/);
   assert.match(server, /fetchSite === 'cross-site'/);
   assert.match(server, /'Retry-After'/);
