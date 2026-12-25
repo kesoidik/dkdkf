@@ -402,3 +402,13 @@ test('E2EE crypto tests run but production chat UI is not switched on prematurel
   assert.match(roadmap, /recovery-файл/);
   assert.match(roadmap, /ClamAV не может просканировать зашифрованное вложение/);
 });
+
+
+test('full-history Gitleaks secret scanner is pinned and redacts findings', () => {
+  const workflow = read('.github/workflows/secrets.yml');
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /schedule:/);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /ghcr\.io\/gitleaks\/gitleaks:v8\.30\.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f/);
+  assert.match(workflow, /git --redact --exit-code 1 --log-opts="--all"/);
+});
