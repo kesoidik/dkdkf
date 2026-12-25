@@ -2810,3 +2810,6 @@ select {
 }
 .finance-traffic-item strong { font-size:1.35rem; font-variant-numeric:tabular-nums; }
 .finance-traffic-item span { color:var(--text-muted); font-size:.77rem; }
+
+.finance-chart-pageviews { background:var(--accent); }
+.finance-chart-visitors { background:#a78bfa; }
