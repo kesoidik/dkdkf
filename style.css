@@ -2673,6 +2673,17 @@ select {
 .seller-withdraw-box .form-row { display:grid;grid-template-columns:1fr 2fr;gap:10px; }
 .seller-withdraw-box input,.seller-withdraw-box select { width:100%; }
 .seller-withdraw-history { margin-top:20px; }
+.seller-balance-history { margin-top:20px;padding:14px;border:1px solid var(--border);border-radius:11px;background:var(--surface-raised); }
+.seller-balance-history h3 { margin:0 0 7px;font-size:1rem; }
+.seller-ledger-row { display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:11px 0;border-bottom:1px solid var(--border); }
+.seller-ledger-row:last-child { border-bottom:0; }
+.seller-ledger-main { display:grid;gap:4px;min-width:0; }
+.seller-ledger-main strong { font-size:.88rem; }
+.seller-ledger-main small { color:var(--text-muted);font-size:.72rem;overflow-wrap:anywhere; }
+.seller-ledger-amount { white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.88rem; }
+.seller-ledger-amount.is-positive { color:var(--success); }
+.seller-ledger-amount.is-negative { color:var(--text-muted); }
+
 .seller-withdraw-row { display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--border); }
 .seller-withdraw-row>div { display:grid;gap:4px;min-width:0; }
 .seller-withdraw-row span,.seller-withdraw-row small { color:var(--text-muted);font-size:.72rem;overflow-wrap:anywhere; }
