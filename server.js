@@ -905,6 +905,30 @@ for (const [slug, page] of Object.entries(DEFAULT_INFO_PAGES)) {
   seedInfoPage.run(slug, page.category, page.title, page.intro, JSON.stringify(page.sections || []), Date.now());
 }
 
+// BERSERK_FEES_POLICY_COPY_V1: append missing required policy sections without
+// overwriting any owner-edited page text already stored in the database.
+const requiredPolicyHeadings = {
+  faq: ['Какая комиссия рассчитывается?','Возвращается ли комиссия?'],
+  'seller-rules': ['Комиссия и выплата продавцу','Невозвратность комиссии'],
+  refunds: ['Комиссия площадки'],
+  terms: ['Комиссия и расчёты'],
+  privacy: ['Аналитика посещений']
+};
+for (const [slug, headings] of Object.entries(requiredPolicyHeadings)) {
+  const row = db.prepare('SELECT sections_json FROM site_pages WHERE slug=?').get(slug);
+  if (!row) continue;
+  let sections = [];
+  try { sections = JSON.parse(row.sections_json || '[]'); } catch {}
+  if (!Array.isArray(sections)) sections = [];
+  const existing = new Set(sections.map(section => String(section?.heading || '').trim().toLowerCase()));
+  const required = (DEFAULT_INFO_PAGES[slug]?.sections || []).filter(section => headings.includes(section.heading));
+  const missing = required.filter(section => !existing.has(String(section.heading || '').trim().toLowerCase()));
+  if (missing.length) {
+    db.prepare('UPDATE site_pages SET sections_json=?,updated_at=? WHERE slug=?')
+      .run(JSON.stringify([...sections, ...missing]), Date.now(), slug);
+  }
+}
+
 // BERSERK_MARKETPLACE_SELLERS_V1
 function resolveProductSellerId(value) {
   const id = Number(value);
@@ -4642,7 +4666,7 @@ async function routeApi(req, res, url) {
         if(next.buyerConfirmed&&next.sellerConfirmed){
           const split=calculateCommissionSplit(Number(next.rubAmount).toFixed(2),PLATFORM_COMMISSION_BPS);
           createBalanceLedgerEntry(Number(next.sellerId),'RUB',BigInt(split.sellerNetAtomic),'escrow_release',orderId);
-          recordPlatformFinanceEntry('commission','RUB',BigInt(split.commissionAtomic),orderId,`Комиссия 3% по сделке ${orderId}`,null,
+          if(BigInt(split.commissionAtomic)>0n)recordPlatformFinanceEntry('commission','RUB',BigInt(split.commissionAtomic),orderId,`Комиссия 3% по сделке ${orderId}`,null,
             {orderId,sellerId:Number(next.sellerId),grossRub:split.grossRub,commissionBps:PLATFORM_COMMISSION_BPS,sellerNetRub:split.sellerNetRub});
           next.commissionRateBps=PLATFORM_COMMISSION_BPS;next.commissionAmount=split.commissionRub;next.sellerNetAmount=split.sellerNetRub;
           next.status='completed';next.escrowStatus='released';next.completedAt=now;
