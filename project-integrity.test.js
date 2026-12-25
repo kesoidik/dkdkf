@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261225-csp-hardening-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261225-security-hardening-v2"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -81,7 +81,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261225-csp-hardening-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261225-security-hardening-v2'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -294,7 +294,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
-  assert.ok(html.includes('app.js?v=20261225-csp-hardening-v1'));
+  assert.ok(html.includes('app.js?v=20261225-security-hardening-v2'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
