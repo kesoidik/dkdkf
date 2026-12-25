@@ -3977,8 +3977,11 @@ async function routeApi(req, res, url) {
     let turnoverAtomic=0n;for(const row of completedEscrowRows){try{turnoverAtomic+=parseRubKopeks(Number(JSON.parse(row.data).rubAmount).toFixed(2))*RUB_ATOMIC_PER_KOPECK;}catch{}}
     const completedDeals=Number(db.prepare(`SELECT COUNT(*) AS count FROM orders WHERE
       (json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed') OR
-      (json_extract(data,'$.type')='crypto_product' AND json_extract(data,'$.status')='usdt_sent') OR
+      (json_extract(data,'$.type') IN ('crypto_product','usdt') AND json_extract(data,'$.status')='usdt_sent') OR
       (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')`).get()?.count||0);
+    const completedGramRows=db.prepare(`SELECT data FROM orders WHERE json_extract(data,'$.type') IN ('crypto_product','usdt') AND json_extract(data,'$.status')='usdt_sent'`).all();
+    let turnoverGramAtomic=0n,turnoverUsd=0;
+    for(const row of completedGramRows){try{const order=JSON.parse(row.data);if(order.tonAmount)turnoverGramAtomic+=decimalToAtomic18(Number(order.tonAmount).toFixed(6));if(order.type==='usdt')turnoverUsd+=Number(order.usd)||0;}catch{}}
     const trafficToday=db.prepare(`SELECT COUNT(*) AS visitors,COALESCE(SUM(sessions),0) AS sessions,COALESCE(SUM(page_views),0) AS pageViews FROM site_traffic_daily WHERE visit_date=?`).get(new Date(now).toISOString().slice(0,10));
     const traffic30=db.prepare(`SELECT COUNT(*) AS visitorDays,COALESCE(SUM(sessions),0) AS sessions,COALESCE(SUM(page_views),0) AS pageViews FROM site_traffic_daily WHERE visit_date>=?`).get(new Date(cutoff).toISOString().slice(0,10));
     const daily=new Map();for(let dayOffset=29;dayOffset>=0;dayOffset--){const date=new Date(now-dayOffset*24*60*60_000).toISOString().slice(0,10);daily.set(date,{date,turnoverAtomic:0n,commissionAtomic:0n,donationAtomic:0n,advertisingAtomic:0n,refundAtomic:0n,expenseAtomic:0n,visitors:0,sessions:0,pageViews:0});}
@@ -3990,7 +3993,7 @@ async function routeApi(req, res, url) {
     for(const row of trafficRows){const day=daily.get(row.visitDate);if(day){day.visitors=Number(row.visitors)||0;day.sessions=Number(row.sessions)||0;day.pageViews=Number(row.pageViews)||0;}}
     const asRub=value=>atomic18ToRub(value.toString()),netAtomic=totals.commission+totals.donation+totals.advertising-totals.refund-totals.expense;
     const activeAds=Number(db.prepare('SELECT COUNT(*) AS count FROM advertisements WHERE active=1').get()?.count||0);
-    return sendJson(res,200,{metrics:{turnoverRub:asRub(turnoverAtomic),completedDeals,completedEscrowDeals:completedEscrowRows.length,
+    return sendJson(res,200,{metrics:{turnoverRub:asRub(turnoverAtomic),turnoverGram:atomic18ToDecimal(turnoverGramAtomic.toString()),turnoverUsd:String(turnoverUsd),completedDeals,completedEscrowDeals:completedEscrowRows.length,
       commissionRub:asRub(totals.commission),donationsRub:asRub(totals.donation),advertisingRub:asRub(totals.advertising),refundsRub:asRub(totals.refund),expensesRub:asRub(totals.expense),netRub:asRub(netAtomic),activeAds,
       visitorsToday:Number(trafficToday?.visitors||0),sessionsToday:Number(trafficToday?.sessions||0),pageViewsToday:Number(trafficToday?.pageViews||0),visitorDays30:Number(traffic30?.visitorDays||0),sessions30:Number(traffic30?.sessions||0),pageViews30:Number(traffic30?.pageViews||0)},
       chart:[...daily.values()].map(day=>({date:day.date,turnoverRub:asRub(day.turnoverAtomic),commissionRub:asRub(day.commissionAtomic),donationsRub:asRub(day.donationAtomic),advertisingRub:asRub(day.advertisingAtomic),refundsRub:asRub(day.refundAtomic),expensesRub:asRub(day.expenseAtomic),visitors:day.visitors,sessions:day.sessions,pageViews:day.pageViews})),
