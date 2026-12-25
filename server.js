@@ -11,6 +11,7 @@ const { normalizeTonApiTrace, verifyNativeGramTrace, verifyJettonNotificationTra
 const { canonicalBalanceAtomic, randomIncrementAtomic, normalizeDecimalInput } = require('./deposit-accounting');
 const DEFAULT_INFO_PAGES = require('./info-pages-defaults');
 const { normalizeInfoPagePayload } = require('./site-pages');
+const { resolveWebAuthnConfig, createPersistentRateLimiter, validateChatAttachment } = require('./security-helpers');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -27,8 +28,13 @@ if (fs.existsSync(ENV_PATH)) {
 }
 
 const PORT = Number(process.env.PORT || 3000);
-const WEBAUTHN_RP_ID = String(process.env.WEBAUTHN_RP_ID || 'localhost').trim().toLowerCase();
-const WEBAUTHN_ORIGIN = String(process.env.WEBAUTHN_ORIGIN || `http://localhost:${PORT}`).trim().replace(/\/$/, '');
+const { rpId: WEBAUTHN_RP_ID, origin: WEBAUTHN_ORIGIN } = resolveWebAuthnConfig({
+  rpId: process.env.WEBAUTHN_RP_ID,
+  origin: process.env.WEBAUTHN_ORIGIN,
+  appBaseUrl: process.env.APP_BASE_URL,
+  railwayPublicDomain: process.env.RAILWAY_PUBLIC_DOMAIN,
+  port: PORT
+});
 const HOST = process.env.HOST || '127.0.0.1';
 const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
 const OWNER_PASSWORD = String(process.env.OWNER_PASSWORD || '');
@@ -74,6 +80,10 @@ const DEFAULT_PRODUCTS = [
 ];
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'berserk-market.sqlite'));
+const checkRateLimit = createPersistentRateLimiter(db, {
+  railwayEdge: Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN || '').trim()),
+  trustedProxyIps: String(process.env.TRUSTED_PROXY_IPS || '').split(',').map(value => value.trim()).filter(Boolean)
+});
 let OWNER_USER_ID = 0;
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -631,8 +641,6 @@ const MIME = {
   '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.gif': 'image/gif', '.webm': 'video/webm', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
 };
-const rateBuckets = new Map();
-let rateCleanupCounter = 0;
 
 function sendJson(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
@@ -710,15 +718,23 @@ function safeEqual(a, b) {
   const aa = Buffer.from(String(a)); const bb = Buffer.from(String(b));
   return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
 }
-function hashPassword(password) {
+function scryptAsync(password, salt, keyLength = 64) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(String(password), String(salt), keyLength, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, derivedKey) => {
+      if (error) return reject(error);
+      resolve(derivedKey);
+    });
+  });
+}
+async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const digest = crypto.scryptSync(password, salt, 64).toString('hex');
+  const digest = (await scryptAsync(password, salt, 64)).toString('hex');
   return `${salt}:${digest}`;
 }
-function verifyPassword(password, stored) {
+async function verifyPassword(password, stored) {
   const [salt, digest] = String(stored || '').split(':');
-  if (!salt || !digest) return false;
-  const candidate = crypto.scryptSync(password, salt, 64).toString('hex');
+  if (!salt || !digest || !/^[a-f0-9]{32,128}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(digest)) return false;
+  const candidate = (await scryptAsync(password, salt, 64)).toString('hex');
   return safeEqual(candidate, digest);
 }
 // BERSERK_TOTP_V1: RFC 6238 TOTP with encrypted-at-rest secrets and one-time recovery codes.
@@ -819,7 +835,7 @@ function consumeTotpOrRecoveryCode(userId, code) {
 
 // Create or repair the configured owner account exactly once per database.
 // The password is immediately converted to a scrypt hash; it is never stored in SQLite as plaintext.
-function bootstrapOwnerAccount() {
+async function bootstrapOwnerAccount() {
   const storedOwner = db.prepare('SELECT value FROM settings WHERE key=?').get('ownerUserId');
   let ownerId = Number(storedOwner?.value || 0);
   let owner = ownerId ? db.prepare('SELECT id,email FROM users WHERE id=?').get(ownerId) : null;
@@ -842,7 +858,7 @@ function bootstrapOwnerAccount() {
         throw new Error('Для первоначального создания владельца OWNER_PASSWORD должен содержать от 10 до 200 символов');
       }
       const result = db.prepare('INSERT INTO users(email,password_hash,role,created_at) VALUES(?,?,?,?)')
-        .run(OWNER_EMAIL, hashPassword(OWNER_PASSWORD), 'admin', Date.now());
+        .run(OWNER_EMAIL, await hashPassword(OWNER_PASSWORD), 'admin', Date.now());
       ownerId = Number(result.lastInsertRowid);
     }
   }
@@ -857,7 +873,7 @@ function bootstrapOwnerAccount() {
     .run('ownerBootstrapCompleted', '1');
   console.log(`Аккаунт владельца проверен: ID ${OWNER_USER_ID}`);
 }
-bootstrapOwnerAccount();
+const ownerBootstrapPromise = bootstrapOwnerAccount();
 
 // BERSERK_INFO_PAGES_V1: public help pages are persisted so the owner can edit them.
 // Seed defaults only for missing slugs; never overwrite existing owner edits.
@@ -1346,59 +1362,6 @@ function requireSessionAge(user, minimumAgeMs, message) {
     const remainingMinutes = Math.ceil(remainingMs / 60000);
     throw Object.assign(new Error(`${message} Осталось примерно ${remainingMinutes} мин.`), { status: 403 });
   }
-}
-function normalizeRateLimitIp(value) {
-  const ip = String(value || '').trim();
-  return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-}
-const TRUSTED_PROXY_IPS = new Set(
-  String(process.env.TRUSTED_PROXY_IPS || '')
-    .split(',')
-    .map(normalizeRateLimitIp)
-    .filter(Boolean)
-);
-function getRateLimitClientIp(req) {
-  const remoteIp = normalizeRateLimitIp(req.socket?.remoteAddress || 'unknown');
-  if (!TRUSTED_PROXY_IPS.has(remoteIp)) return remoteIp;
-
-  // Only trust forwarded addresses when the direct TCP peer is explicitly trusted.
-  // Walk the proxy chain from right to left until the first untrusted address.
-  const forwarded = String(req.headers['x-forwarded-for'] || '')
-    .split(',')
-    .map(normalizeRateLimitIp)
-    .filter(Boolean);
-  let clientIp = remoteIp;
-  for (let i = forwarded.length - 1; i >= 0 && TRUSTED_PROXY_IPS.has(clientIp); i--) {
-    clientIp = forwarded[i];
-  }
-  return clientIp || remoteIp;
-}
-function checkRateLimit(req, key, max = 12, windowMs = 10 * 60 * 1000) {
-  const ip = getRateLimitClientIp(req);
-  const bucketKey = `${key}:${ip}`;
-  const now = Date.now();
-  let bucket = rateBuckets.get(bucketKey);
-  if (!bucket || now >= bucket.resetAt) bucket = { start: now, count: 0, resetAt: now + windowMs };
-  bucket.count++;
-  // Refresh insertion order so the least recently used buckets are evicted first.
-  rateBuckets.delete(bucketKey);
-  rateBuckets.set(bucketKey, bucket);
-
-  // Periodically remove expired entries and enforce a hard memory bound.
-  rateCleanupCounter++;
-  if (rateCleanupCounter >= 128 || rateBuckets.size > 5000) {
-    rateCleanupCounter = 0;
-    for (const [storedKey, storedBucket] of rateBuckets) {
-      if (now >= storedBucket.resetAt) rateBuckets.delete(storedKey);
-    }
-    while (rateBuckets.size > 5000) {
-      const oldestKey = rateBuckets.keys().next().value;
-      if (oldestKey === undefined) break;
-      rateBuckets.delete(oldestKey);
-    }
-  }
-
-  if (bucket.count > max) throw Object.assign(new Error('\u0421\u043b\u0438\u0448\u043a\u043e\u043c \u043c\u043d\u043e\u0433\u043e \u043f\u043e\u043f\u044b\u0442\u043e\u043a. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043f\u043e\u0437\u0436\u0435.'), { status: 429 });
 }
 function validateWallet(value, network) {
   const wallet = String(value || '').trim();
@@ -2442,27 +2405,6 @@ function getChatAccess(chatIdValue,user){
   const released=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='released');
   return {row,order,isOwner,isSupportOwner,isBuyer,isSeller,canRead:row.kind==='support'||funded||released,canWrite:row.kind==='support'||funded};
 }
-function validateChatAttachment(raw,index){
-  if(!raw||typeof raw!=='object')throw Object.assign(new Error('Некорректное вложение'),{status:400});
-  const mime=String(raw.type||'').trim().toLowerCase(),encoded=String(raw.data||'');
-  const match=encoded.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i);
-  if(!match||match[1].toLowerCase()!==mime)throw Object.assign(new Error('Некорректный формат файла'),{status:400});
-  const buffer=Buffer.from(match[2],'base64');
-  if(!buffer.length||buffer.toString('base64')!==match[2])throw Object.assign(new Error('Повреждённый файл'),{status:400});
-  const name=path.basename(String(raw.name||('attachment-'+(index+1)))).replace(/[\r\n"]/g,'').slice(0,120)||('attachment-'+(index+1));
-  const allowed=new Set(['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','video/quicktime','video/3gpp','audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav','application/pdf','text/plain','text/csv','application/rtf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/zip','application/octet-stream']);
-  if(!allowed.has(mime))throw Object.assign(new Error('Формат файла не поддерживается'),{status:400});
-  if(buffer.length>8*1024*1024)throw Object.assign(new Error('Один файл не должен превышать 8 МБ'),{status:413});
-  if(mime==='image/jpeg'&&!(buffer[0]===255&&buffer[1]===216&&buffer[2]===255))throw Object.assign(new Error('Файл не является JPEG'),{status:400});
-  if(mime==='image/png'&&!buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))throw Object.assign(new Error('Файл не является PNG'),{status:400});
-  if(mime==='image/gif'&&!['GIF87a','GIF89a'].includes(buffer.toString('ascii',0,6)))throw Object.assign(new Error('Файл не является GIF'),{status:400});
-  if(mime==='image/webp'&&!(buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP'))throw Object.assign(new Error('Файл не является WebP'),{status:400});
-  if(mime==='video/mp4'&&buffer.toString('ascii',4,8)!=='ftyp')throw Object.assign(new Error('Файл не является MP4'),{status:400});
-  if(mime==='video/webm'&&!buffer.subarray(0,4).equals(Buffer.from([0x1A,0x45,0xDF,0xA3])))throw Object.assign(new Error('Файл не является WebM'),{status:400});
-  if(mime==='application/pdf'&&buffer.toString('ascii',0,4)!=='%PDF')throw Object.assign(new Error('Файл не является PDF'),{status:400});
-  if(mime==='application/zip'&&!buffer.subarray(0,2).equals(Buffer.from([0x50,0x4B])))throw Object.assign(new Error('Файл не является ZIP'),{status:400});
-  return {name,mime,buffer};
-}
 function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceId){
   if(db.prepare('SELECT id FROM balance_ledger WHERE entry_type=? AND reference_id=?').get(entryType,referenceId))return false;
   const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(userId,asset);
@@ -2569,6 +2511,7 @@ async function verifyTonOrder(order) {
 }
 
 async function routeApi(req, res, url) {
+  checkRateLimit(req, 'api-global', 600, 60_000);
   const method = req.method || 'GET';
   const pathname = url.pathname;
   const user = getUser(req);
@@ -2633,10 +2576,12 @@ async function routeApi(req, res, url) {
     req.bmClientHash = browserClientHash;
   }
 
-  if (method !== 'GET' && req.headers.origin) {
-    const proto = bmRequestProtocol(req);
-    const expectedOrigin = `${proto}://${req.headers.host}`;
-    if (req.headers.origin !== expectedOrigin) return sendJson(res, 403, { error: 'Запрос с другого источника запрещён' });
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const requestOrigin = String(req.headers.origin || '');
+    const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (!requestOrigin || requestOrigin !== WEBAUTHN_ORIGIN || fetchSite === 'cross-site') {
+      return sendJson(res, 403, { error: 'Запрос с другого источника запрещён' });
+    }
   }
 
   // A copied root-session cookie is not enough: every mutating request from any account's
@@ -2883,7 +2828,7 @@ async function routeApi(req, res, url) {
       return sendJson(res, 400, { error: 'Введите корректный email.' });
     }
     const account = db.prepare('SELECT email,backup_email,password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
-    if (!account || !verifyPassword(String(body.password || ''), account.password_hash)) {
+    if (!account || !await verifyPassword(String(body.password || ''), account.password_hash)) {
       return sendJson(res, 401, { error: 'Неверный текущий пароль.' });
     }
     const baseUrl = validAppBaseUrl();
@@ -3051,6 +2996,7 @@ async function routeApi(req, res, url) {
     const password = String(body.password || '');
     if (password.length < 12 || password.length > 200) return emailVerificationPage(res, 400, 'Пароль не подходит', 'Новый пароль должен содержать от 12 до 200 символов. Вернитесь назад и исправьте его.');
     if (password !== String(body.passwordConfirm || '')) return emailVerificationPage(res, 400, 'Пароли не совпадают', 'Повторите ввод нового пароля.');
+    const passwordHash = await hashPassword(password);
     let account;
     try {
       db.exec('BEGIN IMMEDIATE');
@@ -3060,7 +3006,7 @@ async function routeApi(req, res, url) {
       const consumed = db.prepare('DELETE FROM password_reset_tokens WHERE token_hash=? AND expires_at>?').run(tokenHash, Date.now());
       if (!consumed.changes) throw new Error('PASSWORD_RESET_TOKEN_INVALID');
       const updated = db.prepare('UPDATE users SET password_hash=?,password_changed_at=?,root_session_id=NULL WHERE id=?')
-        .run(hashPassword(password), Date.now(), current.user_id);
+        .run(passwordHash, Date.now(), current.user_id);
       if (!updated.changes) throw new Error('PASSWORD_RESET_ACCOUNT_MISSING');
       db.prepare('UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').run(Date.now(), current.user_id);
       db.prepare('DELETE FROM auth_challenges WHERE user_id=?').run(current.user_id);
@@ -3226,7 +3172,7 @@ async function routeApi(req, res, url) {
     checkRateLimit(req, 'passkey-register', 5);
     const body = await readBody(req, 12_000);
     const account = db.prepare('SELECT email,password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
-    if (!account || !verifyPassword(String(body.password || ''), account.password_hash)) return sendJson(res, 401, { error: 'Введите правильный текущий пароль.' });
+    if (!account || !await verifyPassword(String(body.password || ''), account.password_hash)) return sendJson(res, 401, { error: 'Введите правильный текущий пароль.' });
     if (Number(account.totp_enabled) === 1 && !consumeTotpOrRecoveryCode(user.id, body.totpCode)) return sendJson(res, 401, { error: 'Введите действующий код 2FA или резервный код.' });
     const existing = db.prepare('SELECT credential_id,transports FROM passkeys WHERE user_id=?').all(user.id);
     const options = await generateRegistrationOptions({
@@ -3290,7 +3236,7 @@ async function routeApi(req, res, url) {
     try {
       db.exec('BEGIN IMMEDIATE');
       const account = db.prepare('SELECT password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
-      if (!account || !verifyPassword(password, account.password_hash)) {
+      if (!account || !await verifyPassword(password, account.password_hash)) {
         db.exec('ROLLBACK');
         return sendJson(res, 401, { error: 'Неверный текущий пароль. Ключи доступа не изменены.' });
       }
@@ -3367,7 +3313,7 @@ async function routeApi(req, res, url) {
     const body = await readBody(req, 16_000);
     const password = String(body.password || '');
     const credential = db.prepare('SELECT password_hash, totp_enabled FROM users WHERE id=?').get(user.id);
-    if (!credential || !verifyPassword(password, credential.password_hash)) {
+    if (!credential || !await verifyPassword(password, credential.password_hash)) {
       return sendJson(res, 401, { error: 'Неверный текущий пароль. Сессия не продлена.' });
     }
     if (Number(credential.totp_enabled) === 1 && !consumeTotpOrRecoveryCode(user.id, body.totpCode)) {
@@ -3404,7 +3350,7 @@ async function routeApi(req, res, url) {
     checkRateLimit(req, 'totp-setup', 5);
     const body = await readBody(req, 16_000);
     const account = db.prepare('SELECT password_hash, totp_enabled FROM users WHERE id=?').get(user.id);
-    if (!account || !verifyPassword(String(body.password || ''), account.password_hash)) {
+    if (!account || !await verifyPassword(String(body.password || ''), account.password_hash)) {
       return sendJson(res, 401, { error: 'Неверный текущий пароль' });
     }
     if (Number(account.totp_enabled) === 1) return sendJson(res, 409, { error: '2FA уже включена. Сначала отключите её с подтверждением.' });
@@ -3457,7 +3403,7 @@ async function routeApi(req, res, url) {
     const body = await readBody(req, 8_000);
     const account = db.prepare('SELECT password_hash, totp_enabled FROM users WHERE id=?').get(user.id);
     if (!account || Number(account.totp_enabled) !== 1) return sendJson(res, 409, { error: 'Двухфакторная аутентификация не включена.' });
-    if (!verifyPassword(String(body.password || ''), account.password_hash)) return sendJson(res, 401, { error: 'Неверный текущий пароль' });
+    if (!await verifyPassword(String(body.password || ''), account.password_hash)) return sendJson(res, 401, { error: 'Неверный текущий пароль' });
     if (!consumeTotpOrRecoveryCode(user.id, body.code)) return sendJson(res, 401, { error: 'Неверный код 2FA или резервный код' });
     db.prepare('UPDATE users SET totp_secret_enc=NULL, totp_pending_secret_enc=NULL, totp_pending_expires_at=NULL, totp_enabled=0, totp_last_counter=-1 WHERE id=?').run(user.id);
     db.prepare('DELETE FROM totp_recovery_codes WHERE user_id=?').run(user.id);
@@ -3478,7 +3424,7 @@ async function routeApi(req, res, url) {
     if (typeof body.enabled !== 'boolean') return sendJson(res, 400, { error: 'Некорректное значение настройки входа' });
     const password = String(body.password || '');
     const row = db.prepare('SELECT password_hash, totp_enabled FROM users WHERE id=?').get(user.id);
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    if (!row || !await verifyPassword(password, row.password_hash)) {
       return sendJson(res, 401, { error: 'Неверный текущий пароль' });
     }
     if (Number(row.totp_enabled) === 1 && !consumeTotpOrRecoveryCode(user.id, body.totpCode)) {
@@ -3504,7 +3450,7 @@ async function routeApi(req, res, url) {
     if (newPassword === currentPassword) return sendJson(res, 400, { error: 'Новый пароль должен отличаться от текущего.' });
     if (typeof body.revokeOtherSessions !== 'boolean') return sendJson(res, 400, { error: 'Укажите, нужно ли завершить остальные сессии.' });
     const account = db.prepare('SELECT password_hash,totp_enabled,root_session_id FROM users WHERE id=?').get(user.id);
-    if (!account || !verifyPassword(currentPassword, account.password_hash)) {
+    if (!account || !await verifyPassword(currentPassword, account.password_hash)) {
       logSecurityEvent(req, user.id, 'password_change_failed', { reason: 'current_password' });
       return sendJson(res, 401, { error: 'Неверный текущий пароль.' });
     }
@@ -3513,7 +3459,7 @@ async function routeApi(req, res, url) {
       return sendJson(res, 401, { error: 'Для смены пароля требуется действующий код 2FA или резервный код.' });
     }
     const now = Date.now();
-    const nextHash = hashPassword(newPassword);
+    const nextHash = await hashPassword(newPassword);
     db.exec('BEGIN IMMEDIATE');
     let revoked = 0;
     try {
@@ -3662,7 +3608,8 @@ async function routeApi(req, res, url) {
     if (db.prepare('SELECT 1 FROM users WHERE LOWER(backup_email)=?').get(email)) return sendJson(res, 409, { error: 'Этот email уже указан как резервный адрес другого аккаунта.' });
     const role = 'customer';
     try {
-      const result = db.prepare('INSERT INTO users(email,password_hash,role,display_name,created_at) VALUES(?,?,?,?,?)').run(email, hashPassword(password), role, displayName, Date.now());
+      const passwordHash = await hashPassword(password);
+      const result = db.prepare('INSERT INTO users(email,password_hash,role,display_name,created_at) VALUES(?,?,?,?,?)').run(email, passwordHash, role, displayName, Date.now());
       const token = crypto.randomBytes(32).toString('base64url');
       const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
       const expiresAt = Date.now() + SESSION_DAYS * 86400000;
@@ -3707,9 +3654,10 @@ async function routeApi(req, res, url) {
     const body = await readBody(req, 16_000);
     const devicePublicKey = validateBrowserDevicePublicKey(body.devicePublicKey);
     const email = String(body.email || '').trim().toLowerCase();
+    checkRateLimit.bySubject('login-account:' + hashToken(email), 10, 15 * 60_000);
     const password = String(body.password || '');
     const row = db.prepare('SELECT id,email,password_hash,role,display_name,login_locked,totp_enabled,root_session_id FROM users WHERE email=?').get(email);
-    if (!row || !verifyPassword(password, row.password_hash)) { logSecurityEvent(req, row?.id || null, 'login_failed', { stage: 'password' }); return sendJson(res, 401, { error: 'Неверный email или пароль' }); }
+    if (!row || !await verifyPassword(password, row.password_hash)) { logSecurityEvent(req, row?.id || null, 'login_failed', { stage: 'password' }); return sendJson(res, 401, { error: 'Неверный email или пароль' }); }
     if (Number(row.login_locked) === 1) { logSecurityEvent(req, row.id, 'login_blocked'); return sendJson(res, 403, { error: 'Новые входы в этот аккаунт запрещены. Используйте уже открытую сессию, чтобы изменить настройку.' }); }
     if (Number(row.totp_enabled) === 1) {
       db.prepare('DELETE FROM auth_challenges WHERE expires_at<=?').run(Date.now());
@@ -3740,6 +3688,7 @@ async function routeApi(req, res, url) {
     if (!/^[A-Za-z0-9_-]{40,64}$/.test(challengeToken)) return sendJson(res, 400, { error: 'Некорректный запрос подтверждения 2FA' });
     const challengeHash = hashToken(challengeToken);
     const challenge = db.prepare('SELECT user_id, expires_at, attempts FROM auth_challenges WHERE token_hash=?').get(challengeHash);
+    if (challenge) checkRateLimit.bySubject('login-2fa-user:' + String(challenge.user_id), 10, 15 * 60_000);
     if (!challenge || Number(challenge.expires_at) <= Date.now() || Number(challenge.attempts) >= 5) {
       db.prepare('DELETE FROM auth_challenges WHERE token_hash=?').run(challengeHash);
       return sendJson(res, 401, { error: 'Запрос подтверждения истёк. Войдите заново.' });
@@ -4672,7 +4621,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) await routeApi(req, res, url);
     else serveStatic(req, res, url);
   } catch (error) {
-    if (!res.headersSent) sendJson(res, error.status || 500, { error: error.status ? error.message : 'Внутренняя ошибка сервера' });
+    if (!res.headersSent) sendJson(res, error.status || 500, { error: error.status ? error.message : 'Внутренняя ошибка сервера' }, error.status === 429 && error.retryAfterSeconds ? { 'Retry-After': String(error.retryAfterSeconds) } : {});
     else res.end();
     if (!error.status) console.error(error);
   }
@@ -4683,10 +4632,16 @@ server.requestTimeout = 60_000;
 server.keepAliveTimeout = 5_000;
 server.maxHeadersCount = 100;
 
-server.listen(PORT, HOST, () => {
-  console.log(`Berserk Market работает: http://localhost:${PORT}`);
-  if (!OWNER_EMAIL) console.warn('ВНИМАНИЕ: OWNER_EMAIL не задан. Админ-аккаунт не будет назначен. Заполните .env / переменные окружения.');
-  if (!OWNER_PASSWORD) console.warn('ВНИМАНИЕ: OWNER_PASSWORD не задан. Аккаунт владельца не будет автоматически создан. Заполните .env.');
+ownerBootstrapPromise.then(() => {
+  server.listen(PORT, HOST, () => {
+    console.log(`Berserk Market работает: http://localhost:${PORT}`);
+    console.log(`WebAuthn origin: ${WEBAUTHN_ORIGIN}; RP ID: ${WEBAUTHN_RP_ID}`);
+    if (!OWNER_EMAIL) console.warn('ВНИМАНИЕ: OWNER_EMAIL не задан. Админ-аккаунт не будет назначен. Заполните .env / переменные окружения.');
+    if (!OWNER_PASSWORD) console.warn('ВНИМАНИЕ: OWNER_PASSWORD не задан. Аккаунт владельца не будет автоматически создан. Заполните .env.');
+  });
+}).catch(error => {
+  console.error('[startup] owner account bootstrap failed:', error);
+  process.exitCode = 1;
 });
 
 process.on('SIGINT', () => { db.close(); process.exit(0); });
