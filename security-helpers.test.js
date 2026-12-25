@@ -78,3 +78,49 @@ test('chat uploads validate actual file signatures before storing inline media',
   const spoofed = Buffer.from('<script>bad</script>').toString('base64');
   assert.throws(() => validateChatAttachment({ name: 'fake.png', type: 'image/png', data: 'data:image/png;base64,' + spoofed }), /PNG/);
 });
+
+
+test('HTML escaping also neutralizes single quotes used by single-quoted attributes', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+  const match = app.match(/function escapeHtml\(str\) \{[\s\S]*?\n\}/);
+  assert.ok(match, 'escapeHtml helper must exist');
+  const escapeHtml = vm.runInNewContext('(' + match[0] + ')');
+  assert.equal(escapeHtml("'" + '"' + "><&"), '&#39;&quot;&gt;&lt;&amp;');
+});
+
+test('password verification and hashing use asynchronous scrypt', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /crypto\.scrypt\(/);
+  assert.doesNotMatch(server, /scryptSync/);
+  assert.match(server, /async function hashPassword/);
+  assert.match(server, /async function verifyPassword/);
+});
+
+test('all API traffic has a persistent global ceiling and unsafe mutations require the canonical Origin', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /checkRateLimit\(req, 'api-global', 600, 60_000\)/);
+  assert.match(server, /requestOrigin !== WEBAUTHN_ORIGIN/);
+  assert.match(server, /fetchSite === 'cross-site'/);
+  assert.match(server, /'Retry-After'/);
+});
+
+test('SQL statements do not interpolate arbitrary values into prepared SQL', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  const tick = String.fromCharCode(96);
+  const statementPattern = new RegExp('db\\\\.prepare\\\\s*\\\\(\\\\s*' + tick + '([\\\\s\\\\S]*?)' + tick + '\\\\s*\\\\)', 'g');
+  const preparedTemplates = [...server.matchAll(statementPattern)];
+  const interpolated = preparedTemplates.filter(match => match[1].includes('$' + '{'));
+  assert.equal(interpolated.length, 1, 'only the admin deposit filter query may interpolate a prebuilt clause list');
+  assert.ok(interpolated[0][1].includes('$' + '{where}'));
+  assert.match(server, /clauses\.push\('d\.network IN \('/);
+  assert.match(server, /params\.push\(\.\.\.networks\)/);
+});
