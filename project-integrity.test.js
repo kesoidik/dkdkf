@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261225-security-hardening-v2"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261225-security-hardening-v3"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -81,7 +81,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261225-security-hardening-v2'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261225-security-hardening-v3'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -294,7 +294,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
-  assert.ok(html.includes('app.js?v=20261225-security-hardening-v2'));
+  assert.ok(html.includes('app.js?v=20261225-security-hardening-v3'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
@@ -312,8 +312,50 @@ test('order creation is rate-limited and production dependency audit can fail CI
     'guest and authenticated order creation must have an IP-based limit');
   assert.match(orderHandler, /checkRateLimit\.bySubject\('orders-create-user:' \+ String\(user\.id\), 15, 60_000\)/,
     'authenticated order creation must also have an account-based limit');
-  assert.match(workflow, /npm audit --omit=dev --audit-level=high/,
-    'high-severity production dependency advisories must fail CI');
+  assert.match(workflow, /npm audit --omit=dev --audit-level=moderate/,
+    'moderate and higher production dependency advisories must fail CI');
   assert.doesNotMatch(workflow, /npm audit[^\n]*\|\|\s*true/,
     'the dependency audit must not swallow a failing exit code');
+});
+
+
+test('baseline security headers cover rate-limited responses and static files accept only GET/HEAD', () => {
+  const server = read('server.js');
+  const handlerStart = server.indexOf('const server = http.createServer');
+  const handlerEnd = server.indexOf('server.headersTimeout', handlerStart);
+  const handler = server.slice(handlerStart, handlerEnd);
+  const headers = [
+    "res.setHeader('X-Content-Type-Options', 'nosniff')",
+    "res.setHeader('X-Frame-Options', 'DENY')",
+    "res.setHeader('Referrer-Policy', 'no-referrer')",
+    "res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')",
+    "res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')",
+    "res.setHeader('Origin-Agent-Cluster', '?1')"
+  ];
+  for (const header of headers) assert.ok(handler.includes(header), 'missing response header: ' + header);
+  assert.ok(handler.indexOf(headers[0]) < handler.indexOf("checkRateLimit(req, 'http-global'"),
+    'security headers must be set before rate-limit rejection');
+  assert.match(server, /if \(!\['GET', 'HEAD'\]\.includes\(req\.method \|\| 'GET'\)\)/);
+  assert.match(server, /req\.method === 'HEAD' \? undefined : data/);
+});
+
+test('readiness endpoint confirms SQLite can execute a query', () => {
+  const server = read('server.js');
+  assert.match(server, /const health = db\.prepare\('SELECT 1 AS ok'\)\.get\(\)/);
+  assert.match(server, /if \(Number\(health\?\.ok\) !== 1\).*status: 503/);
+});
+
+test('keyboard navigation, toast announcements, and reduced-motion preferences are supported', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  assert.ok(html.includes('class="skip-link" href="#mainContent"'));
+  assert.ok(html.includes('id="mainContent" class="main" tabindex="-1"'));
+  assert.ok(html.includes('id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"'));
+  assert.match(css, /:focus-visible\s*\{/);
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)/);
+});
+
+test('external review media links suppress opener access and referrer leakage', () => {
+  const app = read('app.js');
+  assert.ok(app.includes('target="_blank" rel="noopener noreferrer"><img class="review-media"'));
 });

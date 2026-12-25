@@ -2431,7 +2431,7 @@ function renderProductReviews(productId,data){
  const cards=(data.reviews||[]).map(r=>{
   const media=(r.attachments||[]).map(f=>f.type.startsWith('video/')
    ?'<video class="review-media" controls preload="metadata" src="'+escapeHtml(f.url)+'"></video>'
-   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name)+'"></a>').join('');
+   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener noreferrer"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name)+'"></a>').join('');
   return '<article class="review-card"><div class="review-card-head"><strong>User #'+Number(r.userId)+'</strong>'+reviewStars(r.rating)+'<time>'+new Date(Number(r.createdAt)).toLocaleDateString()+'</time></div>'+
    (r.body?'<p class="review-body">'+reviewTextHtml(r.body)+'</p>':'')+(media?'<div class="review-media-grid">'+media+'</div>':'')+'</article>';
  }).join('');

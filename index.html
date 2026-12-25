@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Berserk Market — Маркетплейс</title>
-  <link rel="stylesheet" href="style.css?v=20261223-chat-controls-spacing-v4">
+  <link rel="stylesheet" href="style.css?v=20261225-accessibility-security-v1">
   <link rel="stylesheet" href="/info.css?v=20261224-public-info-footer-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">Перейти к основному содержимому</a>
   <!-- Left navigation rail -->
   <header class="header" aria-label="Основная навигация">
     <div class="container header-inner">
@@ -61,7 +62,7 @@
   </aside>
 
   <!-- Main Content -->
-  <main class="main">
+  <main id="mainContent" class="main" tabindex="-1">
     <!-- HOME / CATALOG -->
     <section id="page-home" class="page active">
       <div class="container">
@@ -924,9 +925,9 @@
   </div>
 
   <!-- Toast -->
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=20261225-security-hardening-v2"></script>
+  <script src="app.js?v=20261225-security-hardening-v3"></script>
   <script src="theme.js?v=20261225-csp-hardening-v1"></script>
 </body>
 </html>
