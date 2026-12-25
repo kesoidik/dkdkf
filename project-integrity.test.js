@@ -12,7 +12,7 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261224-admin-info-editor-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261225-csp-hardening-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
