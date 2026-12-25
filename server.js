@@ -3233,12 +3233,16 @@ async function routeApi(req, res, url) {
     const password = String(body.password || '');
     const totpCode = String(body.totpCode || '');
     let recoveryResult = '';
+    const account = db.prepare('SELECT password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
+    if (!account || !await verifyPassword(password, account.password_hash)) {
+      return sendJson(res, 401, { error: 'Неверный текущий пароль. Ключи доступа не изменены.' });
+    }
     try {
       db.exec('BEGIN IMMEDIATE');
-      const account = db.prepare('SELECT password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
-      if (!account || !await verifyPassword(password, account.password_hash)) {
+      const currentAccount = db.prepare('SELECT password_hash,totp_enabled FROM users WHERE id=?').get(user.id);
+      if (!currentAccount || currentAccount.password_hash !== account.password_hash) {
         db.exec('ROLLBACK');
-        return sendJson(res, 401, { error: 'Неверный текущий пароль. Ключи доступа не изменены.' });
+        return sendJson(res, 409, { error: 'Пароль изменился во время проверки. Повторите попытку.' });
       }
       const existingPasskeyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM passkeys WHERE user_id=?').get(user.id).count);
       if (existingPasskeyCount === 0) {
