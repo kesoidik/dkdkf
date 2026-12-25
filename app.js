@@ -2560,7 +2560,8 @@ function renderAdminFinance(data) {
   const cards=[
     ['Оборот эскроу',money(m.turnoverRub),'Завершённые эскроу-сделки, в RUB'],
     ['Оборот в GRAM',(Number(m.turnoverGram)||0).toLocaleString('ru-RU',{maximumFractionDigits:6})+' GRAM','Завершённые крипто-заказы и операции USDT'],
-    ['Объём обмена USDT','
+    ['Объём обмена USDT','$'+(Number(m.turnoverUsd)||0).toLocaleString('en-US'),'Выполненные операции обмена USDT'],
+    ['Завершённые сделки',String(Number(m.completedDeals)||0),'Эскроу, выполненные заявки, крипто- и USDT-заказы'],
     ['Комиссии',money(m.commissionRub),'Начислено площадке · 3%'],
     ['Пожертвования',money(m.donationsRub),'Подтверждённые записи'],
     ['Реклама',money(m.advertisingRub),'Подтверждённые оплаты размещений'],
