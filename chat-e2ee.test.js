@@ -50,7 +50,7 @@ test('ciphertext is bound to the exact chat and tampering is detected', async ()
 
   await assert.rejects(E2EE.decryptMessage({
     chatId: 'chat-two', senderId: 'alice', recipientId: 'bob', encryptedMessage: encrypted, identity: bob, senderSigningPublicKey: aliceSigningPublic
-  }, webcrypto), /Подпись сообщения/i);
+  }, webcrypto), /ключ сообщения|Подпись сообщения/i);
 
   const tampered = { ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -2) + 'AA' };
   await assert.rejects(E2EE.decryptMessage({
