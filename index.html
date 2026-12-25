@@ -500,6 +500,9 @@
             <div style="margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
               <h4 style="margin:0 0 10px;">Посещаемость</h4>
               <div id="adminFinanceTraffic" class="finance-traffic-grid"></div>
+              <h4 style="margin:16px 0 8px;">Посещения за последние 30 дней</h4>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;color:var(--text-muted);margin-bottom:8px;"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);margin-right:5px;"></i>Просмотры страниц</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#a78bfa;margin-right:5px;"></i>Уникальные посетители (оценка)</span></div>
+              <div id="adminFinanceTrafficChart" class="finance-chart" role="img" aria-label="График посещаемости за последние 30 дней"></div>
               <p class="form-hint" style="margin:10px 0 0;">Уникальные посетители оцениваются по ежедневному HMAC-отпечатку IP и браузера. Сырой IP в таблице аналитики не сохраняется. Один посетитель из общей сети может учитываться как один, поэтому это оценка, а не точное число людей.</p>
             </div>
             <form id="adminFinanceEntryForm" style="margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
