@@ -136,3 +136,13 @@ test('session, client and guest cookies default to Secure unless explicitly disa
   const securePolicy = "process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE !== 'false'";
   assert.equal(server.split(securePolicy).length - 1, 3);
 });
+
+
+test('Railway public-domain presence enables production HTTPS enforcement', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /const productionMode = process\.env\.NODE_ENV === 'production' \|\| Boolean\(String\(process\.env\.RAILWAY_PUBLIC_DOMAIN \|\| ''\)\.trim\(\)\)/);
+  assert.match(server, /if \(productionMode && !secureRequest && !localLoopbackRequest\)/);
+  assert.match(server, /if \(productionMode && secureRequest\) res\.setHeader\('Strict-Transport-Security'/);
+});
