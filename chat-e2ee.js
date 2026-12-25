@@ -52,12 +52,27 @@
 
   async function generateIdentityKeyPair(cryptoImpl) {
     const crypto = getCrypto(cryptoImpl);
-    return crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const encryption = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const signing = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    return {
+      privateKey: encryption.privateKey,
+      publicKey: encryption.publicKey,
+      signingPrivateKey: signing.privateKey,
+      signingPublicKey: signing.publicKey
+    };
   }
 
   async function exportPublicKeyJwk(publicKey, cryptoImpl) {
     const crypto = getCrypto(cryptoImpl);
     return crypto.subtle.exportKey('jwk', publicKey);
+  }
+
+  async function exportIdentityPublicBundle(identity, cryptoImpl) {
+    if (!identity?.publicKey || !identity?.signingPublicKey) throw new Error('Публичные ключи E2EE не найдены.');
+    return {
+      encryptionKey: await exportPublicKeyJwk(identity.publicKey, cryptoImpl),
+      signingKey: await exportPublicKeyJwk(identity.signingPublicKey, cryptoImpl)
+    };
   }
 
   async function createRecoveryPackage(identity, passphrase, cryptoImpl) {
@@ -66,12 +81,16 @@
     if (password.length < 12 || password.length > 512) {
       throw new Error('Фраза восстановления должна содержать от 12 до 512 символов.');
     }
-    if (!identity?.privateKey || !identity?.publicKey) throw new Error('Ключ E2EE не найден.');
+    if (!identity?.privateKey || !identity?.publicKey || !identity?.signingPrivateKey || !identity?.signingPublicKey) {
+      throw new Error('Полный комплект ключей E2EE не найден.');
+    }
 
     const keyBundle = {
       version: VERSION,
       privateKey: await crypto.subtle.exportKey('jwk', identity.privateKey),
-      publicKey: await crypto.subtle.exportKey('jwk', identity.publicKey)
+      publicKey: await crypto.subtle.exportKey('jwk', identity.publicKey),
+      signingPrivateKey: await crypto.subtle.exportKey('jwk', identity.signingPrivateKey),
+      signingPublicKey: await crypto.subtle.exportKey('jwk', identity.signingPublicKey)
     };
     const salt = randomBytes(16, crypto);
     const iv = randomBytes(12, crypto);
@@ -136,13 +155,17 @@
     let bundle;
     try { bundle = JSON.parse(textDecoder.decode(plaintext)); }
     catch { throw new Error('Файл восстановления E2EE повреждён.'); }
-    if (bundle?.version !== VERSION || !bundle.privateKey?.d || !bundle.publicKey?.x || !bundle.publicKey?.y) {
-      throw new Error('Файл восстановления E2EE не содержит полный ключ.');
+    if (bundle?.version !== VERSION || !bundle.privateKey?.d || !bundle.publicKey?.x || !bundle.publicKey?.y ||
+        !bundle.signingPrivateKey?.d || !bundle.signingPublicKey?.x || !bundle.signingPublicKey?.y) {
+      throw new Error('Файл восстановления E2EE не содержит полный комплект ключей.');
     }
     const algorithm = { name: 'ECDH', namedCurve: 'P-256' };
     const privateKey = await crypto.subtle.importKey('jwk', bundle.privateKey, algorithm, true, ['deriveBits']);
     const publicKey = await crypto.subtle.importKey('jwk', bundle.publicKey, algorithm, true, []);
-    return { privateKey, publicKey };
+    const signingAlgorithm = { name: 'ECDSA', namedCurve: 'P-256' };
+    const signingPrivateKey = await crypto.subtle.importKey('jwk', bundle.signingPrivateKey, signingAlgorithm, true, ['sign']);
+    const signingPublicKey = await crypto.subtle.importKey('jwk', bundle.signingPublicKey, signingAlgorithm, true, ['verify']);
+    return { privateKey, publicKey, signingPrivateKey, signingPublicKey };
   }
 
   async function deriveWrappingKey(ephemeralPrivateKey, recipientPublicKey, chatId, senderId, recipientId, context, crypto) {
@@ -175,7 +198,9 @@
     const crypto = getCrypto(cryptoImpl);
     const chat = requireId(chatId, 'чата');
     const sender = requireId(senderId, 'отправителя');
-    if (!identity?.privateKey || !identity?.publicKey) throw new Error('Локальный ключ E2EE не найден.');
+    if (!identity?.privateKey || !identity?.publicKey || !identity?.signingPrivateKey || !identity?.signingPublicKey) {
+      throw new Error('Локальный комплект ключей E2EE не найден.');
+    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Сообщение E2EE должно быть объектом.');
     if (!Array.isArray(recipients) || recipients.length > 20) throw new Error('Некорректный список участников E2EE.');
 
@@ -222,17 +247,32 @@
       };
     }
 
-    return {
+    const orderedEnvelopes = Object.fromEntries(Object.keys(envelopes).sort().map(key => [key, envelopes[key]]));
+    const signaturePayload = {
       version: VERSION,
       algorithm: ALGORITHM,
       context,
       iv: toBase64Url(payloadIv),
       ciphertext: toBase64Url(ciphertext),
-      envelopes
+      envelopes: orderedEnvelopes
     };
+    const signature = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      identity.signingPrivateKey,
+      textEncoder.encode(JSON.stringify(signaturePayload))
+    );
+    return { ...signaturePayload, signature: toBase64Url(signature) };
   }
 
-  async function decryptMessage({ chatId, senderId, recipientId, encryptedMessage, identity }, cryptoImpl) {
+  async function importSigningPublicKey(value, crypto) {
+    if (value && value.type === 'public') return value;
+    if (!value || value.kty !== 'EC' || value.crv !== 'P-256' || !value.x || !value.y) {
+      throw new Error('Нет проверенного открытого ключа подписи отправителя.');
+    }
+    return crypto.subtle.importKey('jwk', value, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']);
+  }
+
+  async function decryptMessage({ chatId, senderId, recipientId, encryptedMessage, identity, senderSigningPublicKey }, cryptoImpl) {
     const crypto = getCrypto(cryptoImpl);
     const chat = requireId(chatId, 'чата');
     const sender = requireId(senderId, 'отправителя');
@@ -245,6 +285,22 @@
     const envelope = message.envelopes?.[recipient];
     if (!envelope) throw new Error('Для этого устройства нет ключа расшифровки сообщения.');
     const context = requireId(message.context, 'контекста сообщения');
+    const signaturePayload = {
+      version: message.version,
+      algorithm: message.algorithm,
+      context: message.context,
+      iv: message.iv,
+      ciphertext: message.ciphertext,
+      envelopes: Object.fromEntries(Object.keys(message.envelopes || {}).sort().map(key => [key, message.envelopes[key]]))
+    };
+    const signingPublicKey = await importSigningPublicKey(senderSigningPublicKey, crypto);
+    const signatureValid = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      signingPublicKey,
+      fromBase64Url(message.signature),
+      textEncoder.encode(JSON.stringify(signaturePayload))
+    );
+    if (!signatureValid) throw new Error('Подпись сообщения не подтверждена. Возможна подмена отправителя или данных.');
     const ephemeralPublicKey = await importRecipientPublicKey(envelope.ephemeralPublicKey, crypto);
     const wrappingKey = await deriveWrappingKey(identity.privateKey, ephemeralPublicKey, chat, sender, recipient, context, crypto);
     let rawContentKey;
@@ -297,6 +353,7 @@
     ALGORITHM,
     generateIdentityKeyPair,
     exportPublicKeyJwk,
+    exportIdentityPublicBundle,
     createRecoveryPackage,
     restoreIdentityKeyPair,
     encryptMessage,
