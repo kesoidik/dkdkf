@@ -914,7 +914,6 @@ function ensureProductSellerOwnership() {
     }
   }
 }
-ensureProductSellerOwnership();
 function sellerDisplayName(sellerId) {
   const account = db.prepare('SELECT display_name FROM users WHERE id=?').get(Number(sellerId));
   const displayName = String(account?.display_name || '').normalize('NFC').trim();
@@ -4644,6 +4643,7 @@ server.keepAliveTimeout = 5_000;
 server.maxHeadersCount = 100;
 
 ownerBootstrapPromise.then(() => {
+  ensureProductSellerOwnership();
   server.listen(PORT, HOST, () => {
     console.log(`Berserk Market работает: http://localhost:${PORT}`);
     console.log(`WebAuthn origin: ${WEBAUTHN_ORIGIN}; RP ID: ${WEBAUTHN_RP_ID}`);
