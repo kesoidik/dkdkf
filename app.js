@@ -566,7 +566,7 @@ function getProductPhotos(product) {
 }
 function getProductImageMarkup(product) {
   const image = getProductPhotos(product)[0] || '';
-  if (image) return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" onerror="this.style.display='none'">`;
+  if (image) return `<img src="${escapeHtml(image)}" alt="${escapeHtml(product?.title || '')}" data-bm-hide-on-error>`;
   return getCategoryEmoji(product?.category);
 }
 function renderProductGallery(product, fallbackMarkup = '') {
@@ -857,11 +857,11 @@ function renderOrdersTable() {
       <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
       <td>${statusRu[o.status] || o.status}</td>
       <td style="white-space:nowrap;">
-        ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="completeServiceOrder('${o.id}')">Выполнено</button>` : ''}
-        ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="markUsdtSent('${o.id}')">Токен отправлен</button>` : ''}
-        ${o.status === 'awaiting_payment' ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="verifyOrderTon('${o.id}')">Проверить GRAM</button>` : ''}
+        ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="completeServiceOrder" data-bm-id="${escapeHtml(o.id)}">Выполнено</button>` : ''}
+        ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="markUsdtSent" data-bm-id="${escapeHtml(o.id)}">Токен отправлен</button>` : ''}
+        ${o.status === 'awaiting_payment' ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="verifyOrderTon" data-bm-id="${escapeHtml(o.id)}">Проверить GRAM</button>` : ''}
         ${o.txHash ? `<span style="font-size:0.7rem;color:var(--text-muted);">tx</span>` : ''}
-        <button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${o.id}')">История</button>
+        <button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="showOrderHistory" data-bm-id="${escapeHtml(o.id)}">История</button>
       </td>
     </tr>
   `).join('');
@@ -2164,7 +2164,7 @@ function renderMyOrders() {
   // Do not filter by mutable email: that would hide guest-linked orders from the account.
   const ownOrders = orders.filter(order => Number(order.sellerId) !== Number(currentUser.id));
   if (!ownOrders.length) { container.innerHTML = '<p class="empty-state">У вас пока нет заказов.</p>'; return; }
-  container.innerHTML = `<div class="admin-table-wrap glass"><table class="admin-table"><thead><tr><th>Заказ</th><th>Товар</th><th>Сеть</th><th>Сумма TON / GRAM</th><th>Статус</th><th>История</th></tr></thead><tbody>${ownOrders.map(order => `<tr><td><code>${escapeHtml(order.id)}</code></td><td>${escapeHtml(order.productTitle || (order.type === 'usdt' ? 'USDT' : 'Крипто-заказ'))}${order.details ? `<br><small>${escapeHtml(order.details)}</small>` : ''}${order.aiProduct ? `<br><small>Модель: ${escapeHtml(order.aiModel || 'Не указана')}</small>` : ''}</td><td>${escapeHtml(depositNetworkLabel(order.network || '—'))}</td><td>${order.tonAmount ? `${formatTon(order.tonAmount)} ${order.type === 'escrow' ? 'TON' : 'GRAM'}` : (order.rubAmount ? `${formatPrice(order.rubAmount)} ₽` : '—')}</td><td>${statusRu[order.status] || escapeHtml(order.status)}</td><td><button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${order.id}')">Открыть</button>${order.aiProduct && order.status === 'completed' ? '<button type="button" class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-ai-order-download="' + escapeHtml(order.id) + '">Скачать файл</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  container.innerHTML = `<div class="admin-table-wrap glass"><table class="admin-table"><thead><tr><th>Заказ</th><th>Товар</th><th>Сеть</th><th>Сумма TON / GRAM</th><th>Статус</th><th>История</th></tr></thead><tbody>${ownOrders.map(order => `<tr><td><code>${escapeHtml(order.id)}</code></td><td>${escapeHtml(order.productTitle || (order.type === 'usdt' ? 'USDT' : 'Крипто-заказ'))}${order.details ? `<br><small>${escapeHtml(order.details)}</small>` : ''}${order.aiProduct ? `<br><small>Модель: ${escapeHtml(order.aiModel || 'Не указана')}</small>` : ''}</td><td>${escapeHtml(depositNetworkLabel(order.network || '—'))}</td><td>${order.tonAmount ? `${formatTon(order.tonAmount)} ${order.type === 'escrow' ? 'TON' : 'GRAM'}` : (order.rubAmount ? `${formatPrice(order.rubAmount)} ₽` : '—')}</td><td>${statusRu[order.status] || escapeHtml(order.status)}</td><td><button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="showOrderHistory" data-bm-id="${escapeHtml(order.id)}">Открыть</button>${order.aiProduct && order.status === 'completed' ? '<button type="button" class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-ai-order-download="' + escapeHtml(order.id) + '">Скачать файл</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
    container.querySelectorAll('[data-ai-order-download]').forEach(button => button.addEventListener('click', () => { const order = ownOrders.find(item => item.id === button.getAttribute('data-ai-order-download')); if (order) downloadAiProductFile({ id: order.productId, aiFileName: order.aiFileName || 'ai-product.txt' }); }));
 }
 
@@ -2395,7 +2395,7 @@ function renderSellerOrders() {
       ${order.aiProduct && order.status === 'new' ? '<p class="ai-product-notice">Не завершайте заказ, пока не получите оплату. После подтверждения покупатель сможет скачать файл.</p>' : ''}
       ${order.buyerUserId ? `<div class="seller-listing-meta">ID покупателя: ${Number(order.buyerUserId)}</div>` : '<div class="seller-listing-meta">Покупатель без аккаунта</div>'}
       <div class="seller-listing-actions">
-        <button type="button" class="btn btn-outline" onclick="showOrderHistory('${escapeHtml(order.id)}')">История</button>
+        <button type="button" class="btn btn-outline" data-bm-action="showOrderHistory" data-bm-id="${escapeHtml(order.id)}">История</button>
         ${order.status === 'new' ? `<button type="button" class="btn btn-primary" data-seller-order-complete="${escapeHtml(order.id)}">${order.aiProduct ? 'Подтвердить оплату и открыть скачивание' : 'Отметить выполненным'}</button>` : ''}
       </div>
     </article>`);
@@ -3171,10 +3171,10 @@ function renderAdminTable() {
       <td>${p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM'; })() : ((p.special === 'premium' || p.special === 'stars') ? escapeHtml(getSpecialListingPriceText(p)) : ((p.price > 0 ? formatPrice(p.price) + ' ₽' : 'Цена по запросу') + (p.priceTon > 0 ? ' / ' + formatListingGram(p.priceTon) + ' TON' : '')))}</td>
       <td><span class="badge ${p.active ? 'badge-active' : 'badge-hidden'}">${p.active ? 'Активен' : 'Скрыт'}</span></td>
       <td><div class="action-btns">
-        <button class="btn-icon" title="Редактировать" onclick="editProduct(${p.id})">✏️</button>
-        ${p.special === 'premium' ? '' : '<button class="btn-icon" title="Изменить цену" onclick="quickPrice(' + p.id + ')">💰</button>'}
-        <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" onclick="toggleActive(${p.id})">${p.active ? '👁️' : '👁️‍🗨️'}</button>
-        <button class="btn-icon delete" title="Удалить" onclick="deleteProduct(${p.id})">🗑️</button>
+        <button class="btn-icon" title="Редактировать" data-bm-action="editProduct" data-bm-id="${p.id}">✏️</button>
+        ${p.special === 'premium' ? '' : '<button class="btn-icon" title="Изменить цену" data-bm-action="quickPrice" data-bm-id="' + p.id + '">💰</button>'}
+        <button class="btn-icon" title="${p.active ? 'Скрыть' : 'Показать'}" data-bm-action="toggleActive" data-bm-id="${p.id}">${p.active ? '👁️' : '👁️‍🗨️'}</button>
+        <button class="btn-icon delete" title="Удалить" data-bm-action="deleteProduct" data-bm-id="${p.id}">🗑️</button>
       </div></td>
     </tr>`).join('');
 }
@@ -4818,11 +4818,11 @@ function renderOrdersTable() {
       <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
       <td>${statusRu[o.status] || o.status}</td>
       <td style="white-space:nowrap;">
-        ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="completeServiceOrder('${o.id}')">Выполнено</button>` : ''}
-        ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" onclick="markUsdtSent('${o.id}')">Токен отправлен</button>` : ''}
-        ${o.status === 'awaiting_payment' ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="verifyOrderTon('${o.id}')">Проверить GRAM</button>` : ''}
+        ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="completeServiceOrder" data-bm-id="${escapeHtml(o.id)}">Выполнено</button>` : ''}
+        ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="markUsdtSent" data-bm-id="${escapeHtml(o.id)}">Токен отправлен</button>` : ''}
+        ${o.status === 'awaiting_payment' ? `<button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="verifyOrderTon" data-bm-id="${escapeHtml(o.id)}">Проверить GRAM</button>` : ''}
         ${o.txHash ? `<span style="font-size:0.7rem;color:var(--text-muted);">tx</span>` : ''}
-        <button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" onclick="showOrderHistory('${o.id}')">История</button>
+        <button class="btn btn-outline" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="showOrderHistory" data-bm-id="${escapeHtml(o.id)}">История</button>
       </td>
     </tr>
   `).join('');
@@ -5441,3 +5441,22 @@ document.addEventListener('DOMContentLoaded',()=>{
   setupChats();
   if(currentUser)bmStartChatPolling();
 });
+
+
+// CSP-safe delegated actions: no inline JavaScript attributes are needed.
+document.addEventListener('click', event => {
+  const target = event.target instanceof Element ? event.target.closest('[data-bm-action]') : null;
+  if (!target) return;
+  const action = String(target.dataset.bmAction || '');
+  const handler = window[action];
+  if (typeof handler !== 'function') return;
+  event.preventDefault();
+  Promise.resolve(handler(target.dataset.bmId || '')).catch(error => {
+    console.error('Berserk Market action failed:', error);
+    showToast(error?.message || 'Не удалось выполнить действие.', 'error');
+  });
+});
+document.addEventListener('error', event => {
+  const target = event.target;
+  if (target && target.matches && target.matches('img[data-bm-hide-on-error]')) target.style.display = 'none';
+}, true);
