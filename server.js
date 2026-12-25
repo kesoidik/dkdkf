@@ -11,7 +11,8 @@ const { normalizeTonApiTrace, verifyNativeGramTrace, verifyJettonNotificationTra
 const { canonicalBalanceAtomic, randomIncrementAtomic, normalizeDecimalInput } = require('./deposit-accounting');
 const DEFAULT_INFO_PAGES = require('./info-pages-defaults');
 const { normalizeInfoPagePayload } = require('./site-pages');
-const { resolveWebAuthnConfig, createPersistentRateLimiter, validateChatAttachment, scanBufferIfConfigured } = require('./security-helpers');
+const { resolveWebAuthnConfig, resolveClientIp, createPersistentRateLimiter, validateChatAttachment, scanBufferIfConfigured } = require('./security-helpers');
+const { calculateCommissionSplit, parseRubKopeks } = require('./platform-finance');
 const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptTotpSecretWithKey } = require('./totp-crypto');
 
 // Tiny .env reader (no extra runtime dependencies required).
@@ -212,6 +213,22 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS platform_finance_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_type TEXT NOT NULL CHECK(entry_type IN ('commission','donation','advertising','refund','expense')),
+    currency TEXT NOT NULL DEFAULT 'RUB', amount_atomic TEXT NOT NULL, reference_id TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '', created_by INTEGER, metadata TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL,
+    UNIQUE(entry_type, reference_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_platform_finance_created ON platform_finance_ledger(created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_platform_finance_type_created ON platform_finance_ledger(entry_type, created_at DESC);
+  CREATE TRIGGER IF NOT EXISTS platform_finance_no_update BEFORE UPDATE ON platform_finance_ledger BEGIN SELECT RAISE(ABORT, 'platform finance ledger is immutable'); END;
+  CREATE TRIGGER IF NOT EXISTS platform_finance_no_delete BEFORE DELETE ON platform_finance_ledger BEGIN SELECT RAISE(ABORT, 'platform finance ledger is immutable'); END;
+  CREATE TABLE IF NOT EXISTS site_traffic_daily (
+    visit_date TEXT NOT NULL, visitor_hash TEXT NOT NULL, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+    sessions INTEGER NOT NULL DEFAULT 1, page_views INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(visit_date, visitor_hash)
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_traffic_daily_date ON site_traffic_daily(visit_date);
   CREATE TABLE IF NOT EXISTS deposit_requests (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -886,6 +903,30 @@ db.exec(`
 const seedInfoPage = db.prepare('INSERT OR IGNORE INTO site_pages(slug,category,title,intro,sections_json,updated_at) VALUES(?,?,?,?,?,?)');
 for (const [slug, page] of Object.entries(DEFAULT_INFO_PAGES)) {
   seedInfoPage.run(slug, page.category, page.title, page.intro, JSON.stringify(page.sections || []), Date.now());
+}
+
+// BERSERK_FEES_POLICY_COPY_V1: append missing required policy sections without
+// overwriting any owner-edited page text already stored in the database.
+const requiredPolicyHeadings = {
+  faq: ['Как рассчитывается комиссия?','Возвращается ли комиссия?'],
+  'seller-rules': ['Комиссия и выплата продавцу','Невозвратность комиссии'],
+  refunds: ['Комиссия площадки'],
+  terms: ['Комиссия и расчёты'],
+  privacy: ['Аналитика посещений']
+};
+for (const [slug, headings] of Object.entries(requiredPolicyHeadings)) {
+  const row = db.prepare('SELECT sections_json FROM site_pages WHERE slug=?').get(slug);
+  if (!row) continue;
+  let sections = [];
+  try { sections = JSON.parse(row.sections_json || '[]'); } catch {}
+  if (!Array.isArray(sections)) sections = [];
+  const existing = new Set(sections.map(section => String(section?.heading || '').trim().toLowerCase()));
+  const required = (DEFAULT_INFO_PAGES[slug]?.sections || []).filter(section => headings.includes(section.heading));
+  const missing = required.filter(section => !existing.has(String(section.heading || '').trim().toLowerCase()));
+  if (missing.length) {
+    db.prepare('UPDATE site_pages SET sections_json=?,updated_at=? WHERE slug=?')
+      .run(JSON.stringify([...sections, ...missing]), Date.now(), slug);
+  }
 }
 
 // BERSERK_MARKETPLACE_SELLERS_V1
@@ -2422,6 +2463,42 @@ function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceI
     .run(userId,asset,next.toString(),now);
   return true;
 }
+
+const PLATFORM_COMMISSION_BPS = 300;
+const RUB_ATOMIC_PER_KOPECK = 10n ** 16n;
+
+function recordPlatformFinanceEntry(type,currency,amountAtomic,referenceId,description='',createdBy=null,metadata={}) {
+  const amount=BigInt(amountAtomic);
+  if(amount<=0n)throw new Error('Сумма финансовой записи должна быть положительной.');
+  const existing=db.prepare('SELECT id FROM platform_finance_ledger WHERE entry_type=? AND reference_id=?').get(type,String(referenceId));
+  if(existing)return false;
+  db.prepare(`INSERT INTO platform_finance_ledger(entry_type,currency,amount_atomic,reference_id,description,created_by,metadata,created_at)
+    VALUES(?,?,?,?,?,?,?,?)`).run(type,currency,amount.toString(),String(referenceId),String(description).slice(0,240),createdBy||null,JSON.stringify(metadata||{}),Date.now());
+  return true;
+}
+function getAnalyticsHashSecret(){
+  let row=db.prepare('SELECT value FROM settings WHERE key=?').get('site_analytics_hmac_key');
+  if(!row?.value||String(row.value).length<48){const generated=crypto.randomBytes(32).toString('hex');
+    db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('site_analytics_hmac_key',generated);row={value:generated};}
+  return String(row.value);
+}
+function recordSiteVisit(req,url){
+  if((req.method||'GET')!=='GET')return;
+  const pathname=String(url.pathname||'/'),pagePath=pathname.endsWith('/')&&pathname.length>1?pathname.slice(0,-1):pathname;
+  if(!(pagePath==='/'||pagePath==='/index.html'||PUBLIC_INFO_ROUTES.has(pagePath.slice(1))))return;
+  const userAgent=String(req.headers['user-agent']||'').slice(0,256);
+  if(/bot|crawler|spider|slurp|headless|preview|facebookexternalhit|whatsapp|telegrambot/i.test(userAgent))return;
+  const clientIp=resolveClientIp(req,{railwayEdge:Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN||'').trim()),trustedProxyIps:String(process.env.TRUSTED_PROXY_IPS||'').split(',').map(value=>value.trim()).filter(Boolean)});
+  if(!clientIp||clientIp==='unknown')return;
+  const now=Date.now(),visitDate=new Date(now).toISOString().slice(0,10);
+  const visitorHash=crypto.createHmac('sha256',getAnalyticsHashSecret()).update(`${visitDate}|${clientIp}|${userAgent}`).digest('hex');
+  db.prepare(`INSERT INTO site_traffic_daily(visit_date,visitor_hash,first_seen_at,last_seen_at,sessions,page_views) VALUES(?,?,?, ?,1,1)
+    ON CONFLICT(visit_date,visitor_hash) DO UPDATE SET last_seen_at=excluded.last_seen_at,
+    sessions=site_traffic_daily.sessions+CASE WHEN site_traffic_daily.last_seen_at<=? THEN 1 ELSE 0 END,
+    page_views=site_traffic_daily.page_views+1`).run(visitDate,visitorHash,now,now,now-30*60_000);
+}
+function atomic18ToRub(value){const kopeks=BigInt(value||'0')/RUB_ATOMIC_PER_KOPECK;return `${kopeks/100n}.${(kopeks%100n).toString().padStart(2,'0')}`;}
+
 function safeChatFilename(value){return encodeURIComponent(String(value||'file').replace(/[\r\n"]/g,'').slice(0,120)||'file').replace(/['()]/g,ch=>'%'+ch.charCodeAt(0).toString(16).toUpperCase());}
 
 function getContactLinks() {
@@ -3890,6 +3967,53 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, { deposits: rows, nextBefore: rows.length === limit && last ? { createdAt: last.createdAt, id: last.id } : null });
   }
 
+  if (pathname === '/api/admin/finance' && method === 'GET') {
+    requireAdmin(user);checkRateLimit(req,'admin-finance-read',30,60_000);
+    const now=Date.now(),cutoff=now-29*24*60*60_000;
+    const ledgerRows=db.prepare(`SELECT id,entry_type AS entryType,currency,amount_atomic AS amountAtomic,reference_id AS referenceId,description,created_by AS createdBy,created_at AS createdAt FROM platform_finance_ledger ORDER BY created_at DESC,id DESC`).all();
+    const totals={commission:0n,donation:0n,advertising:0n,refund:0n,expense:0n};
+    for(const row of ledgerRows)if(row.currency==='RUB'&&Object.hasOwn(totals,row.entryType))totals[row.entryType]+=BigInt(row.amountAtomic||'0');
+    const completedEscrowRows=db.prepare(`SELECT data FROM orders WHERE json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed'`).all();
+    let turnoverAtomic=0n;for(const row of completedEscrowRows){try{turnoverAtomic+=parseRubKopeks(Number(JSON.parse(row.data).rubAmount).toFixed(2))*RUB_ATOMIC_PER_KOPECK;}catch{}}
+    const completedDeals=Number(db.prepare(`SELECT COUNT(*) AS count FROM orders WHERE
+      (json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed') OR
+      (json_extract(data,'$.type') IN ('crypto_product','usdt') AND json_extract(data,'$.status')='usdt_sent') OR
+      (json_extract(data,'$.type')='service' AND json_extract(data,'$.status')='completed')`).get()?.count||0);
+    const completedGramRows=db.prepare(`SELECT data FROM orders WHERE json_extract(data,'$.type') IN ('crypto_product','usdt') AND json_extract(data,'$.status')='usdt_sent'`).all();
+    let turnoverGramAtomic=0n,turnoverUsd=0;
+    for(const row of completedGramRows){try{const order=JSON.parse(row.data);if(order.tonAmount)turnoverGramAtomic+=decimalToAtomic18(Number(order.tonAmount).toFixed(6));if(order.type==='usdt')turnoverUsd+=Number(order.usd)||0;}catch{}}
+    const trafficToday=db.prepare(`SELECT COUNT(*) AS visitors,COALESCE(SUM(sessions),0) AS sessions,COALESCE(SUM(page_views),0) AS pageViews FROM site_traffic_daily WHERE visit_date=?`).get(new Date(now).toISOString().slice(0,10));
+    const traffic30=db.prepare(`SELECT COUNT(*) AS visitorDays,COALESCE(SUM(sessions),0) AS sessions,COALESCE(SUM(page_views),0) AS pageViews FROM site_traffic_daily WHERE visit_date>=?`).get(new Date(cutoff).toISOString().slice(0,10));
+    const daily=new Map();for(let dayOffset=29;dayOffset>=0;dayOffset--){const date=new Date(now-dayOffset*24*60*60_000).toISOString().slice(0,10);daily.set(date,{date,turnoverAtomic:0n,commissionAtomic:0n,donationAtomic:0n,advertisingAtomic:0n,refundAtomic:0n,expenseAtomic:0n,visitors:0,sessions:0,pageViews:0});}
+    const dailyLedgerRows=db.prepare(`SELECT entry_type AS entryType,currency,amount_atomic AS amountAtomic,created_at AS createdAt FROM platform_finance_ledger WHERE created_at>=?`).all(cutoff);
+    for(const row of dailyLedgerRows){if(row.currency!=='RUB')continue;const day=daily.get(new Date(Number(row.createdAt)).toISOString().slice(0,10));if(!day)continue;const field=({commission:'commissionAtomic',donation:'donationAtomic',advertising:'advertisingAtomic',refund:'refundAtomic',expense:'expenseAtomic'})[row.entryType];if(field)day[field]+=BigInt(row.amountAtomic||'0');}
+    const recentCompleted=db.prepare(`SELECT data,created_at AS createdAt FROM orders WHERE json_extract(data,'$.type')='escrow' AND json_extract(data,'$.status')='completed' AND CAST(json_extract(data,'$.completedAt') AS INTEGER)>=?`).all(cutoff);
+    for(const row of recentCompleted){try{const order=JSON.parse(row.data),date=new Date(Number(order.completedAt||row.createdAt)).toISOString().slice(0,10),day=daily.get(date);if(day)day.turnoverAtomic+=parseRubKopeks(Number(order.rubAmount).toFixed(2))*RUB_ATOMIC_PER_KOPECK;}catch{}}
+    const trafficRows=db.prepare('SELECT visit_date AS visitDate,COUNT(*) AS visitors,COALESCE(SUM(sessions),0) AS sessions,COALESCE(SUM(page_views),0) AS pageViews FROM site_traffic_daily WHERE visit_date>=? GROUP BY visit_date').all(new Date(cutoff).toISOString().slice(0,10));
+    for(const row of trafficRows){const day=daily.get(row.visitDate);if(day){day.visitors=Number(row.visitors)||0;day.sessions=Number(row.sessions)||0;day.pageViews=Number(row.pageViews)||0;}}
+    const asRub=value=>atomic18ToRub(value.toString()),netAtomic=totals.commission+totals.donation+totals.advertising-totals.refund-totals.expense;
+    const activeAds=Number(db.prepare('SELECT COUNT(*) AS count FROM advertisements WHERE active=1').get()?.count||0);
+    return sendJson(res,200,{metrics:{turnoverRub:asRub(turnoverAtomic),turnoverGram:atomic18ToDecimal(turnoverGramAtomic.toString()),turnoverUsd:String(turnoverUsd),completedDeals,completedEscrowDeals:completedEscrowRows.length,
+      commissionRub:asRub(totals.commission),donationsRub:asRub(totals.donation),advertisingRub:asRub(totals.advertising),refundsRub:asRub(totals.refund),expensesRub:asRub(totals.expense),netRub:asRub(netAtomic),activeAds,
+      visitorsToday:Number(trafficToday?.visitors||0),sessionsToday:Number(trafficToday?.sessions||0),pageViewsToday:Number(trafficToday?.pageViews||0),visitorDays30:Number(traffic30?.visitorDays||0),sessions30:Number(traffic30?.sessions||0),pageViews30:Number(traffic30?.pageViews||0)},
+      chart:[...daily.values()].map(day=>({date:day.date,turnoverRub:asRub(day.turnoverAtomic),commissionRub:asRub(day.commissionAtomic),donationsRub:asRub(day.donationAtomic),advertisingRub:asRub(day.advertisingAtomic),refundsRub:asRub(day.refundAtomic),expensesRub:asRub(day.expenseAtomic),visitors:day.visitors,sessions:day.sessions,pageViews:day.pageViews})),
+      entries:ledgerRows.slice(0,100).map(row=>({...row,amountRub:row.currency==='RUB'?asRub(BigInt(row.amountAtomic||'0')):null}))});
+  }
+
+  if (pathname === '/api/admin/finance/entries' && method === 'POST') {
+    requireAdmin(user);checkRateLimit(req,'admin-finance-entry',20,60_000);
+    const body=await readBody(req,8000),type=String(body.type||'').trim();
+    if(!['donation','advertising','refund','expense'].includes(type))return sendJson(res,400,{error:'Выберите допустимый тип финансовой записи.'});
+    const description=String(body.description||'').trim().slice(0,240);if(description.length<3)return sendJson(res,400,{error:'Добавьте описание или источник платежа.'});
+    let amountAtomic;try{amountAtomic=parseRubKopeks(body.amount)*RUB_ATOMIC_PER_KOPECK;}catch(error){return sendJson(res,400,{error:error.message});}
+    if(amountAtomic<=0n)return sendJson(res,400,{error:'Сумма должна быть больше нуля.'});
+    const referenceId='MANUAL-FIN-'+crypto.randomBytes(12).toString('hex').toUpperCase();db.exec('BEGIN IMMEDIATE');
+    try{recordPlatformFinanceEntry(type,'RUB',amountAtomic,referenceId,description,user.id,{source:'owner_manual_verified_entry'});
+      recordAdminAudit(user.id,'finance_entry_created','finance_entry',referenceId,{}, {type,currency:'RUB',amountRub:atomic18ToRub(amountAtomic.toString()),description});db.exec('COMMIT');}
+    catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
+    return sendJson(res,201,{ok:true,entry:{id:referenceId,type,currency:'RUB',amountRub:atomic18ToRub(amountAtomic.toString()),description,createdAt:Date.now()}});
+  }
+
   if (pathname === '/api/admin/audit' && method === 'GET') {
     requireAdmin(user);
     checkRateLimit(req, 'admin-audit-read', 30, 60_000);
@@ -4191,7 +4315,7 @@ async function routeApi(req, res, url) {
   const chatMessagesMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/messages$/i);
   if(chatMessagesMatch&&method==='GET'){
     requireAuth(user);const access=getChatAccess(chatMessagesMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
-    if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
+    if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,type:access.order.type,productTitle:access.order.productTitle,status:access.order.status,escrowStatus:access.order.escrowStatus,rubAmount:access.order.rubAmount,commissionRateBps:access.order.commissionRateBps,commissionAmount:access.order.commissionAmount,sellerNetAmount:access.order.sellerNetAmount,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
     const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
     const messages=rows.map(m=>{
       const supportUser=access.row.kind==='support'&&Number(m.senderUserId)!==OWNER_USER_ID,profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
@@ -4295,7 +4419,14 @@ async function routeApi(req, res, url) {
     requireAuth(user);
     const balances=db.prepare('SELECT asset,amount_atomic AS amountAtomic,updated_at AS updatedAt FROM account_balances WHERE user_id=? ORDER BY asset').all(user.id);
     const withdrawals=db.prepare('SELECT id,asset,amount,wallet_address AS walletAddress,status,tx_hash AS txHash,admin_note AS adminNote,created_at AS createdAt,updated_at AS updatedAt,paid_at AS paidAt FROM withdrawal_requests WHERE user_id=? ORDER BY created_at DESC LIMIT 50').all(user.id);
-    return sendJson(res,200,{balances,withdrawals});
+    const ledger=db.prepare(`SELECT l.id,l.asset,l.amount_atomic AS amountAtomic,l.amount_decimals AS amountDecimals,
+      l.entry_type AS entryType,l.reference_id AS referenceId,l.created_at AS createdAt,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.rubAmount') END AS grossAmount,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.commissionAmount') END AS commissionAmount,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.sellerNetAmount') END AS sellerNetAmount
+      FROM balance_ledger l LEFT JOIN orders o ON l.entry_type='escrow_release' AND o.id=l.reference_id
+      WHERE l.user_id=? ORDER BY l.created_at DESC,l.id DESC LIMIT 100`).all(user.id);
+    return sendJson(res,200,{balances,withdrawals,ledger});
   }
   if(pathname==='/api/withdrawals'&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'withdrawals-create',5,60000);const body=await readBody(req,6000),asset=String(body.asset||'').trim().toUpperCase(),walletAddress=String(body.walletAddress||'').trim();
@@ -4416,6 +4547,9 @@ async function routeApi(req, res, url) {
       if(product.category==='ai'&&!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id))return sendJson(res,409,{error:'Файл ИИ-продукта пока не загружен продавцом.'});
       const order={id:randomOrderId(),type:'escrow',productId:product.id,productTitle:product.title,sellerId,sellerLabel:sellerDisplayName(sellerId),buyerContact,
         rubAmount:Math.round(rubAmount*100)/100,tonAmount,network:'TON',wallet:tonAddress,memo:randomMemo(),status:'awaiting_payment',escrowStatus:'awaiting_payment',
+        commissionRateBps:PLATFORM_COMMISSION_BPS,
+        commissionAmount:calculateCommissionSplit((Math.round(rubAmount*100)/100).toFixed(2),PLATFORM_COMMISSION_BPS).commissionRub,
+        sellerNetAmount:calculateCommissionSplit((Math.round(rubAmount*100)/100).toFixed(2),PLATFORM_COMMISSION_BPS).sellerNetRub,
         buyerConfirmed:false,sellerConfirmed:false,createdAt:Date.now(),paidAt:null,fundedAt:null,txHash:null,note:'',
         aiProduct:product.category==='ai',aiTariff:product.aiTariff||'',aiModel:product.aiModel||'',aiFileName:product.aiFileName||''};
       saveOrder(order,user.id);order.buyerUserId=user.id;
@@ -4540,8 +4674,11 @@ async function routeApi(req, res, url) {
         if(!current||current.status!=='paid'||current.escrowStatus!=='funded'){db.exec('ROLLBACK');return sendJson(res,409,{error:'Статус эскроу уже изменился.'});}
         const now=Date.now(),next={...current,...(isBuyer?{buyerConfirmed:true,buyerConfirmedAt:current.buyerConfirmedAt||now}:{sellerConfirmed:true,sellerConfirmedAt:current.sellerConfirmedAt||now})};
         if(next.buyerConfirmed&&next.sellerConfirmed){
-          const amount=decimalToAtomic18(Number(next.rubAmount).toFixed(2));
-          createBalanceLedgerEntry(Number(next.sellerId),'RUB',amount,'escrow_release',orderId);
+          const split=calculateCommissionSplit(Number(next.rubAmount).toFixed(2),PLATFORM_COMMISSION_BPS);
+          createBalanceLedgerEntry(Number(next.sellerId),'RUB',BigInt(split.sellerNetAtomic),'escrow_release',orderId);
+          if(BigInt(split.commissionAtomic)>0n)recordPlatformFinanceEntry('commission','RUB',BigInt(split.commissionAtomic),orderId,`Комиссия 3% по сделке ${orderId}`,null,
+            {orderId,sellerId:Number(next.sellerId),grossRub:split.grossRub,commissionBps:PLATFORM_COMMISSION_BPS,sellerNetRub:split.sellerNetRub});
+          next.commissionRateBps=PLATFORM_COMMISSION_BPS;next.commissionAmount=split.commissionRub;next.sellerNetAmount=split.sellerNetRub;
           next.status='completed';next.escrowStatus='released';next.completedAt=now;
         }
         const updated=db.prepare("UPDATE orders SET data=? WHERE id=? AND json_extract(data,'$.status')='paid' AND json_extract(data,'$.escrowStatus')='funded'").run(JSON.stringify(next),orderId);
@@ -4590,7 +4727,7 @@ async function routeApi(req, res, url) {
   return sendJson(res, 404, { error: 'API маршрут не найден' });
 }
 
-const PUBLIC_INFO_ROUTES = new Set(['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners']);
+const PUBLIC_INFO_ROUTES = new Set(['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners','fees']);
 
 function serveStatic(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method || 'GET')) {
@@ -4688,7 +4825,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) await routeApi(req, res, url);
-    else serveStatic(req, res, url);
+    else { try { recordSiteVisit(req,url); } catch (analyticsError) { console.error('[analytics] visit record failed:',analyticsError.message); } serveStatic(req, res, url); }
   } catch (error) {
     if (!res.headersSent) sendJson(res, error.status || 500, { error: error.status ? error.message : 'Внутренняя ошибка сервера' }, error.status === 429 && error.retryAfterSeconds ? { 'Retry-After': String(error.retryAfterSeconds) } : {});
     else res.end();

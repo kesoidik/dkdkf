@@ -281,7 +281,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupSearch();
   setupAdmin();
   loadSidebarAds();
-  if (isAdmin) loadAdminAds();
+  if (isAdmin) { loadAdminAds(); loadAdminFinance(); }
   setupAccount();
   setupModal();
   refreshAccountUI();
@@ -2466,6 +2466,7 @@ async function submitProductReview(event,productId){
 
 // ===================== ADMIN =====================
 let adminInfoPages = [];
+let adminFinanceSnapshot = null;
 
 function infoPageSectionsToEditorText(sections) {
   return (Array.isArray(sections) ? sections : []).map(section => {
@@ -2536,6 +2537,104 @@ function renderAdminInfoPageEditor(slug) {
     (page.updatedAt ? ' · Изменено: ' + new Date(page.updatedAt).toLocaleString('ru-RU') : '');
 }
 
+async function loadAdminFinance() {
+  const status=document.getElementById('adminFinanceStatus');
+  if(status)status.textContent='Загружаем финансовые показатели…';
+  try {
+    const result=await apiRequest('/api/admin/finance');
+    adminFinanceSnapshot=result;
+    renderAdminFinance(result);
+    if(status)status.textContent='Данные обновлены. Уникальные посетители — оценка по дневному сетевому отпечатку; просмотры страниц считаются отдельно.';
+  } catch(error) {
+    if(status)status.textContent=error.message||'Не удалось загрузить финансовую статистику.';
+    showToast(error.message||'Не удалось загрузить финансовую статистику.','error');
+  }
+}
+
+function renderAdminFinance(data) {
+  const root=document.getElementById('adminFinanceMetrics'),chart=document.getElementById('adminFinanceChart');
+  const traffic=document.getElementById('adminFinanceTraffic'),body=document.getElementById('adminFinanceEntriesBody');
+  if(!root)return;
+  const m=data?.metrics||{};
+  const money=value=>formatPrice(Number(value)||0)+' ₽';
+  const cards=[
+    ['Оборот эскроу',money(m.turnoverRub),'Завершённые эскроу-сделки, в RUB'],
+    ['Оборот в GRAM',(Number(m.turnoverGram)||0).toLocaleString('ru-RU',{maximumFractionDigits:6})+' GRAM','Завершённые крипто-заказы и операции USDT'],
+    ['Объём обмена USDT','$'+(Number(m.turnoverUsd)||0).toLocaleString('en-US'),'Выполненные операции обмена USDT'],
+    ['Завершённые сделки',String(Number(m.completedDeals)||0),'Эскроу, выполненные заявки, крипто- и USDT-заказы'],
+    ['Комиссии',money(m.commissionRub),'Начислено площадке · 3%'],
+    ['Пожертвования',money(m.donationsRub),'Подтверждённые записи'],
+    ['Реклама',money(m.advertisingRub),'Подтверждённые оплаты размещений'],
+    ['Возвраты',money(m.refundsRub),'Учтённые выплаты покупателям'],
+    ['Расходы',money(m.expensesRub),'Серверы, хранение и другие затраты'],
+    ['Чистый результат',money(m.netRub),'Доходы минус возвраты и расходы']
+  ];
+  root.innerHTML=cards.map(([label,value,note])=>'<article class="stat-card glass"><div class="stat-value">'+escapeHtml(value)+'</div><div class="stat-label">'+escapeHtml(label)+'</div><small style="display:block;color:var(--text-muted);margin-top:5px;">'+escapeHtml(note)+'</small></article>').join('');
+  if(traffic)traffic.innerHTML=[
+    ['Уникальные посетители сегодня',Number(m.visitorsToday)||0],
+    ['Сессии сегодня',Number(m.sessionsToday)||0],
+    ['Просмотры страниц сегодня',Number(m.pageViewsToday)||0],
+    ['Сессии за 30 дней',Number(m.sessions30)||0],
+    ['Просмотры страниц за 30 дней',Number(m.pageViews30)||0],
+    ['Активные рекламные объявления',Number(m.activeAds)||0]
+  ].map(([label,value])=>'<div class="finance-traffic-item"><strong>'+escapeHtml(String(value))+'</strong><span>'+escapeHtml(label)+'</span></div>').join('');
+  const trafficChart=document.getElementById('adminFinanceTrafficChart');
+  if(trafficChart){
+    const rows=Array.isArray(data?.chart)?data.chart:[];
+    const maxTraffic=Math.max(1,...rows.map(day=>Math.max(Number(day.pageViews)||0,Number(day.visitors)||0)));
+    trafficChart.innerHTML=rows.map(day=>{
+      const pageViews=Number(day.pageViews)||0,visitors=Number(day.visitors)||0;
+      const h1=Math.max(1,Math.round(pageViews/maxTraffic*116)),h2=Math.max(1,Math.round(visitors/maxTraffic*116));
+      const date=String(day.date||'').slice(5).split('-').reverse().join('.');
+      return '<div class="finance-chart-day" title="'+escapeHtml(day.date+' · просмотры '+pageViews+' · посетители '+visitors)+'">'+
+        '<div class="finance-chart-bars"><span class="finance-chart-pageviews" style="height:'+h1+'px"></span><span class="finance-chart-visitors" style="height:'+h2+'px"></span></div>'+
+        '<small>'+escapeHtml(date)+'</small></div>';
+    }).join('');
+  }
+  if(chart){
+    const rows=Array.isArray(data?.chart)?data.chart:[];
+    const max=Math.max(1,...rows.map(day=>Math.max(Number(day.turnoverRub)||0,(Number(day.commissionRub)||0)+(Number(day.donationsRub)||0)+(Number(day.advertisingRub)||0))));
+    chart.innerHTML=rows.map(day=>{
+      const turnover=Number(day.turnoverRub)||0,revenue=(Number(day.commissionRub)||0)+(Number(day.donationsRub)||0)+(Number(day.advertisingRub)||0);
+      const h1=Math.max(1,Math.round(turnover/max*116)),h2=Math.max(1,Math.round(revenue/max*116));
+      const date=String(day.date||'').slice(5).split('-').reverse().join('.');
+      return '<div class="finance-chart-day" title="'+escapeHtml(day.date+' · оборот '+money(turnover)+' · доход '+money(revenue)+' · посетители '+Number(day.visitors||0))+'">'+
+        '<div class="finance-chart-bars"><span class="finance-chart-turnover" style="height:'+h1+'px"></span><span class="finance-chart-revenue" style="height:'+h2+'px"></span></div>'+
+        '<small>'+escapeHtml(date)+'</small></div>';
+    }).join('');
+  }
+  if(body){
+    const labels={commission:'Комиссия',donation:'Пожертвование',advertising:'Реклама',refund:'Возврат',expense:'Расход'};
+    const rows=Array.isArray(data?.entries)?data.entries:[];
+    body.innerHTML=rows.length?rows.map(row=>{
+      const negative=['expense','refund'].includes(row.entryType);
+      return '<tr><td>'+escapeHtml(new Date(Number(row.createdAt)).toLocaleString('ru-RU'))+'</td><td>'+escapeHtml(labels[row.entryType]||row.entryType)+'</td><td>'+escapeHtml(row.description||'—')+'</td><td><strong>'+(negative?'−':'+')+escapeHtml(money(row.amountRub))+'</strong></td><td><code>'+escapeHtml(row.referenceId||'')+'</code></td></tr>';
+    }).join(''):'<tr><td colspan="5">Финансовых записей пока нет.</td></tr>';
+  }
+}
+
+async function saveAdminFinanceEntry(event) {
+  event.preventDefault();
+  const form=document.getElementById('adminFinanceEntryForm');
+  const button=document.getElementById('adminFinanceEntrySaveBtn');
+  const status=document.getElementById('adminFinanceStatus');
+  const payload={
+    type:document.getElementById('adminFinanceEntryType')?.value||'',
+    amount:String(document.getElementById('adminFinanceEntryAmount')?.value||'').trim(),
+    description:String(document.getElementById('adminFinanceEntryDescription')?.value||'').trim()
+  };
+  if(button)button.disabled=true;
+  try{
+    await apiRequest('/api/admin/finance/entries',{method:'POST',body:JSON.stringify(payload)});
+    form?.reset();
+    showToast('Финансовая запись добавлена.','success');
+    await loadAdminFinance();
+  }catch(error){
+    if(status)status.textContent=error.message||'Не удалось добавить финансовую запись.';
+    showToast(error.message||'Не удалось добавить финансовую запись.','error');
+  }finally{if(button)button.disabled=false;}
+}
+
 async function loadAdminInfoPages() {
   const status = document.getElementById('adminInfoPagesStatus');
   const select = document.getElementById('adminInfoPageSelect');
@@ -2603,6 +2702,8 @@ async function saveAdminInfoPage(event) {
 }
 
 function setupAdmin() {
+  document.getElementById('refreshAdminFinanceBtn')?.addEventListener('click', loadAdminFinance);
+  document.getElementById('adminFinanceEntryForm')?.addEventListener('submit', saveAdminFinanceEntry);
   document.getElementById('refreshAdminUsersBtn')?.addEventListener('click', loadAdminUsers);
   document.getElementById('adminUsersTableBody')?.addEventListener('click', handleAdminUserAction);
   document.getElementById('refreshAdminAuditBtn')?.addEventListener('click', () => loadAdminAudit(true));
@@ -4950,8 +5051,9 @@ let bmAdminWithdrawalsLoading=false;
 
 function bmFormatAtomicBalance(value,decimals){
   try{
-    const atomic=BigInt(value||'0'),base=10n**18n,whole=atomic/base,fraction=(atomic%base).toString().padStart(18,'0').slice(0,decimals).replace(/0+$/,'');
-    return whole.toString()+(fraction?'.'+fraction:'');
+    const atomic=BigInt(value||'0'),negative=atomic<0n,absolute=negative?-atomic:atomic,base=10n**18n;
+    const whole=absolute/base,fraction=(absolute%base).toString().padStart(18,'0').slice(0,decimals).replace(/0+$/,'');
+    return (negative?'-':'')+whole.toString()+(fraction?'.'+fraction:'');
   }catch{return '0';}
 }
 function bmMoneyLabel(asset,amountAtomic){
@@ -4962,14 +5064,25 @@ function bmMoneyLabel(asset,amountAtomic){
 }
 async function loadAccountBalance(){
   const status=document.getElementById('accountBalanceStatus'),cards=document.getElementById('sellerBalanceCards'),history=document.getElementById('sellerWithdrawalsList');
+  const ledgerHost=document.getElementById('sellerBalanceLedgerList');
   if(!status||!cards||!history)return;
-  status.textContent='Загружаем баланс и историю выплат…';
+  status.textContent='Загружаем баланс и историю операций…';
   try{
     const result=await apiRequest('/api/withdrawals');
     const balanceMap=new Map((result.balances||[]).map(item=>[item.asset,item.amountAtomic]));
     cards.innerHTML=['RUB','USDT'].map(asset=>'<div class="seller-balance-card"><span>'+asset+'</span><strong>'+escapeHtml(bmMoneyLabel(asset,balanceMap.get(asset)||'0'))+'</strong></div>').join('');
     const rows=Array.isArray(result.withdrawals)?result.withdrawals:[];
     history.innerHTML=rows.length?rows.map(item=>'<div class="seller-withdraw-row"><div><strong>'+escapeHtml(item.amount+' '+item.asset)+'</strong><span>'+escapeHtml(item.walletAddress)+'</span></div><div><span class="withdraw-status withdraw-status--'+escapeHtml(item.status)+'">'+escapeHtml(item.status==='pending'?'Ожидает подтверждения':item.status==='paid'?'Выплачено':'Отклонено')+'</span><small>'+escapeHtml(formatSecurityDate(item.createdAt))+'</small>'+(item.txHash?'<small>Хэш: '+escapeHtml(item.txHash)+'</small>':'')+'</div></div>').join(''):'<p class="empty-state">Заявок пока нет.</p>';
+    const ledgerRows=Array.isArray(result.ledger)?result.ledger:[];
+    const ledgerLabels={deposit:'Пополнение баланса',escrow_release:'Зачисление от сделки',withdrawal_hold:'Резервирование для выплаты',withdrawal_refund:'Возврат резерва выплаты'};
+    if(ledgerHost)ledgerHost.innerHTML=ledgerRows.length?ledgerRows.map(item=>{
+      const amount=BigInt(item.amountAtomic||'0'),positive=amount>0n;
+      const title=ledgerLabels[item.entryType]||'Операция по балансу';
+      const orderDetail=item.entryType==='escrow_release'
+        ? '<small>Сделка '+escapeHtml(item.referenceId||'')+' · сумма '+escapeHtml(String(item.grossAmount||'—'))+' RUB · комиссия 3%: '+escapeHtml(String(item.commissionAmount||'—'))+' RUB</small>'
+        : '<small>Операция '+escapeHtml(item.referenceId||'')+'</small>';
+      return '<div class="seller-ledger-row"><div class="seller-ledger-main"><strong>'+escapeHtml(title)+'</strong>'+orderDetail+'<small>'+escapeHtml(formatSecurityDate(item.createdAt))+'</small></div><strong class="seller-ledger-amount'+(positive?' is-positive':' is-negative')+'">'+(positive?'+':'')+escapeHtml(bmMoneyLabel(item.asset,item.amountAtomic))+'</strong></div>';
+    }).join(''):'<p class="empty-state">Операций по балансу пока нет.</p>';
     status.textContent='Баланс обновлён. Доступно для вывода: '+bmMoneyLabel('RUB',balanceMap.get('RUB')||'0')+' и '+bmMoneyLabel('USDT',balanceMap.get('USDT')||'0')+'.';
   }catch(error){status.textContent='Не удалось загрузить баланс: '+(error.message||'ошибка');}
 }
@@ -5149,7 +5262,8 @@ function renderChatWorkspace(chat,result,scrollState=null){
   const draftFiles=Array.from(oldFileInput?.files||[]);
   const locked=Boolean(result.locked),order=result.order||null,readOnly=order?.escrowStatus==='released';
   bmEscrowChatState.messages=result.messages||[];bmEscrowChatState.order=order;bmEscrowChatState.locked=locked;
-  const orderHeader=order?'<div class="chat-escrow-summary"><div><span>Заказ</span><strong>'+escapeHtml(order.id)+'</strong></div><div><span>Статус эскроу</span><strong>'+(order.escrowStatus==='funded'?'Средства заморожены':order.escrowStatus==='released'?'Завершён':'Ожидает оплаты')+'</strong></div></div>':'';
+  const commissionSummary=order&&order.type==='escrow'?'<div class="chat-escrow-summary"><div><span>Цена сделки</span><strong>'+formatPrice(order.rubAmount)+' ₽</strong></div><div><span>Комиссия продавца · 3%</span><strong>'+formatPrice(order.commissionAmount||0)+' ₽</strong></div><div><span>Продавцу после комиссии</span><strong>'+formatPrice(order.sellerNetAmount||0)+' ₽</strong></div><p style="grid-column:1/-1;margin:0;color:var(--text-muted);font-size:.78rem;">Комиссия удерживается из выплаты продавцу и не увеличивает цену для покупателя.</p></div>':'';
+  const orderHeader=order?'<div class="chat-escrow-summary"><div><span>Заказ</span><strong>'+escapeHtml(order.id)+'</strong></div><div><span>Статус эскроу</span><strong>'+(order.escrowStatus==='funded'?'Средства заморожены':order.escrowStatus==='released'?'Завершён':'Ожидает оплаты')+'</strong></div></div>'+commissionSummary:'';
   let confirmation='';
   if(order&&order.escrowStatus==='funded'){
     if(order.isSeller){
@@ -5158,9 +5272,9 @@ function renderChatWorkspace(chat,result,scrollState=null){
     }
     if(order.isBuyer&&!order.buyerConfirmed)confirmation+='<button type="button" class="btn btn-primary chat-confirm-btn" data-chat-confirm="buyer">Подтвердить получение</button>';
     if(order.isSeller&&!order.sellerConfirmed)confirmation+='<button type="button" class="btn btn-outline chat-confirm-btn" data-chat-confirm="seller">Подтвердить передачу товара</button>';
-    if(order.buyerConfirmed&&order.sellerConfirmed)confirmation+='<div class="chat-deal-complete">Обе стороны подтвердили сделку. Средства зачислены на баланс продавца.</div>';
+    if(order.buyerConfirmed&&order.sellerConfirmed)confirmation+='<div class="chat-deal-complete">Обе стороны подтвердили сделку. Продавцу зачислена сумма за вычетом комиссии 3%.</div>';
     else if(order.isSeller&&order.sellerConfirmed)confirmation+='<div class="chat-deal-waiting">Вы подтвердили передачу. Ожидается подтверждение покупателя.</div>';
-  }else if(order&&order.escrowStatus==='released')confirmation='<div class="chat-deal-complete">Сделка завершена. Средства зачислены на баланс продавца.</div>';
+  }else if(order&&order.escrowStatus==='released')confirmation='<div class="chat-deal-complete">Сделка завершена. Продавцу зачислена сумма за вычетом комиссии 3%.</div>';
   let paymentInfo='';
   if(locked&&order&&order.isBuyer){
     paymentInfo='<div class="chat-escrow-payment"><strong>Оплатите эскроу, чтобы открыть переписку</strong><p>Переведите точную сумму нативной монетой TON в сети TON. Обязательно укажите уникальный комментарий.</p><p class="escrow-custody-note">Средства поступают на TON-кошелёк владельца сайта и удерживаются до подтверждения сделки обеими сторонами; это не автоматический смарт-контракт.</p>'+

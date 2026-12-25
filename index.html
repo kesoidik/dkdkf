@@ -192,6 +192,7 @@
                 <div class="account-panel-heading"><h3>Баланс продавца</h3><p>Средства от заказов поступают сюда только после подтверждения сделки покупателем и продавцом.</p></div>
                 <div id="accountBalanceStatus" class="seller-help" role="status">Загружаем баланс…</div>
                 <div id="sellerBalanceCards" class="seller-balance-cards"></div>
+                <section class="seller-balance-history"><h3>История начислений и списаний</h3><p class="seller-help">Все движения по балансу, включая зачисления от сделок, удержанную комиссию 3%, пополнения и операции вывода.</p><div id="sellerBalanceLedgerList"><p class="empty-state">История операций ещё не загружена.</p></div></section>
                 <section class="seller-withdraw-box">
                   <h3>Вывод средств</h3>
                   <p class="seller-help">Вывод доступен в пределах баланса выбранного актива. Перевод RUB в USDT автоматически не выполняется.</p>
@@ -477,6 +478,66 @@
             </div>
           </div>
 
+
+          <section class="admin-settings glass" id="adminFinancePanel" style="margin:20px 0;padding:18px 20px;">
+            <div class="admin-ads-heading">
+              <div>
+                <h3 style="margin:0 0 6px;">Финансы и посещаемость</h3>
+                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Оборот, завершённые сделки, доход владельца, расходы и статистика посещений Berserk Market.</p>
+              </div>
+              <button type="button" class="btn btn-outline" id="refreshAdminFinanceBtn">Обновить показатели</button>
+            </div>
+            <div id="adminFinanceMetrics" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px;">
+              <div class="stat-card glass">Загрузка финансовых показателей…</div>
+            </div>
+            <div style="margin-top:20px;padding:14px;border:1px solid var(--border);border-radius:10px;">
+              <h4 style="margin:0 0 10px;">Оборот и доходы за последние 30 дней</h4>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;color:var(--text-muted);margin-bottom:8px;">
+                <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);margin-right:5px;"></i>Оборот эскроу</span>
+                <span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#a78bfa;margin-right:5px;"></i>Доход площадки</span>
+              </div>
+              <div id="adminFinanceChart" class="finance-chart" role="img" aria-label="График оборота и дохода площадки за последние 30 дней"></div>
+            </div>
+            <div style="margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
+              <h4 style="margin:0 0 10px;">Посещаемость</h4>
+              <div id="adminFinanceTraffic" class="finance-traffic-grid"></div>
+              <h4 style="margin:16px 0 8px;">Посещения за последние 30 дней</h4>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;color:var(--text-muted);margin-bottom:8px;"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--accent);margin-right:5px;"></i>Просмотры страниц</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#a78bfa;margin-right:5px;"></i>Уникальные посетители (оценка)</span></div>
+              <div id="adminFinanceTrafficChart" class="finance-chart" role="img" aria-label="График посещаемости за последние 30 дней"></div>
+              <p class="form-hint" style="margin:10px 0 0;">Уникальные посетители оцениваются по ежедневному HMAC-отпечатку IP и браузера. Сырой IP в таблице аналитики не сохраняется. Один посетитель из общей сети может учитываться как один, поэтому это оценка, а не точное число людей.</p>
+            </div>
+            <form id="adminFinanceEntryForm" style="margin-top:16px;padding:14px;border:1px solid var(--border);border-radius:10px;">
+              <h4 style="margin:0 0 8px;">Добавить подтверждённую финансовую запись</h4>
+              <p class="form-hint" style="margin:0 0 12px;">Используй для уже полученных пожертвований, оплаченной рекламы, произведённых возвратов и расходов. Эта форма только учитывает платёж в отчёте — сама деньги не принимает и не переводит.</p>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+                <div class="form-group" style="margin:0;">
+                  <label for="adminFinanceEntryType">Тип записи</label>
+                  <select id="adminFinanceEntryType" required>
+                    <option value="donation">Пожертвование получено</option>
+                    <option value="advertising">Оплата рекламы получена</option>
+                    <option value="expense">Расход оплачен</option>
+                    <option value="refund">Возврат покупателю произведён</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label for="adminFinanceEntryAmount">Сумма (₽)</label>
+                  <input id="adminFinanceEntryAmount" type="number" min="0.01" max="1000000000" step="0.01" required placeholder="Например, 500">
+                </div>
+                <div class="form-group" style="margin:0;grid-column:span 2;">
+                  <label for="adminFinanceEntryDescription">Описание / источник</label>
+                  <input id="adminFinanceEntryDescription" type="text" maxlength="240" required placeholder="Например: Баннерная кампания №12 или пожертвование">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary" id="adminFinanceEntrySaveBtn" style="margin-top:10px;">Добавить запись</button>
+            </form>
+            <div id="adminFinanceStatus" role="status" style="margin-top:12px;color:var(--text-muted);font-size:.9rem;">Финансовая статистика ещё не загружена.</div>
+            <div class="admin-table-wrap" style="margin-top:12px;">
+              <table class="admin-table">
+                <thead><tr><th>Дата</th><th>Тип</th><th>Описание</th><th>Сумма</th><th>Ссылка / ID</th></tr></thead>
+                <tbody id="adminFinanceEntriesBody"><tr><td colspan="5">Нажмите «Обновить показатели».</td></tr></tbody>
+              </table>
+            </div>
+          </section>
 
           <!-- TON payment settings -->
           <div class="admin-settings glass" id="tonSettingsBox" style="margin-bottom:20px;padding:18px 20px;">
@@ -862,6 +923,7 @@
         <a href="/faq">Часто задаваемые вопросы</a>
         <a href="/documentation">Документация</a>
         <a href="/refunds">Политика возвратов</a>
+        <a href="/fees">Комиссии и оплата</a>
         <a href="/reviews">Отзывы</a>
       </nav>
       <nav class="site-footer-group" aria-label="Продавцам">

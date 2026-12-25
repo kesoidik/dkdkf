@@ -10,7 +10,7 @@ const { normalizeInfoPagePayload } = require('./site-pages');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 test('all public information pages have valid initial content', () => {
-  const expected = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners'];
+  const expected = ['faq','documentation','seller-rules','become-seller','refunds','contacts','reviews','terms','privacy','partners','fees'];
   assert.deepEqual(Object.keys(pages).sort(), expected.sort());
   for (const [slug, page] of Object.entries(pages)) {
     assert.ok(page.title && page.intro && Array.isArray(page.sections), 'invalid page ' + slug);
