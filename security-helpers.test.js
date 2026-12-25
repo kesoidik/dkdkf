@@ -119,8 +119,14 @@ test('SQL statements do not interpolate arbitrary values into prepared SQL', () 
   const statementPattern = new RegExp('db\\.prepare\\s*\\(\\s*' + tick + '([\\s\\S]*?)' + tick + '\\s*\\)', 'g');
   const preparedTemplates = [...server.matchAll(statementPattern)];
   const interpolated = preparedTemplates.filter(match => match[1].includes('$' + '{'));
-  assert.equal(interpolated.length, 1, 'only the admin deposit filter query may interpolate a prebuilt clause list');
-  assert.ok(interpolated[0][1].includes('$' + '{where}'));
+  assert.equal(interpolated.length, 2, 'only the admin deposit filter queries may interpolate prebuilt clause lists');
+  assert.ok(interpolated.some(match => match[1].includes('
+});
+ + "{clauses.join(' AND ')}")));
+  assert.ok(interpolated.some(match => match[1].includes('
+});
+ + '{where}')));
   assert.match(server, /clauses\.push\('d\.network IN \('/);
   assert.match(server, /params\.push\(\.\.\.networks\)/);
+  assert.match(server, /const where = clauses\.length \? ' WHERE ' \+ clauses\.join\(' AND '\) : ''/);
 });
