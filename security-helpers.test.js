@@ -1,0 +1,80 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { DatabaseSync } = require('node:sqlite');
+const {
+  resolveWebAuthnConfig,
+  resolveClientIp,
+  createPersistentRateLimiter,
+  validateChatAttachment
+} = require('./security-helpers');
+
+test('WebAuthn derives the RP ID and HTTPS origin from the configured app URL', () => {
+  assert.deepEqual(
+    resolveWebAuthnConfig({ appBaseUrl: 'https://market.example.test/path', railwayPublicDomain: 'market.example.test' }),
+    { rpId: 'market.example.test', origin: 'https://market.example.test' }
+  );
+});
+
+test('WebAuthn falls back to the Railway public domain when APP_BASE_URL is absent', () => {
+  assert.deepEqual(
+    resolveWebAuthnConfig({ railwayPublicDomain: 'shop.example.test', port: 8080 }),
+    { rpId: 'shop.example.test', origin: 'https://shop.example.test' }
+  );
+});
+
+test('WebAuthn rejects an insecure production origin and a mismatched RP ID', () => {
+  assert.throws(() => resolveWebAuthnConfig({ origin: 'http://shop.example.test', railwayPublicDomain: 'shop.example.test' }), /HTTPS/);
+  assert.throws(() => resolveWebAuthnConfig({ origin: 'https://shop.example.test', rpId: 'attacker.test', railwayPublicDomain: 'shop.example.test' }), /RP_ID/);
+});
+
+test('Railway rate limiting uses the edge-supplied X-Real-IP and ignores socket proxy IP', () => {
+  const req = {
+    socket: { remoteAddress: '100.64.0.5' },
+    headers: { 'x-real-ip': '203.0.113.27', 'x-forwarded-for': '198.51.100.9' }
+  };
+  assert.equal(resolveClientIp(req, { railwayEdge: true }), '203.0.113.27');
+});
+
+test('untrusted direct peers cannot choose a rate-limit identity with forwarded headers', () => {
+  const req = {
+    socket: { remoteAddress: '198.51.100.10' },
+    headers: { 'x-real-ip': '203.0.113.27', 'x-forwarded-for': '203.0.113.27' }
+  };
+  assert.equal(resolveClientIp(req), '198.51.100.10');
+});
+
+test('persistent IP rate limits survive limiter reconstruction and return a retry interval', () => {
+  const db = new DatabaseSync(':memory:');
+  const req = { socket: { remoteAddress: '203.0.113.8' }, headers: {} };
+  const limiter1 = createPersistentRateLimiter(db);
+  limiter1(req, 'login', 1, 60000);
+  assert.throws(() => limiter1(req, 'login', 1, 60000), error => error.status === 429 && error.retryAfterSeconds > 0);
+  const limiter2 = createPersistentRateLimiter(db);
+  assert.throws(() => limiter2(req, 'login', 1, 60000), error => error.status === 429);
+  db.close();
+});
+
+test('subject rate limits apply across source IPs', () => {
+  const db = new DatabaseSync(':memory:');
+  const limiter = createPersistentRateLimiter(db);
+  limiter.bySubject('login-account:hashed-email', 1, 60000);
+  assert.throws(() => limiter.bySubject('login-account:hashed-email', 1, 60000), error => error.status === 429);
+  db.close();
+});
+
+test('chat uploads reject MIME spoofing, executable MIME and octet-stream files', () => {
+  const data = Buffer.from('<script>alert(1)</script>').toString('base64');
+  for (const type of ['text/html', 'image/svg+xml', 'application/octet-stream']) {
+    assert.throws(() => validateChatAttachment({ name: 'payload.bin', type, data: 'data:' + type + ';base64,' + data }));
+  }
+});
+
+test('chat uploads validate actual file signatures before storing inline media', () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const valid = validateChatAttachment({ name: 'image.png', type: 'image/png', data: 'data:image/png;base64,' + png.toString('base64') });
+  assert.equal(valid.mime, 'image/png');
+  const spoofed = Buffer.from('<script>bad</script>').toString('base64');
+  assert.throws(() => validateChatAttachment({ name: 'fake.png', type: 'image/png', data: 'data:image/png;base64,' + spoofed }), /PNG/);
+});
