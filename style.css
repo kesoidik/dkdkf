@@ -2756,3 +2756,57 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Owner finance dashboard */
+.finance-chart {
+  display:flex;
+  align-items:flex-end;
+  gap:4px;
+  min-height:154px;
+  overflow-x:auto;
+  padding:10px 4px 4px;
+  border-bottom:1px solid var(--border);
+}
+.finance-chart-day {
+  flex:0 0 24px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-end;
+  gap:6px;
+  min-height:142px;
+  color:var(--text-muted);
+  font-size:.62rem;
+}
+.finance-chart-bars {
+  height:120px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:center;
+  gap:2px;
+}
+.finance-chart-bars span {
+  display:block;
+  width:7px;
+  min-height:1px;
+  border-radius:3px 3px 0 0;
+}
+.finance-chart-turnover { background:var(--accent); }
+.finance-chart-revenue { background:#a78bfa; }
+.finance-traffic-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+  gap:8px;
+}
+.finance-traffic-item {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:rgba(255,255,255,.025);
+}
+.finance-traffic-item strong { font-size:1.35rem; font-variant-numeric:tabular-nums; }
+.finance-traffic-item span { color:var(--text-muted); font-size:.77rem; }
