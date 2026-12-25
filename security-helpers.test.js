@@ -182,7 +182,7 @@ test('SQLite starts with WAL, foreign keys and a bounded busy timeout', () => {
 const net = require('node:net');
 
 async function fakeClamd(responseText) {
-  const responseBytes = Buffer.from(responseText + '\\0', 'ascii');
+  const responseBytes = Buffer.from(responseText + '\0', 'ascii');
   const server = net.createServer(client => {
     let pending = Buffer.alloc(0);
     let commandRead = false;
