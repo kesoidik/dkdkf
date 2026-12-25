@@ -275,3 +275,28 @@ test('privacy and refund information reflect existing Berserk Market behavior', 
   assert.ok(info.includes('вручную'));
   assert.ok(info.includes('псевдоним'));
 });
+
+
+test('browser code is protected by an enforced CSP without inline script handlers', () => {
+  const html = read('index.html');
+  const infoHtml = read('info.html');
+  const server = read('server.js');
+  const app = read('app.js');
+  const theme = read('theme.js');
+  assert.match(server, /setHeader\('Content-Security-Policy',/);
+  assert.doesNotMatch(server, /Content-Security-Policy-Report-Only/);
+  assert.match(server, /script-src 'self'/);
+  assert.match(server, /script-src-attr 'none'/);
+  assert.match(server, /object-src 'none'/);
+  for (const [file, source] of [['index.html', html], ['info.html', infoHtml]]) {
+    const inlineScripts = [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter(match => !/\bsrc\s*=/.test(match[1]));
+    assert.equal(inlineScripts.length, 0, file + ' must not contain inline scripts');
+    assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
+  }
+  assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
+  assert.ok(html.includes('app.js?v=20261225-csp-hardening-v1'));
+  assert.ok(theme.includes('bm_theme'));
+  assert.ok(app.includes('data-bm-action'));
+  assert.ok(app.includes('data-bm-hide-on-error'));
+  assert.doesNotMatch(app, /\son(?:click|error|load|submit|change|input)\s*=/i);
+});
