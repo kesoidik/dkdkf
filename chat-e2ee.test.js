@@ -99,3 +99,19 @@ test('E2EE key fingerprints are stable and reject malformed public keys', async 
   assert.equal(await E2EE.fingerprint(publicKey, webcrypto), await E2EE.fingerprint(publicKey, webcrypto));
   await assert.rejects(E2EE.fingerprint({ kty: 'RSA' }, webcrypto), /Некорректный открытый E2EE-ключ/);
 });
+
+
+test('combined E2EE fingerprint binds both encryption and signing public keys', async () => {
+  const identity = await E2EE.generateIdentityKeyPair(webcrypto);
+  const secondIdentity = await E2EE.generateIdentityKeyPair(webcrypto);
+  const bundle = await E2EE.exportIdentityPublicBundle(identity, webcrypto);
+  const secondBundle = await E2EE.exportIdentityPublicBundle(secondIdentity, webcrypto);
+  const firstFingerprint = await E2EE.fingerprintIdentityBundle(bundle, webcrypto);
+  assert.equal(firstFingerprint, await E2EE.fingerprintIdentityBundle(bundle, webcrypto));
+  assert.notEqual(firstFingerprint, await E2EE.fingerprintIdentityBundle(secondBundle, webcrypto));
+  assert.notEqual(firstFingerprint, await E2EE.fingerprintIdentityBundle({
+    encryptionKey: bundle.signingKey,
+    signingKey: bundle.encryptionKey
+  }, webcrypto));
+  await assert.rejects(E2EE.fingerprintIdentityBundle({ encryptionKey: bundle.encryptionKey }, webcrypto), /открытый ключ/i);
+});
