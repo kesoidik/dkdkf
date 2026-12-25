@@ -10,6 +10,7 @@ test('ECDH-P256 identity keys encrypt and decrypt a message for both participant
   const bob = await E2EE.generateIdentityKeyPair(webcrypto);
   const alicePublic = await E2EE.exportPublicKeyJwk(alice.publicKey, webcrypto);
   const bobPublic = await E2EE.exportPublicKeyJwk(bob.publicKey, webcrypto);
+  const aliceSigningPublic = await E2EE.exportPublicKeyJwk(alice.signingPublicKey, webcrypto);
 
   const encrypted = await E2EE.encryptMessage({
     chatId: 'CHT-0123456789ABCDEF01234567',
@@ -21,11 +22,11 @@ test('ECDH-P256 identity keys encrypt and decrypt a message for both participant
 
   const aliceCopy = await E2EE.decryptMessage({
     chatId: 'CHT-0123456789ABCDEF01234567', senderId: '1', recipientId: '1',
-    encryptedMessage: encrypted, identity: alice
+    encryptedMessage: encrypted, identity: alice, senderSigningPublicKey: aliceSigningPublic
   }, webcrypto);
   const bobCopy = await E2EE.decryptMessage({
     chatId: 'CHT-0123456789ABCDEF01234567', senderId: '1', recipientId: '2',
-    encryptedMessage: encrypted, identity: bob
+    encryptedMessage: encrypted, identity: bob, senderSigningPublicKey: aliceSigningPublic
   }, webcrypto);
 
   assert.deepEqual(aliceCopy, { text: 'секретное сообщение', attachments: [{ name: 'note.txt', bytes: 'YQ==' }] });
@@ -41,43 +42,47 @@ test('ciphertext is bound to the exact chat and tampering is detected', async ()
   const alice = await E2EE.generateIdentityKeyPair(webcrypto);
   const bob = await E2EE.generateIdentityKeyPair(webcrypto);
   const bobPublic = await E2EE.exportPublicKeyJwk(bob.publicKey, webcrypto);
+  const aliceSigningPublic = await E2EE.exportPublicKeyJwk(alice.signingPublicKey, webcrypto);
   const encrypted = await E2EE.encryptMessage({
     chatId: 'chat-one', senderId: 'alice', identity: alice,
     recipients: [{ userId: 'bob', publicKey: bobPublic }], payload: { text: 'original' }
   }, webcrypto);
 
   await assert.rejects(E2EE.decryptMessage({
-    chatId: 'chat-two', senderId: 'alice', recipientId: 'bob', encryptedMessage: encrypted, identity: bob
-  }, webcrypto), /ключ сообщения|целостность/i);
+    chatId: 'chat-two', senderId: 'alice', recipientId: 'bob', encryptedMessage: encrypted, identity: bob, senderSigningPublicKey: aliceSigningPublic
+  }, webcrypto), /Подпись сообщения/i);
 
   const tampered = { ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -2) + 'AA' };
   await assert.rejects(E2EE.decryptMessage({
     chatId: 'chat-one', senderId: 'alice', recipientId: 'bob', encryptedMessage: tampered, identity: bob
-  }, webcrypto), /целостность/i);
+  }, webcrypto), /Подпись сообщения/i);
 });
 
 test('a recipient without a key envelope cannot decrypt a message', async () => {
   const alice = await E2EE.generateIdentityKeyPair(webcrypto);
   const bob = await E2EE.generateIdentityKeyPair(webcrypto);
   const bobPublic = await E2EE.exportPublicKeyJwk(bob.publicKey, webcrypto);
+  const aliceSigningPublic = await E2EE.exportPublicKeyJwk(alice.signingPublicKey, webcrypto);
   const encrypted = await E2EE.encryptMessage({
     chatId: 'chat-one', senderId: 'alice', identity: alice,
     recipients: [{ userId: 'bob', publicKey: bobPublic }], payload: { text: 'secret' }
   }, webcrypto);
 
   await assert.rejects(E2EE.decryptMessage({
-    chatId: 'chat-one', senderId: 'alice', recipientId: 'mallory', encryptedMessage: encrypted, identity: bob
+    chatId: 'chat-one', senderId: 'alice', recipientId: 'mallory', encryptedMessage: encrypted, identity: bob, senderSigningPublicKey: aliceSigningPublic
   }, webcrypto), /нет ключа расшифровки/i);
 });
 
 test('E2EE recovery package is encrypted, portable and rejects a wrong passphrase', async () => {
   const identity = await E2EE.generateIdentityKeyPair(webcrypto);
   const recovery = await E2EE.createRecoveryPackage(identity, 'correct horse battery staple', webcrypto);
-  assert.equal(JSON.stringify(recovery).includes(identity.privateKey), false);
+  assert.equal(JSON.stringify(recovery).includes('signingPrivateKey'), false);
+  assert.equal(JSON.stringify(recovery).includes('"d"'), false);
 
   const restored = await E2EE.restoreIdentityKeyPair(recovery, 'correct horse battery staple', webcrypto);
   const originalPublic = await E2EE.exportPublicKeyJwk(identity.publicKey, webcrypto);
   const restoredPublic = await E2EE.exportPublicKeyJwk(restored.publicKey, webcrypto);
+  assert.ok(restored.signingPrivateKey && restored.signingPublicKey);
   assert.deepEqual(
     { x: restoredPublic.x, y: restoredPublic.y, crv: restoredPublic.crv },
     { x: originalPublic.x, y: originalPublic.y, crv: originalPublic.crv }
