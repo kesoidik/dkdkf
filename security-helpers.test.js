@@ -116,7 +116,7 @@ test('SQL statements do not interpolate arbitrary values into prepared SQL', () 
   const path = require('node:path');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   const tick = String.fromCharCode(96);
-  const statementPattern = new RegExp('db\\\\.prepare\\\\s*\\\\(\\\\s*' + tick + '([\\\\s\\\\S]*?)' + tick + '\\\\s*\\\\)', 'g');
+  const statementPattern = new RegExp('db\\.prepare\\s*\\(\\s*' + tick + '([\\s\\S]*?)' + tick + '\\s*\\)', 'g');
   const preparedTemplates = [...server.matchAll(statementPattern)];
   const interpolated = preparedTemplates.filter(match => match[1].includes('$' + '{'));
   assert.equal(interpolated.length, 1, 'only the admin deposit filter query may interpolate a prebuilt clause list');
