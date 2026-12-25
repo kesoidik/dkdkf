@@ -5051,8 +5051,9 @@ let bmAdminWithdrawalsLoading=false;
 
 function bmFormatAtomicBalance(value,decimals){
   try{
-    const atomic=BigInt(value||'0'),base=10n**18n,whole=atomic/base,fraction=(atomic%base).toString().padStart(18,'0').slice(0,decimals).replace(/0+$/,'');
-    return whole.toString()+(fraction?'.'+fraction:'');
+    const atomic=BigInt(value||'0'),negative=atomic<0n,absolute=negative?-atomic:atomic,base=10n**18n;
+    const whole=absolute/base,fraction=(absolute%base).toString().padStart(18,'0').slice(0,decimals).replace(/0+$/,'');
+    return (negative?'-':'')+whole.toString()+(fraction?'.'+fraction:'');
   }catch{return '0';}
 }
 function bmMoneyLabel(asset,amountAtomic){
@@ -5063,14 +5064,25 @@ function bmMoneyLabel(asset,amountAtomic){
 }
 async function loadAccountBalance(){
   const status=document.getElementById('accountBalanceStatus'),cards=document.getElementById('sellerBalanceCards'),history=document.getElementById('sellerWithdrawalsList');
+  const ledgerHost=document.getElementById('sellerBalanceLedgerList');
   if(!status||!cards||!history)return;
-  status.textContent='Загружаем баланс и историю выплат…';
+  status.textContent='Загружаем баланс и историю операций…';
   try{
     const result=await apiRequest('/api/withdrawals');
     const balanceMap=new Map((result.balances||[]).map(item=>[item.asset,item.amountAtomic]));
     cards.innerHTML=['RUB','USDT'].map(asset=>'<div class="seller-balance-card"><span>'+asset+'</span><strong>'+escapeHtml(bmMoneyLabel(asset,balanceMap.get(asset)||'0'))+'</strong></div>').join('');
     const rows=Array.isArray(result.withdrawals)?result.withdrawals:[];
     history.innerHTML=rows.length?rows.map(item=>'<div class="seller-withdraw-row"><div><strong>'+escapeHtml(item.amount+' '+item.asset)+'</strong><span>'+escapeHtml(item.walletAddress)+'</span></div><div><span class="withdraw-status withdraw-status--'+escapeHtml(item.status)+'">'+escapeHtml(item.status==='pending'?'Ожидает подтверждения':item.status==='paid'?'Выплачено':'Отклонено')+'</span><small>'+escapeHtml(formatSecurityDate(item.createdAt))+'</small>'+(item.txHash?'<small>Хэш: '+escapeHtml(item.txHash)+'</small>':'')+'</div></div>').join(''):'<p class="empty-state">Заявок пока нет.</p>';
+    const ledgerRows=Array.isArray(result.ledger)?result.ledger:[];
+    const ledgerLabels={deposit:'Пополнение баланса',escrow_release:'Зачисление от сделки',withdrawal_hold:'Резервирование для выплаты',withdrawal_refund:'Возврат резерва выплаты'};
+    if(ledgerHost)ledgerHost.innerHTML=ledgerRows.length?ledgerRows.map(item=>{
+      const amount=BigInt(item.amountAtomic||'0'),positive=amount>0n;
+      const title=ledgerLabels[item.entryType]||'Операция по балансу';
+      const orderDetail=item.entryType==='escrow_release'
+        ? '<small>Сделка '+escapeHtml(item.referenceId||'')+' · сумма '+escapeHtml(String(item.grossAmount||'—'))+' RUB · комиссия 3%: '+escapeHtml(String(item.commissionAmount||'—'))+' RUB</small>'
+        : '<small>Операция '+escapeHtml(item.referenceId||'')+'</small>';
+      return '<div class="seller-ledger-row"><div class="seller-ledger-main"><strong>'+escapeHtml(title)+'</strong>'+orderDetail+'<small>'+escapeHtml(formatSecurityDate(item.createdAt))+'</small></div><strong class="seller-ledger-amount'+(positive?' is-positive':' is-negative')+'">'+(positive?'+':'')+escapeHtml(bmMoneyLabel(item.asset,item.amountAtomic))+'</strong></div>';
+    }).join(''):'<p class="empty-state">Операций по балансу пока нет.</p>';
     status.textContent='Баланс обновлён. Доступно для вывода: '+bmMoneyLabel('RUB',balanceMap.get('RUB')||'0')+' и '+bmMoneyLabel('USDT',balanceMap.get('USDT')||'0')+'.';
   }catch(error){status.textContent='Не удалось загрузить баланс: '+(error.message||'ошибка');}
 }
