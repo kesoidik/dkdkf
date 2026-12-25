@@ -156,3 +156,14 @@ test('seller ownership migration waits until owner bootstrap has completed', () 
   assert.match(server, /ownerBootstrapPromise\.then\(\(\) => \{\s*ensureProductSellerOwnership\(\);\s*server\.listen/);
   assert.doesNotMatch(server, /\}\nensureProductSellerOwnership\(\);\nfunction sellerDisplayName/);
 });
+
+
+test('device request proof captures bodies up to the exact validated upload limits', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /reviewMediaUpload[\s\S]*?36_000_000/);
+  assert.match(server, /productImageUpload[\s\S]*?12 \* 1024 \* 1024/);
+  assert.match(server, /chatUploadRequest[\s\S]*?14 \* 1024 \* 1024/);
+  assert.match(server, /withdrawalReceiptUpload[\s\S]*?6 \* 1024 \* 1024/);
+});
