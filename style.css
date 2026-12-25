@@ -2718,3 +2718,41 @@ select {
 .chat-image-save{font-size:.68rem;margin-bottom:4px}
 .chat-rename-btn{font-size:.72rem;padding:7px 10px}
 @media(hover:hover){.chat-message-actions{opacity:.35}.chat-message:hover .chat-message-actions{opacity:1}}
+
+
+/* Keyboard navigation and motion preferences. */
+.skip-link {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 10000;
+  transform: translateY(calc(-100% - 16px));
+  padding: 10px 14px;
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  background: #fff;
+  color: #080B24;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .35);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+:focus-visible {
+  outline: 2px solid #ff8790;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
