@@ -167,3 +167,13 @@ test('device request proof captures bodies up to the exact validated upload limi
   assert.match(server, /chatUploadRequest[\s\S]*?14 \* 1024 \* 1024/);
   assert.match(server, /withdrawalReceiptUpload[\s\S]*?6 \* 1024 \* 1024/);
 });
+
+
+test('SQLite starts with WAL, foreign keys and a bounded busy timeout', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+  assert.match(server, /PRAGMA journal_mode = WAL/);
+  assert.match(server, /PRAGMA foreign_keys = ON/);
+  assert.match(server, /PRAGMA busy_timeout = 5000/);
+});
