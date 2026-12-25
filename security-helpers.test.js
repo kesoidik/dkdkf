@@ -7,7 +7,8 @@ const {
   resolveWebAuthnConfig,
   resolveClientIp,
   createPersistentRateLimiter,
-  validateChatAttachment
+  validateChatAttachment,
+  scanBufferWithClamAV
 } = require('./security-helpers');
 
 test('WebAuthn derives the RP ID and HTTPS origin from the configured app URL', () => {
@@ -176,4 +177,96 @@ test('SQLite starts with WAL, foreign keys and a bounded busy timeout', () => {
   assert.match(server, /PRAGMA journal_mode = WAL/);
   assert.match(server, /PRAGMA foreign_keys = ON/);
   assert.match(server, /PRAGMA busy_timeout = 5000/);
+});
+
+const net = require('node:net');
+
+async function fakeClamd(responseText) {
+  const responseBytes = Buffer.from(responseText + '\\0', 'ascii');
+  const server = net.createServer(client => {
+    let pending = Buffer.alloc(0);
+    let commandRead = false;
+    let replied = false;
+    client.on('data', chunk => {
+      if (replied) return;
+      pending = Buffer.concat([pending, chunk]);
+      if (!commandRead) {
+        const commandEnd = pending.indexOf(0);
+        if (commandEnd < 0) return;
+        assert.equal(pending.subarray(0, commandEnd).toString('ascii'), 'zINSTREAM');
+        pending = pending.subarray(commandEnd + 1);
+        commandRead = true;
+      }
+      while (pending.length >= 4) {
+        const length = pending.readUInt32BE(0);
+        if (pending.length < 4 + length) return;
+        pending = pending.subarray(4 + length);
+        if (length === 0) {
+          replied = true;
+          client.end(responseBytes);
+          return;
+        }
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return { server, port: server.address().port };
+}
+
+test('ClamAV INSTREAM reports clean files only after the daemon returns OK', async () => {
+  const daemon = await fakeClamd('stream: OK');
+  try {
+    const result = await scanBufferWithClamAV(Buffer.from('clean test file'), {
+      host: '127.0.0.1', port: daemon.port, required: true
+    });
+    assert.deepEqual(result, { status: 'clean', engine: 'clamd' });
+  } finally {
+    await new Promise(resolve => daemon.server.close(resolve));
+  }
+});
+
+test('ClamAV INSTREAM rejects infected files before the caller can store them', async () => {
+  const daemon = await fakeClamd('stream: Eicar-Test-Signature FOUND');
+  try {
+    await assert.rejects(
+      scanBufferWithClamAV(Buffer.from('infected test file'), {
+        host: '127.0.0.1', port: daemon.port, required: true
+      }),
+      error => error.status === 422 && error.code === 'MALWARE_DETECTED'
+    );
+  } finally {
+    await new Promise(resolve => daemon.server.close(resolve));
+  }
+});
+
+test('ClamAV can be optional during rollout but required mode fails closed without a scanner', async () => {
+  assert.deepEqual(
+    await scanBufferWithClamAV(Buffer.from('sample'), { host: '', required: false }),
+    { status: 'skipped', reason: 'scanner_not_configured' }
+  );
+  await assert.rejects(
+    scanBufferWithClamAV(Buffer.from('sample'), { host: '', required: true }),
+    error => error.status === 503 && error.code === 'CLAMAV_NOT_CONFIGURED'
+  );
+});
+
+test('ClamAV refuses oversized streams and does not trust malformed scanner responses', async () => {
+  await assert.rejects(
+    scanBufferWithClamAV(Buffer.from('oversize'), { host: '127.0.0.1', required: true, maxBytes: 2 }),
+    error => error.status === 413 && error.code === 'CLAMAV_STREAM_TOO_LARGE'
+  );
+  const daemon = await fakeClamd('unexpected response');
+  try {
+    await assert.rejects(
+      scanBufferWithClamAV(Buffer.from('sample'), {
+        host: '127.0.0.1', port: daemon.port, required: true
+      }),
+      error => error.status === 503 && error.code === 'CLAMAV_INVALID_RESPONSE'
+    );
+  } finally {
+    await new Promise(resolve => daemon.server.close(resolve));
+  }
 });
