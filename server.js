@@ -4419,7 +4419,14 @@ async function routeApi(req, res, url) {
     requireAuth(user);
     const balances=db.prepare('SELECT asset,amount_atomic AS amountAtomic,updated_at AS updatedAt FROM account_balances WHERE user_id=? ORDER BY asset').all(user.id);
     const withdrawals=db.prepare('SELECT id,asset,amount,wallet_address AS walletAddress,status,tx_hash AS txHash,admin_note AS adminNote,created_at AS createdAt,updated_at AS updatedAt,paid_at AS paidAt FROM withdrawal_requests WHERE user_id=? ORDER BY created_at DESC LIMIT 50').all(user.id);
-    return sendJson(res,200,{balances,withdrawals});
+    const ledger=db.prepare(`SELECT l.id,l.asset,l.amount_atomic AS amountAtomic,l.amount_decimals AS amountDecimals,
+      l.entry_type AS entryType,l.reference_id AS referenceId,l.created_at AS createdAt,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.rubAmount') END AS grossAmount,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.commissionAmount') END AS commissionAmount,
+      CASE WHEN l.entry_type='escrow_release' THEN json_extract(o.data,'$.sellerNetAmount') END AS sellerNetAmount
+      FROM balance_ledger l LEFT JOIN orders o ON l.entry_type='escrow_release' AND o.id=l.reference_id
+      WHERE l.user_id=? ORDER BY l.created_at DESC,l.id DESC LIMIT 100`).all(user.id);
+    return sendJson(res,200,{balances,withdrawals,ledger});
   }
   if(pathname==='/api/withdrawals'&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'withdrawals-create',5,60000);const body=await readBody(req,6000),asset=String(body.asset||'').trim().toUpperCase(),walletAddress=String(body.walletAddress||'').trim();
