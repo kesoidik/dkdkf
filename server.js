@@ -4344,6 +4344,9 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, { orders: result });
   }
   if (pathname === '/api/orders' && method === 'POST') {
+    // Limit guest and authenticated order creation before doing database or payment work.
+    checkRateLimit(req, 'orders-create', 30, 60_000);
+    if (user) checkRateLimit.bySubject('orders-create-user:' + String(user.id), 15, 60_000);
     const body = await readBody(req, 16_000);
     const type = String(body.type || '');
     // Financial purchases remain age-gated; community seller inquiries are not payments.
