@@ -4618,7 +4618,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-attr 'none'; script-src-elem 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https://fonts.gstatic.com https:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests");
-  const productionMode = process.env.NODE_ENV === 'production';
+  const productionMode = process.env.NODE_ENV === 'production' || Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN || '').trim());
   const secureRequest = bmRequestProtocol(req) === 'https';
   const localLoopbackRequest = bmIsLocalLoopbackRequest(req);
   if (productionMode && !secureRequest && !localLoopbackRequest) {
