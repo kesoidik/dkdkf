@@ -908,7 +908,7 @@ for (const [slug, page] of Object.entries(DEFAULT_INFO_PAGES)) {
 // BERSERK_FEES_POLICY_COPY_V1: append missing required policy sections without
 // overwriting any owner-edited page text already stored in the database.
 const requiredPolicyHeadings = {
-  faq: ['Какая комиссия рассчитывается?','Возвращается ли комиссия?'],
+  faq: ['Как рассчитывается комиссия?','Возвращается ли комиссия?'],
   'seller-rules': ['Комиссия и выплата продавцу','Невозвратность комиссии'],
   refunds: ['Комиссия площадки'],
   terms: ['Комиссия и расчёты'],
