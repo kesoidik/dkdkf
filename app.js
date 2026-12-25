@@ -732,7 +732,8 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function requestBuyerContact() {
@@ -855,7 +856,7 @@ function renderOrdersTable() {
       <td>${escapeHtml(o.network || '—')}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(o.wallet || '—')}"><code style="font-size:0.75rem;">${escapeHtml(o.wallet || '—')}</code></td>
       <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
-      <td>${statusRu[o.status] || o.status}</td>
+      <td>${statusRu[o.status] || escapeHtml(o.status)}</td>
       <td style="white-space:nowrap;">
         ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="completeServiceOrder" data-bm-id="${escapeHtml(o.id)}">Выполнено</button>` : ''}
         ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="markUsdtSent" data-bm-id="${escapeHtml(o.id)}">Токен отправлен</button>` : ''}
@@ -2387,7 +2388,7 @@ function renderSellerOrders() {
   const states = { new: 'Новая заявка', completed: 'Выполнено', cancelled: 'Отменено' };
   list.innerHTML = incoming.map(order => `
     <article class="seller-order">
-      <div class="seller-order-head"><strong>${escapeHtml(order.productTitle || 'Объявление')}</strong><span>${escapeHtml(states[order.status] || order.status)}</span></div>
+      <div class="seller-order-head"><strong>${escapeHtml(order.productTitle || 'Объявление')}</strong><span>${escapeHtml(states[order.status] || escapeHtml(order.status))}</span></div>
       <div class="seller-listing-meta">Заказ ${escapeHtml(order.id)} · ${new Date(Number(order.createdAt)).toLocaleString()}</div>
       <div class="seller-order-contact">Контакт покупателя: <strong>${escapeHtml(order.buyerContact || 'Не указан')}</strong></div>
       ${order.details ? `<p>${escapeHtml(order.details)}</p>` : ''}
@@ -4693,7 +4694,8 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function requestBuyerContact() {
@@ -4816,7 +4818,7 @@ function renderOrdersTable() {
       <td>${escapeHtml(o.network || '—')}</td>
       <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(o.wallet || '—')}"><code style="font-size:0.75rem;">${escapeHtml(o.wallet || '—')}</code></td>
       <td>${o.tonAmount ? `${formatTon(o.tonAmount)} ${o.type === 'escrow' ? 'TON' : 'GRAM'}` : (o.rubAmount ? `${formatPrice(o.rubAmount)} ₽` : '—')}</td>
-      <td>${statusRu[o.status] || o.status}</td>
+      <td>${statusRu[o.status] || escapeHtml(o.status)}</td>
       <td style="white-space:nowrap;">
         ${o.status === 'new' && o.type === 'service' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="completeServiceOrder" data-bm-id="${escapeHtml(o.id)}">Выполнено</button>` : ''}
         ${o.status === 'paid' ? `<button class="btn btn-primary" style="padding:4px 8px;font-size:0.8rem;" data-bm-action="markUsdtSent" data-bm-id="${escapeHtml(o.id)}">Токен отправлен</button>` : ''}
