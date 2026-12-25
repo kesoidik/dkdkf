@@ -111,21 +111,18 @@ test('all API traffic has a persistent global ceiling and unsafe mutations requi
   assert.match(server, /'Retry-After'/);
 });
 
-test('SQL statements do not interpolate arbitrary values into prepared SQL', () => {
+test('SQL statements only interpolate prebuilt filter clauses into prepared SQL', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   const tick = String.fromCharCode(96);
+  const marker = String.fromCharCode(36) + '{';
   const statementPattern = new RegExp('db\\.prepare\\s*\\(\\s*' + tick + '([\\s\\S]*?)' + tick + '\\s*\\)', 'g');
   const preparedTemplates = [...server.matchAll(statementPattern)];
-  const interpolated = preparedTemplates.filter(match => match[1].includes('$' + '{'));
-  assert.equal(interpolated.length, 2, 'only the admin deposit filter queries may interpolate prebuilt clause lists');
-  assert.ok(interpolated.some(match => match[1].includes('
-});
- + "{clauses.join(' AND ')}")));
-  assert.ok(interpolated.some(match => match[1].includes('
-});
- + '{where}')));
+  const interpolated = preparedTemplates.filter(match => match[1].includes(marker));
+  assert.equal(interpolated.length, 2, 'only two deposit list filters interpolate prebuilt clause lists');
+  assert.ok(server.includes('WHERE ' + marker + "clauses.join(' AND ')}"));
+  assert.ok(server.includes('u.id=d.user_id' + marker + 'where}'));
   assert.match(server, /clauses\.push\('d\.network IN \('/);
   assert.match(server, /params\.push\(\.\.\.networks\)/);
   assert.match(server, /const where = clauses\.length \? ' WHERE ' \+ clauses\.join\(' AND '\) : ''/);
