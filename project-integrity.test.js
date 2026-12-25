@@ -359,3 +359,46 @@ test('external review media links suppress opener access and referrer leakage', 
   const app = read('app.js');
   assert.ok(app.includes('target="_blank" rel="noopener noreferrer"><img class="review-media"'));
 });
+
+
+test('file uploads are wired to fail-closed ClamAV scanning when required', () => {
+  const server = read('server.js');
+  const helper = read('security-helpers.js');
+  const count = (server.match(/await scanBufferIfConfigured\(/g) || []).length;
+  assert.ok(count >= 7, 'chat, reviews, product images/import, AI files and withdrawal receipts must scan uploads');
+  assert.match(server, /function inlineProductImageBuffers/);
+  assert.match(server, /FILE_SCAN_REQUIRED/);
+  assert.match(helper, /FILE_SCANNER_NOT_CONFIGURED/);
+  assert.match(helper, /FILE_INFECTED/);
+  assert.match(helper, /zINSTREAM/);
+});
+
+test('Cloudflare origin lock is optional and blocks direct-origin requests only when configured', () => {
+  const server = read('server.js');
+  assert.match(server, /CLOUDFLARE_ORIGIN_SECRET/);
+  assert.match(server, /x-bm-cloudflare-origin/);
+  assert.match(server, /requestPath !== '\/api\/health'/);
+  assert.match(server, /safeEqual\(req\.headers\['x-bm-cloudflare-origin'\] \|\| '', cloudflareOriginSecret\)/);
+});
+
+test('passive ZAP baseline is scheduled, manually runnable and does not perform active attacks', () => {
+  const workflow = read('.github/workflows/dast.yml');
+  assert.match(workflow, /workflow_dispatch/);
+  assert.match(workflow, /schedule:/);
+  assert.match(workflow, /zaproxy\/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25/);
+  assert.match(workflow, /allow_issue_writing: false/);
+  assert.match(workflow, /cmd_options: '-m 2 -I/);
+  assert.match(workflow, /dkdkf-production-3190a98f\.up\.railway\.app/);
+  assert.match(workflow, /fail_action: false/);
+});
+
+test('E2EE crypto tests run but production chat UI is not switched on prematurely', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const html = read('index.html');
+  const roadmap = read('E2EE_ROLLOUT_RU.md');
+  assert.ok(pkg.scripts.test.includes('chat-e2ee.test.js'));
+  assert.doesNotMatch(html, /chat-e2ee\.js/);
+  assert.match(roadmap, /чаты пока НЕ зашифрованы E2EE/);
+  assert.match(roadmap, /recovery-файл/);
+  assert.match(roadmap, /ClamAV не может просканировать зашифрованное вложение/);
+});

@@ -3,11 +3,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
+const net = require('node:net');
 const {
   resolveWebAuthnConfig,
   resolveClientIp,
   createPersistentRateLimiter,
-  validateChatAttachment
+  validateChatAttachment,
+  scanBufferWithClamAV,
+  scanBufferIfConfigured
 } = require('./security-helpers');
 
 test('WebAuthn derives the RP ID and HTTPS origin from the configured app URL', () => {
@@ -176,4 +179,83 @@ test('SQLite starts with WAL, foreign keys and a bounded busy timeout', () => {
   assert.match(server, /PRAGMA journal_mode = WAL/);
   assert.match(server, /PRAGMA foreign_keys = ON/);
   assert.match(server, /PRAGMA busy_timeout = 5000/);
+});
+
+
+async function withFakeClamAV(reply, run) {
+  const server = net.createServer(socket => {
+    let incoming = Buffer.alloc(0);
+    let replied = false;
+    socket.on('data', chunk => {
+      incoming = Buffer.concat([incoming, chunk]);
+      const commandEnd = incoming.indexOf(0);
+      if (commandEnd < 0) return;
+      let offset = commandEnd + 1;
+      while (offset + 4 <= incoming.length) {
+        const size = incoming.readUInt32BE(offset);
+        offset += 4;
+        if (size === 0) {
+          if (!replied) {
+            replied = true;
+            socket.end(Buffer.from(reply + '\0', 'utf8'));
+          }
+          return;
+        }
+        if (offset + size > incoming.length) return;
+        offset += size;
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  try {
+    return await run({ host: '127.0.0.1', port: address.port });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+test('ClamAV INSTREAM client frames binary payload and accepts a clean result', async () => {
+  const file = Buffer.from([0, 1, 2, 255, 13, 10, 0, 65]);
+  await withFakeClamAV('stream: OK', async endpoint => {
+    const result = await scanBufferWithClamAV(file, { ...endpoint, chunkBytes: 3 });
+    assert.deepEqual(result, { clean: true, scanner: 'clamav' });
+  });
+});
+
+test('ClamAV INSTREAM client blocks infected content without exposing the signature name', async () => {
+  await withFakeClamAV('stream: Eicar-Test-Signature FOUND', async endpoint => {
+    await assert.rejects(
+      scanBufferWithClamAV(Buffer.from('test'), endpoint),
+      error => error.status === 422 && error.code === 'FILE_INFECTED' && !error.message.includes('Eicar')
+    );
+  });
+});
+
+test('file scanning is visibly disabled when optional, and fails closed when required but unconfigured', async () => {
+  assert.deepEqual(
+    await scanBufferIfConfigured(Buffer.from('test'), { env: {} }),
+    { scanned: false, scanner: null }
+  );
+  await assert.rejects(
+    scanBufferIfConfigured(Buffer.from('test'), { env: { FILE_SCAN_REQUIRED: 'true' } }),
+    error => error.status === 503 && error.code === 'FILE_SCANNER_NOT_CONFIGURED'
+  );
+});
+
+test('configured ClamAV connection failure fails closed rather than silently accepting a file', async () => {
+  await assert.rejects(
+    scanBufferWithClamAV(Buffer.from('test'), { host: '127.0.0.1', port: 1, timeoutMs: 1000 }),
+    error => error.status === 503 && error.code === 'FILE_SCANNER_UNAVAILABLE'
+  );
+});
+
+test('ClamAV scan rejects payloads above its configured stream limit', async () => {
+  await assert.rejects(
+    scanBufferWithClamAV(Buffer.alloc(10), { host: '127.0.0.1', port: 3310, maxBytes: 9 }),
+    error => error.status === 413 && error.code === 'FILE_SCAN_LIMIT'
+  );
 });

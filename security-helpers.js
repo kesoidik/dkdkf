@@ -170,10 +170,124 @@ function validateChatAttachment(raw, index = 0) {
   return { name, mime, buffer };
 }
 
+/**
+ * Scan a bounded in-memory upload using ClamAV's clamd INSTREAM protocol.
+ * Keep clamd on a private service network: its TCP protocol is not authenticated or encrypted.
+ */
+function scanBufferWithClamAV(buffer, {
+  host = process.env.CLAMAV_HOST,
+  port = Number(process.env.CLAMAV_PORT || 3310),
+  timeoutMs = 30_000,
+  maxBytes = 32 * 1024 * 1024,
+  chunkBytes = 64 * 1024
+} = {}) {
+  if (!Buffer.isBuffer(buffer)) {
+    return Promise.reject(Object.assign(new Error('Некорректный файл для антивирусной проверки.'), { status: 400, code: 'FILE_SCAN_INVALID_INPUT' }));
+  }
+  if (!String(host || '').trim()) {
+    return Promise.reject(Object.assign(new Error('Антивирусная проверка не настроена.'), { status: 503, code: 'FILE_SCANNER_NOT_CONFIGURED' }));
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535 ||
+      !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120_000 ||
+      !Number.isInteger(maxBytes) || maxBytes < 1 || buffer.length > maxBytes ||
+      !Number.isInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > 1024 * 1024) {
+    return Promise.reject(Object.assign(new Error('Файл превышает лимит антивирусной проверки.'), { status: 413, code: 'FILE_SCAN_LIMIT' }));
+  }
+
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: String(host).trim(), port });
+    let response = Buffer.alloc(0);
+    let settled = false;
+
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      if (error) reject(error);
+      else resolve(result);
+    };
+
+    socket.setTimeout(timeoutMs, () => {
+      finish(Object.assign(new Error('Антивирусный сканер не ответил вовремя.'), { status: 503, code: 'FILE_SCANNER_TIMEOUT' }));
+    });
+    socket.on('error', () => {
+      finish(Object.assign(new Error('Антивирусный сканер временно недоступен.'), { status: 503, code: 'FILE_SCANNER_UNAVAILABLE' }));
+    });
+    socket.on('close', () => {
+      if (!settled) finish(Object.assign(new Error('Антивирусный сканер оборвал соединение.'), { status: 503, code: 'FILE_SCANNER_DISCONNECTED' }));
+    });
+    socket.on('data', chunk => {
+      if (settled) return;
+      response = Buffer.concat([response, chunk]);
+      if (response.length > 4096) {
+        finish(Object.assign(new Error('Некорректный ответ антивирусного сканера.'), { status: 503, code: 'FILE_SCANNER_BAD_RESPONSE' }));
+        return;
+      }
+      const terminator = response.indexOf(0);
+      if (terminator < 0) return;
+      const reply = response.subarray(0, terminator).toString('utf8').trim();
+      if (/(?:^|:\s*)OK$/i.test(reply)) {
+        finish(null, { clean: true, scanner: 'clamav' });
+      } else if (/\bFOUND$/i.test(reply)) {
+        finish(Object.assign(new Error('Файл заблокирован антивирусной проверкой.'), { status: 422, code: 'FILE_INFECTED' }));
+      } else {
+        finish(Object.assign(new Error('Антивирусный сканер не смог проверить файл.'), { status: 503, code: 'FILE_SCANNER_ERROR' }));
+      }
+    });
+
+    socket.on('connect', () => {
+      try {
+        socket.write(Buffer.from('zINSTREAM\0', 'ascii'));
+        for (let offset = 0; offset < buffer.length; offset += chunkBytes) {
+          const chunk = buffer.subarray(offset, Math.min(buffer.length, offset + chunkBytes));
+          const size = Buffer.allocUnsafe(4);
+          size.writeUInt32BE(chunk.length, 0);
+          socket.write(size);
+          socket.write(chunk);
+        }
+        const end = Buffer.alloc(4);
+        end.writeUInt32BE(0, 0);
+        socket.write(end);
+      } catch {
+        finish(Object.assign(new Error('Не удалось передать файл антивирусному сканеру.'), { status: 503, code: 'FILE_SCANNER_WRITE_FAILED' }));
+      }
+    });
+  });
+}
+
+/**
+ * Optional until a private scanner service is provisioned. Set FILE_SCAN_REQUIRED=true
+ * together with CLAMAV_HOST to fail closed. If required but missing, reject uploads.
+ */
+async function scanBufferIfConfigured(buffer, options = {}) {
+  const env = options.env || process.env;
+  const host = String(options.host ?? env.CLAMAV_HOST ?? '').trim();
+  const required = options.required ?? String(env.FILE_SCAN_REQUIRED || '').toLowerCase() === 'true';
+  if (!host) {
+    if (required) {
+      throw Object.assign(new Error('Антивирусная проверка временно недоступна. Загрузка файлов отключена до настройки сканера.'), {
+        status: 503,
+        code: 'FILE_SCANNER_NOT_CONFIGURED'
+      });
+    }
+    return { scanned: false, scanner: null };
+  }
+  const result = await scanBufferWithClamAV(buffer, {
+    host,
+    port: Number(options.port ?? env.CLAMAV_PORT ?? 3310),
+    timeoutMs: Number(options.timeoutMs ?? env.CLAMAV_TIMEOUT_MS ?? 30_000),
+    maxBytes: Number(options.maxBytes ?? env.CLAMAV_MAX_BYTES ?? 32 * 1024 * 1024)
+  });
+  return { ...result, scanned: true };
+}
+
+
 module.exports = {
   resolveWebAuthnConfig,
   normalizeIp,
   resolveClientIp,
   createPersistentRateLimiter,
-  validateChatAttachment
+  validateChatAttachment,
+  scanBufferWithClamAV,
+  scanBufferIfConfigured
 };
