@@ -11,7 +11,7 @@ const { normalizeTonApiTrace, verifyNativeGramTrace, verifyJettonNotificationTra
 const { canonicalBalanceAtomic, randomIncrementAtomic, normalizeDecimalInput } = require('./deposit-accounting');
 const DEFAULT_INFO_PAGES = require('./info-pages-defaults');
 const { normalizeInfoPagePayload } = require('./site-pages');
-const { resolveWebAuthnConfig, createPersistentRateLimiter, validateChatAttachment } = require('./security-helpers');
+const { resolveWebAuthnConfig, createPersistentRateLimiter, validateChatAttachment, scanBufferIfConfigured } = require('./security-helpers');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -1405,6 +1405,19 @@ function saveAiProductFile(productId, file) {
   db.prepare('INSERT INTO ai_product_files(product_id,file_name,mime_type,data,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET file_name=excluded.file_name,mime_type=excluded.mime_type,data=excluded.data,updated_at=excluded.updated_at')
     .run(Number(productId), file.fileName, file.mimeType, file.data, Date.now());
 }
+function inlineProductImageBuffers(product) {
+  const images = Array.isArray(product?.images) ? product.images : (product?.image ? [product.image] : []);
+  const buffers = [];
+  for (const value of images) {
+    if (typeof value !== 'string' || !value.startsWith('data:')) continue;
+    const match = value.match(/^data:image\/(?:jpeg|png|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i);
+    if (!match) continue;
+    const buffer = Buffer.from(match[1], 'base64');
+    if (buffer.length) buffers.push(buffer);
+  }
+  return buffers;
+}
+
 function normalizeProductImages(raw) {
   const supplied = Array.isArray(raw.images) && raw.images.length ? raw.images : (raw.image ? [raw.image] : []);
   if (supplied.length > 3) throw Object.assign(new Error('На одно объявление можно добавить не более трёх фотографий'), { status: 400 });
@@ -3994,6 +4007,7 @@ async function routeApi(req, res, url) {
     if(!reviewText&&!raw.length)return sendJson(res,400,{error:'Добавьте текст или вложение к отзыву'});
     if(raw.length>5)return sendJson(res,400,{error:'Можно добавить не более 5 изображений или одно видео'});
     let media;try{media=raw.map(validateReviewMedia);}catch(e){return sendJson(res,e.status||400,{error:e.message});}
+    for (const file of media) await scanBufferIfConfigured(file.buffer);
     if(media.some(x=>x.kind==='video')&&(media.length!==1||raw.length!==1))return sendJson(res,400,{error:'Видео можно добавить только одно, без изображений'});
     if(media.some(x=>x.kind==='image')&&media.some(x=>x.kind==='video'))return sendJson(res,400,{error:'Нельзя смешивать изображения и видео в одном отзыве'});
     if(media.reduce((n,x)=>n+x.buffer.length,0)>24*1024*1024)return sendJson(res,413,{error:'Общий размер вложений не должен превышать 24 МБ'});
@@ -4033,9 +4047,11 @@ async function routeApi(req, res, url) {
     const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
     if (!isOwner && (raw.category === 'crypto' || raw.special)) return sendJson(res, 403, { error: 'Пользовательские объявления не могут использовать специальные крипто- и сервисные настройки' });
     const uploadedAiFile = parseAiProductFile(body.aiFile);
+    if (uploadedAiFile) await scanBufferIfConfigured(uploadedAiFile.data);
     if (uploadedAiFile && raw.category !== 'ai') return sendJson(res, 400, { error: 'Текстовый файл можно прикрепить только к ИИ-продукту' });
     const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS id FROM products').get().id;
     const product = cleanProduct(raw, maxId + 1, user.id, uploadedAiFile ? { fileName: uploadedAiFile.fileName, fileSize: uploadedAiFile.fileSize } : null);
+    for (const imageBuffer of inlineProductImageBuffers(product)) await scanBufferIfConfigured(imageBuffer);
     db.exec('BEGIN IMMEDIATE');
     try {
       if (!isOwner) {
@@ -4056,16 +4072,22 @@ async function routeApi(req, res, url) {
     requireAdmin(user);
     const body = await readBody(req);
     if (!Array.isArray(body.products) || body.products.length > 500) return sendJson(res, 400, { error: 'Неверный список товаров' });
+    const preparedProducts = [];
+    for (const raw of body.products) {
+      const id = Number(raw.id);
+      if (!Number.isSafeInteger(id) || id < 1) continue;
+      const product = cleanProduct(raw, id, resolveProductSellerId(raw.sellerId));
+      for (const imageBuffer of inlineProductImageBuffers(product)) await scanBufferIfConfigured(imageBuffer);
+      preparedProducts.push({ id, product });
+    }
     const tx = db.prepare('INSERT INTO products(id,data,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at');
     const now = Date.now();
     const changedIds = [];
     db.exec('BEGIN IMMEDIATE');
     try {
-      for (const raw of body.products) {
-        const id = Number(raw.id);
-        if (!Number.isSafeInteger(id) || id < 1) continue;
-        const p = cleanProduct(raw, id, resolveProductSellerId(raw.sellerId));
-        tx.run(id, JSON.stringify(p), now);
+      for (const item of preparedProducts) {
+        const { id, product } = item;
+        tx.run(id, JSON.stringify(product), now);
         changedIds.push(id);
       }
       recordAdminAudit(user.id, 'products_imported', 'product_batch', '', {}, { count: changedIds.length, productIds: changedIds.slice(0, 500) });
@@ -4087,9 +4109,11 @@ async function routeApi(req, res, url) {
     if (!body.product || typeof body.product !== 'object') return sendJson(res, 400, { error: 'Некорректное объявление' });
     if (!isOwner && (body.product.category === 'crypto' || body.product.special)) return sendJson(res, 403, { error: 'Недопустимый тип пользовательского объявления' });
     const uploadedAiFile = parseAiProductFile(body.aiFile);
+    if (uploadedAiFile) await scanBufferIfConfigured(uploadedAiFile.data);
     if (uploadedAiFile && body.product.category !== 'ai') return sendJson(res, 400, { error: 'Текстовый файл можно прикрепить только к ИИ-продукту' });
     const oldAiFileInfo = aiProductFileInfo(id);
     const product = cleanProduct(body.product, id, previousSellerId, uploadedAiFile ? { fileName: uploadedAiFile.fileName, fileSize: uploadedAiFile.fileSize } : oldAiFileInfo);
+    for (const imageBuffer of inlineProductImageBuffers(product)) await scanBufferIfConfigured(imageBuffer);
     db.exec('BEGIN IMMEDIATE');
     try {
       saveProduct(product);
@@ -4191,7 +4215,9 @@ async function routeApi(req, res, url) {
     if(access.row.kind==='order'&&access.order?.escrowStatus!=='funded')return sendJson(res,423,{error:'Эскроу уже завершён или пока не оплачен.'});
     const body=await readBody(req,14*1024*1024),messageText=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000),rawFiles=Array.isArray(body.attachments)?body.attachments:[];
     if(!messageText&&!rawFiles.length)return sendJson(res,400,{error:'Напишите сообщение или прикрепите файл.'});if(rawFiles.length>8)return sendJson(res,400,{error:'За одно сообщение можно отправить не более 8 файлов.'});
-    const files=rawFiles.map(validateChatAttachment),textBytes=Buffer.byteLength(messageText,'utf8'),incomingBytes=textBytes+files.reduce((sum,f)=>sum+f.buffer.length,0);
+    const files=rawFiles.map(validateChatAttachment);
+    for (const file of files) await scanBufferIfConfigured(file.buffer);
+    const textBytes=Buffer.byteLength(messageText,'utf8'),incomingBytes=textBytes+files.reduce((sum,f)=>sum+f.buffer.length,0);
     if(incomingBytes>9*1024*1024)return sendJson(res,413,{error:'Одно сообщение не должно превышать 9 МБ.'});
     db.exec('BEGIN IMMEDIATE');
     try{
@@ -4298,7 +4324,20 @@ async function routeApi(req, res, url) {
   }
   const withdrawalActionMatch=pathname.match(/^\/api\/admin\/withdrawals\/(WDR-[A-F0-9]{20})\/(complete|reject)$/i);
   if(withdrawalActionMatch&&method==='POST'){
-    requireAdmin(user);const id=withdrawalActionMatch[1],action=withdrawalActionMatch[2],body=await readBody(req,12*1024*1024);db.exec('BEGIN IMMEDIATE');
+    requireAdmin(user);
+    const id=withdrawalActionMatch[1],action=withdrawalActionMatch[2],body=await readBody(req,12*1024*1024);
+    let receipt=null,txHash='';
+    if(action==='complete'){
+      txHash=String(body.txHash||'').trim();
+      if(!txHash||txHash.length>256||/[\r\n\u0000]/.test(txHash))return sendJson(res,400,{error:'Укажите корректный хэш транзакции.'});
+      if(body.receipt){
+        receipt=validateReviewMedia(body.receipt,0);
+        if(receipt.kind!=='image')return sendJson(res,400,{error:'Чек должен быть изображением JPEG, PNG, GIF или WebP.'});
+        if(receipt.buffer.length>4*1024*1024)return sendJson(res,413,{error:'Фото чека должно быть не больше 4 МБ.'});
+        await scanBufferIfConfigured(receipt.buffer);
+      }
+    }
+    db.exec('BEGIN IMMEDIATE');
     try{
       const withdrawal=db.prepare('SELECT * FROM withdrawal_requests WHERE id=?').get(id);if(!withdrawal){db.exec('ROLLBACK');return sendJson(res,404,{error:'Заявка на вывод не найдена.'})}
       if(withdrawal.status!=='pending'){db.exec('ROLLBACK');return sendJson(res,409,{error:'Эта заявка уже обработана.'})}const now=Date.now();
@@ -4306,8 +4345,6 @@ async function routeApi(req, res, url) {
         createBalanceLedgerEntry(Number(withdrawal.user_id),withdrawal.asset,BigInt(withdrawal.amount_atomic),'withdrawal_refund',id);
         db.prepare("UPDATE withdrawal_requests SET status='rejected',updated_at=?,admin_note=? WHERE id=? AND status='pending'").run(now,String(body.note||'').slice(0,500),id);
       }else{
-        const txHash=String(body.txHash||'').trim();if(!txHash||txHash.length>256||/[\r\n\u0000]/.test(txHash)){db.exec('ROLLBACK');return sendJson(res,400,{error:'Укажите корректный хэш транзакции.'})}
-        let receipt=null;if(body.receipt){receipt=validateReviewMedia(body.receipt,0);if(receipt.kind!=='image'){db.exec('ROLLBACK');return sendJson(res,400,{error:'Чек должен быть изображением JPEG, PNG, GIF или WebP.'})}if(receipt.buffer.length>4*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Фото чека должно быть не больше 4 МБ.'})}}
         db.prepare("UPDATE withdrawal_requests SET status='paid',tx_hash=?,receipt_mime=?,receipt_name=?,receipt_data=?,updated_at=?,paid_at=?,admin_note=? WHERE id=? AND status='pending'").run(txHash,receipt?.mime||null,receipt?.name||null,receipt?.buffer||null,now,now,String(body.note||'').slice(0,500),id);
       }
       db.exec('COMMIT');return sendJson(res,200,{ok:true,status:action==='complete'?'paid':'rejected'});
@@ -4631,6 +4668,14 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Origin-Agent-Cluster', '?1');
   res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; script-src-attr 'none'; script-src-elem 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; font-src 'self' data: https://fonts.gstatic.com https:; media-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests");
+  const cloudflareOriginSecret = String(process.env.CLOUDFLARE_ORIGIN_SECRET || '');
+  let requestPath = '';
+  try { requestPath = new URL(req.url, 'http://' + (req.headers.host || 'localhost')).pathname; } catch {}
+  if (cloudflareOriginSecret && requestPath !== '/api/health' &&
+      !safeEqual(req.headers['x-bm-cloudflare-origin'] || '', cloudflareOriginSecret)) {
+    sendJson(res, 403, { error: 'Прямой доступ к серверу заблокирован. Используйте основной домен сайта.' });
+    return;
+  }
   try {
     checkRateLimit(req, 'http-global', 600, 60_000);
   } catch (error) {
@@ -4667,6 +4712,10 @@ ownerBootstrapPromise.then(() => {
   server.listen(PORT, HOST, () => {
     console.log(`Berserk Market работает: http://localhost:${PORT}`);
     console.log(`WebAuthn origin: ${WEBAUTHN_ORIGIN}; RP ID: ${WEBAUTHN_RP_ID}`);
+    if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_PUBLIC_DOMAIN) {
+      if (!String(process.env.CLAMAV_HOST || '').trim()) console.warn('[security] ClamAV не настроен: загружаемые файлы проходят текущую проверку типа/сигнатуры, но не полноценный антивирусный анализ.');
+      if (String(process.env.FILE_SCAN_REQUIRED || '').toLowerCase() === 'true' && !String(process.env.CLAMAV_HOST || '').trim()) console.error('[security] FILE_SCAN_REQUIRED включён без CLAMAV_HOST: загрузки будут отклоняться.');
+    }
     if (!OWNER_EMAIL) console.warn('ВНИМАНИЕ: OWNER_EMAIL не задан. Админ-аккаунт не будет назначен. Заполните .env / переменные окружения.');
     if (!OWNER_PASSWORD) console.warn('ВНИМАНИЕ: OWNER_PASSWORD не задан. Аккаунт владельца не будет автоматически создан. Заполните .env.');
   });
