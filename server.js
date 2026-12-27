@@ -2589,7 +2589,7 @@ function reviewRepliesFor(reviewId) {
     FROM product_review_replies rr JOIN users u ON u.id=rr.user_id
     WHERE rr.review_id=? ORDER BY rr.created_at,rr.id LIMIT 100`).all(reviewId).map(row => ({
       id:Number(row.id), userId:Number(row.userId), body:String(row.body||''),
-      createdAt:Number(row.createdAt), displayName:String(row.displayName||'Пользователь'),
+      createdAt:Number(row.createdAt), displayName:String(row.displayName||'Пользователь'), isOwner:Number(row.userId)===OWNER_USER_ID,
       avatarUrl:row.avatarUpdatedAt ? '/api/profiles/'+Number(row.userId)+'/avatar?v='+Number(row.avatarUpdatedAt) : ''
     }));
 }
@@ -4713,11 +4713,11 @@ async function routeApi(req, res, url) {
     if(!replyText)return sendJson(res,400,{error:'Напишите ответ на отзыв.'});
     if(replyText.length>2000)return sendJson(res,400,{error:'Ответ не должен превышать 2000 символов.'});
     const now=Date.now(),insert=db.prepare('INSERT INTO product_review_replies(review_id,user_id,body,created_at) VALUES(?,?,?,?)').run(reviewId,user.id,replyText,now);
-    const avatar=db.prepare('SELECT updated_at FROM user_avatars WHERE user_id=?').get(user.id);
+    const author=db.prepare("SELECT display_name,(SELECT updated_at FROM user_avatars ua WHERE ua.user_id=users.id) AS avatar_updated_at FROM users WHERE id=?").get(user.id);
     return sendJson(res,201,{ok:true,reply:{
-      id:Number(insert.lastInsertRowid),userId:Number(user.id),
-      displayName:String(user.display_name||'').trim()||'Пользователь #'+Number(user.id),
-      avatarUrl:avatar?'/api/profiles/'+Number(user.id)+'/avatar?v='+Number(avatar.updated_at):'',
+      id:Number(insert.lastInsertRowid),userId:Number(user.id),isOwner:Number(user.id)===OWNER_USER_ID,
+      displayName:String(author?.display_name||'').trim()||'Пользователь #'+Number(user.id),
+      avatarUrl:author?.avatar_updated_at?'/api/profiles/'+Number(user.id)+'/avatar?v='+Number(author.avatar_updated_at):'',
       body:replyText,createdAt:now
     }});
   }
@@ -4921,11 +4921,11 @@ async function routeApi(req, res, url) {
       LEFT JOIN user_avatars participant_b_avatar ON participant_b_avatar.user_id=participant_b.id`;
     let rows;
     if(user.role==='admin'&&Number(user.id)===OWNER_USER_ID){
-      rows=db.prepare(selectSql+" WHERE c.chat_type='direct' OR c.chat_type='order' OR EXISTS (SELECT 1 FROM chat_messages support_message WHERE support_message.chat_id=c.id AND support_message.sender_user_id=c.owner_user_id) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all();
+      rows=db.prepare(selectSql+" WHERE (c.chat_type='direct' AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) OR c.chat_type='order' OR EXISTS (SELECT 1 FROM chat_messages support_message WHERE support_message.chat_id=c.id AND support_message.sender_user_id=c.owner_user_id) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all(user.id);
       rows=rows.filter(row=>row.chat_type!=='direct'||Number(row.participant_a_id)===Number(user.id)||Number(row.participant_b_id)===Number(user.id));
     }else{
-      rows=db.prepare(selectSql+" WHERE (c.chat_type='support' AND c.owner_user_id=?) OR (c.chat_type='order' AND (o.user_id=? OR json_extract(o.data,'$.sellerId')=?)) OR (c.chat_type='direct' AND (c.participant_a_id=? OR c.participant_b_id=?)) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC")
-        .all(user.id,user.id,user.id,user.id,user.id);
+      rows=db.prepare(selectSql+" WHERE (c.chat_type='support' AND c.owner_user_id=?) OR (c.chat_type='order' AND (o.user_id=? OR json_extract(o.data,'$.sellerId')=?)) OR (c.chat_type='direct' AND (c.participant_a_id=? OR c.participant_b_id=?) AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC")
+        .all(user.id,user.id,user.id,user.id,user.id,user.id);
     }
     const chats=rows.map(row=>{
       const order=row.order_data?JSON.parse(row.order_data):null;
@@ -4967,6 +4967,8 @@ async function routeApi(req, res, url) {
     if(!access||!access.isDirect)return sendJson(res,404,{error:'Запрос на переписку не найден.'});
     if(access.row.request_status!=='pending')return sendJson(res,409,{error:'Запрос уже обработан.'});
     if(Number(access.row.requester_user_id)===Number(user.id))return sendJson(res,403,{error:'Запрос может принять только получатель.'});
+    const firstMessageCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(access.row.id).count);
+    if(!firstMessageCount)return sendJson(res,409,{error:'Сначала дождитесь первого сообщения.'});
     const accepted=directChatActionMatch[2].toLowerCase()==='accept';
     db.prepare('UPDATE chats SET request_status=?,updated_at=? WHERE id=? AND request_status=\'pending\'')
       .run(accepted?'accepted':'declined',Date.now(),access.row.id);
@@ -4987,10 +4989,19 @@ async function routeApi(req, res, url) {
       return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderProfileId:Number(m.senderUserId),senderName,senderAvatarUrl,isMine,canEdit:isMine&&access.canWrite,canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
     });
     db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
-    const direct=access.isDirect,peerUserId=direct?(Number(access.row.participant_a_id)===Number(user.id)?Number(access.row.participant_b_id):Number(access.row.participant_a_id)):null;
+    const direct=access.isDirect;
+    const peerUserId=direct
+      ?(Number(access.row.participant_a_id)===Number(user.id)?Number(access.row.participant_b_id):Number(access.row.participant_a_id))
+      :access.row.chat_type==='support'
+        ?(Number(user.id)===OWNER_USER_ID?Number(access.row.owner_user_id):OWNER_USER_ID)
+        :(access.isBuyer?Number(access.order?.sellerId||0):Number(access.row.buyer_id||0));
     const peer=peerUserId?db.prepare("SELECT u.display_name,(SELECT updated_at FROM user_avatars a WHERE a.user_id=u.id) AS avatarUpdatedAt FROM users u WHERE u.id=?").get(peerUserId):null;
-    const chatInfo=direct?{chatType:'direct',requestStatus:access.row.request_status,requesterId:Number(access.row.requester_user_id),isRequestRecipient:Number(access.row.requester_user_id)!==Number(user.id),peerUserId,peerName:String(peer?.display_name||'').trim()||'Пользователь #'+peerUserId,peerAvatarUrl:peer?.avatarUpdatedAt?'/api/profiles/'+peerUserId+'/avatar?v='+Number(peer.avatarUpdatedAt):''}
-      :{chatType:access.row.chat_type||access.row.kind,requestStatus:'accepted',peerUserId:access.row.chat_type==='support'?(Number(user.id)===OWNER_USER_ID?Number(access.row.owner_user_id):OWNER_USER_ID):(access.isBuyer?Number(access.order?.sellerId||0):Number(access.row.buyer_id||0)),peerName:access.row.chat_type==='support'?(Number(user.id)===OWNER_USER_ID?(db.prepare('SELECT display_name FROM users WHERE id=?').get(access.row.owner_user_id)?.display_name||'Пользователь'):'Поддержка'):(access.isBuyer?'Продавец':'Покупатель'),peerAvatarUrl:access.row.chat_type==='support'&&Number(user.id)!==OWNER_USER_ID?'/assets/support-avatar.svg':''};
+    const isSupportAccount=access.row.chat_type==='support'&&peerUserId===OWNER_USER_ID;
+    const peerName=isSupportAccount?'Поддержка':String(peer?.display_name||'').trim()||'Пользователь #'+peerUserId;
+    const peerAvatarUrl=isSupportAccount?'/assets/support-avatar.svg':peer?.avatarUpdatedAt?'/api/profiles/'+peerUserId+'/avatar?v='+Number(peer.avatarUpdatedAt):'';
+    const chatInfo=direct
+      ?{chatType:'direct',requestStatus:access.row.request_status,requesterId:Number(access.row.requester_user_id),isRequestRecipient:Number(access.row.requester_user_id)!==Number(user.id),peerUserId,peerName,peerAvatarUrl}
+      :{chatType:access.row.chat_type||access.row.kind,requestStatus:'accepted',peerUserId,peerName,peerAvatarUrl};
     return sendJson(res,200,{messages,locked:false,chat:chatInfo,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
   }
   if(chatMessagesMatch&&method==='POST'){
