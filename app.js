@@ -2537,7 +2537,7 @@ function renderProductReviews(productId,data){
   root.dataset.reviewRepliesBound='1';
   root.addEventListener('submit',event=>{
    const replyForm=event.target.closest('[data-review-reply-form]');if(!replyForm)return;
-   bmSubmitReviewReply(event,replyForm.dataset.reviewId,()=>loadProductReviews(productId));
+   bmSubmitReviewReply(event,replyForm.dataset.reviewId,()=>loadProductReviews(activeReviewProductId));
   });
  }
  document.getElementById('productReviewForm')?.addEventListener('submit',e=>submitProductReview(e,productId));
@@ -6149,7 +6149,44 @@ function setupChats(){
       catch(error){showToast(error.message||'Не удалось скачать файл.','error');}
     }
   });
-  document.getElementById('sellerWithdrawSubmitBtn')?.addEventListener('click',submitSellerWithdrawal);
+  workspace?.addEventListener('click',async event=>{
+     const actionButton=event.target.closest('[data-chat-request-accept],[data-chat-request-decline]');
+     if(!actionButton)return;
+     const action=actionButton.hasAttribute('data-chat-request-accept')?'accept':'decline',chatIdValue=bmEscrowChatState.activeId;
+     actionButton.disabled=true;
+     try{
+       await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/'+action,{method:'POST',body:'{}'});
+       await loadChats(false);await openChatThread(chatIdValue,true);
+       showToast(action==='accept'?'Запрос принят. Теперь можно переписываться.':'Запрос отклонён.',action==='accept'?'success':'info');
+     }catch(error){showToast(error.message||'Не удалось обработать запрос.','error');actionButton.disabled=false;}
+   });
+   const chatSearchInput=document.getElementById('chatUserSearchInput');
+   const chatSearchButton=document.getElementById('chatUserSearchBtn');
+   const chatSearchResults=document.getElementById('chatUserSearchResults');
+   const runChatUserSearch=async()=>{
+     const query=String(chatSearchInput?.value||'').trim();
+     if(!chatSearchResults)return;
+     if(query.length<2){chatSearchResults.innerHTML='<span class="seller-help">Введите не менее двух символов.</span>';return;}
+     if(chatSearchButton)chatSearchButton.disabled=true;
+     chatSearchResults.innerHTML='<span class="seller-help">Ищем пользователя…</span>';
+     try{
+       const result=await apiRequest('/api/profiles?q='+encodeURIComponent(query)+'&limit=12');
+       const profiles=Array.isArray(result.profiles)?result.profiles:[];
+       chatSearchResults.innerHTML=profiles.length?profiles.map(profile=>{
+         const avatar=profile.avatarUrl?'<img src="'+escapeHtml(profile.avatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">':'<span class="chat-user-result-avatar--empty">👤</span>';
+         return '<div class="chat-user-result">'+avatar+'<a href="#" data-bm-profile="'+Number(profile.id)+'">'+escapeHtml(profile.displayName||'Пользователь')+'</a>'+
+           '<button type="button" class="btn btn-outline" data-chat-user-start="'+Number(profile.id)+'">Написать</button></div>';
+       }).join(''):'<span class="seller-help">Пользователи не найдены.</span>';
+     }catch(error){chatSearchResults.innerHTML='<span class="seller-help">'+escapeHtml(error.message||'Не удалось найти пользователя.')+'</span>';}
+     finally{if(chatSearchButton)chatSearchButton.disabled=false;}
+   };
+   chatSearchButton?.addEventListener('click',runChatUserSearch);
+   chatSearchInput?.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();runChatUserSearch();}});
+   chatSearchResults?.addEventListener('click',event=>{
+     const button=event.target.closest('[data-chat-user-start]');
+     if(button)startDirectChat(Number(button.dataset.chatUserStart));
+   });
+   document.getElementById('sellerWithdrawSubmitBtn')?.addEventListener('click',submitSellerWithdrawal);
   document.getElementById('refreshAdminWithdrawalsBtn')?.addEventListener('click',loadAdminWithdrawals);
   document.getElementById('adminWithdrawalsTableBody')?.addEventListener('click',handleAdminWithdrawalAction);
 }
