@@ -209,6 +209,7 @@ test('wishlists support public and private lists, private reservations and produ
   assert.ok(server.includes('Можно хранить не более 200 желаний'), 'wish item storage must be bounded');
   assert.ok(server.includes('Нельзя бронировать собственное желание'), 'users must not reserve their own wishes');
   assert.ok(server.includes('Это желание уже забронировал другой пользователь'), 'a wish must not be reserved twice');
+  assert.ok(server.includes('even after the owner makes the list private'), 'a user must be able to cancel their own reservation after a wish becomes private');
   assert.ok(server.includes("reservationStatus: isOwner ? 'hidden'"), 'owners must not be shown which individual wishes were reserved');
   assert.ok(server.includes("visibility='public' OR ?=?"), 'private lists must be limited to their owner');
   assert.ok(app.includes('function renderAccountWishlists()') && app.includes('function handlePublicWishReservation(event)'), 'wishlists must be manageable and reservable from the interface');

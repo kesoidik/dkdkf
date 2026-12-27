@@ -3672,9 +3672,10 @@ async function routeApi(req, res, url) {
     checkRateLimit(req,'wish-reserve',30,60_000);
     const wishId=Number(reserveWishMatch[1]);
     const wish=db.prepare('SELECT w.id,w.user_id,l.visibility FROM user_wishes w JOIN user_wishlists l ON l.id=w.wishlist_id WHERE w.id=?').get(wishId);
-    if (!wish || wish.visibility!=='public') return sendJson(res,404,{error:'Желание не найдено.'});
-    if (Number(wish.user_id)===Number(user.id)) return sendJson(res,400,{error:'Нельзя бронировать собственное желание.'});
+    if (!wish) return sendJson(res,404,{error:'Желание не найдено.'});
     if (method==='POST') {
+      if (wish.visibility!=='public') return sendJson(res,404,{error:'Желание не найдено.'});
+      if (Number(wish.user_id)===Number(user.id)) return sendJson(res,400,{error:'Нельзя бронировать собственное желание.'});
       try {
         db.prepare('INSERT INTO user_wish_reservations(wish_id,reserved_by_user_id,created_at) VALUES(?,?,?)').run(wishId,user.id,Date.now());
       } catch (error) {
@@ -3682,6 +3683,7 @@ async function routeApi(req, res, url) {
         throw error;
       }
     } else {
+      // A reserver can cancel their own reservation even after the owner makes the list private.
       db.prepare('DELETE FROM user_wish_reservations WHERE wish_id=? AND reserved_by_user_id=?').run(wishId,user.id);
     }
     const current=db.prepare('SELECT reserved_by_user_id FROM user_wish_reservations WHERE wish_id=?').get(wishId);
