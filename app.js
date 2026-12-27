@@ -2475,6 +2475,35 @@ function reviewStars(rating){
 function reviewTextHtml(value){
  return escapeHtml(String(value||'')).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
 }
+function bmReviewAuthorMarkup(userId,name,avatarUrl,roleLabel='Покупатель'){
+ const id=Number(userId)||0;
+ const avatar=avatarUrl
+   ?'<img class="review-author-avatar" src="'+escapeHtml(avatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">'
+   :'<span class="review-author-avatar review-author-avatar--empty" aria-hidden="true">👤</span>';
+ return '<a class="review-author-link" href="#" data-bm-profile="'+id+'"'+(id?'':' aria-disabled="true"')+'>'+avatar+
+   '<span class="review-author-copy"><strong>'+escapeHtml(name||'Пользователь')+'</strong><small>'+escapeHtml(roleLabel)+'</small></span></a>';
+}
+function bmReviewRepliesMarkup(review){
+ const replies=Array.isArray(review.replies)?review.replies:[];
+ const items=replies.map(reply=>'<article class="review-reply">'+
+   bmReviewAuthorMarkup(reply.userId,reply.displayName,reply.avatarUrl,reply.isOwner?'Владелец':'Ответ')+
+   '<p class="review-body">'+reviewTextHtml(reply.body)+'</p></article>').join('');
+ const form=currentUser?'<form class="review-reply-form" data-review-reply-form data-review-id="'+Number(review.id)+'">'+
+   '<textarea maxlength="2000" rows="2" placeholder="Ответить на отзыв…" aria-label="Ответ на отзыв" required></textarea>'+
+   '<button type="submit" class="btn btn-outline">Ответить</button></form>':'';
+ return '<div class="review-replies">'+(items?'<div class="review-reply-list">'+items+'</div>':'')+form+'</div>';
+}
+async function bmSubmitReviewReply(event,reviewId,refresh){
+ event.preventDefault();
+ const form=event.target,field=form.querySelector('textarea'),button=form.querySelector('button[type="submit"]');
+ const textValue=String(field?.value||'').trim();if(!textValue)return;
+ if(button)button.disabled=true;
+ try{
+   await apiRequest('/api/reviews/'+Number(reviewId)+'/replies',{method:'POST',body:JSON.stringify({text:textValue})});
+   showToast('Ответ опубликован.','success');
+   await refresh();
+ }catch(error){showToast(error.message||'Не удалось отправить ответ.','error');if(button)button.disabled=false;}
+}
 async function loadProductReviews(productId){
  activeReviewProductId=Number(productId);const root=document.getElementById('productReviews');if(!root)return;
  root.innerHTML='<p class="seller-help">Загружаем отзывы…</p>';
@@ -2485,11 +2514,14 @@ function renderProductReviews(productId,data){
  const root=document.getElementById('productReviews');if(!root)return;
  const summary=data.summary||{count:0,average:0};
  const cards=(data.reviews||[]).map(r=>{
-  const media=(r.attachments||[]).map(f=>f.type.startsWith('video/')
+  const media=(r.attachments||[]).map(f=>String(f.type||'').startsWith('video/')
    ?'<video class="review-media" controls preload="metadata" src="'+escapeHtml(f.url)+'"></video>'
-   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener noreferrer"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name)+'"></a>').join('');
-  return '<article class="review-card"><div class="review-card-head"><strong>User #'+Number(r.userId)+'</strong>'+reviewStars(r.rating)+'<time>'+new Date(Number(r.createdAt)).toLocaleDateString()+'</time></div>'+
-   (r.body?'<p class="review-body">'+reviewTextHtml(r.body)+'</p>':'')+(media?'<div class="review-media-grid">'+media+'</div>':'')+'</article>';
+   :'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener noreferrer"><img class="review-media" loading="lazy" src="'+escapeHtml(f.url)+'" alt="'+escapeHtml(f.name||'Вложение')+'"></a>').join('');
+  return '<article class="review-card" data-review-id="'+Number(r.id)+'"><div class="review-card-head">'+
+   bmReviewAuthorMarkup(r.userId,r.displayName,r.avatarUrl,'Покупатель')+reviewStars(r.rating)+
+   '<time>'+new Date(Number(r.createdAt)).toLocaleDateString()+'</time></div>'+
+   (r.body?'<p class="review-body">'+reviewTextHtml(r.body)+'</p>':'')+
+   (media?'<div class="review-media-grid">'+media+'</div>':'')+bmReviewRepliesMarkup(r)+'</article>';
  }).join('');
  const form=data.canReview?'<form id="productReviewForm" class="review-form"><h4>Оставить отзыв о покупке</h4>'+
   '<label for="reviewRating">Ваша оценка</label><select id="reviewRating" required><option value="5">★★★★★ — Отлично</option><option value="4">★★★★☆ — Хорошо</option><option value="3">★★★☆☆ — Нормально</option><option value="2">★★☆☆☆ — Плохо</option><option value="1">★☆☆☆☆ — Ужасно</option></select>'+
@@ -2501,6 +2533,13 @@ function renderProductReviews(productId,data){
   (summary.count?reviewStars(Math.round(Number(summary.average)))+' <strong>'+Number(summary.average).toFixed(1)+'/5</strong>':'Пока нет отзывов')+
   ' <span class="seller-help">('+Number(summary.count)+')</span></div></div>'+form+
   '<div class="review-list">'+(cards||'<p class="seller-help">Пока нет отзывов.</p>')+'</div></section>';
+ if(root.dataset.reviewRepliesBound!=='1'){
+  root.dataset.reviewRepliesBound='1';
+  root.addEventListener('submit',event=>{
+   const replyForm=event.target.closest('[data-review-reply-form]');if(!replyForm)return;
+   bmSubmitReviewReply(event,replyForm.dataset.reviewId,()=>loadProductReviews(productId));
+  });
+ }
  document.getElementById('productReviewForm')?.addEventListener('submit',e=>submitProductReview(e,productId));
  document.getElementById('reviewFiles')?.addEventListener('change',e=>{
   const files=[...e.target.files],ok=files.length<=5&&(files.every(f=>f.type.startsWith('image/'))||(files.length===1&&files[0].type==='video/mp4'));
@@ -2508,6 +2547,15 @@ function renderProductReviews(productId,data){
   if(files.some(f=>f.size>(f.type==='video/mp4'?24:4)*1024*1024)){e.target.value='';showToast('Файл превышает допустимый размер.','error');}
  });
 }
+async function submitProductReview(event,productId){
+ event.preventDefault();const button=document.getElementById('reviewSubmitBtn'),files=[...(document.getElementById('reviewFiles')?.files||[])];if(button)button.disabled=true;
+ try{
+  const attachments=await Promise.all(files.map(fileAsDataUrl));
+  await apiRequest('/api/products/'+productId+'/reviews',{method:'POST',body:JSON.stringify({rating:Number(document.getElementById('reviewRating').value),text:document.getElementById('reviewText').value,attachments})});
+  showToast('Отзыв опубликован','success');await loadProductReviews(productId);
+ }catch(e){showToast(e.message||'Не удалось опубликовать отзыв','error');if(button)button.disabled=false;}
+}
+
 function fileAsDataUrl(file){
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve({name:file.name,type:file.type,data:reader.result});reader.onerror=()=>reject(new Error('Не удалось прочитать файл '+file.name));reader.readAsDataURL(file);});
 }
