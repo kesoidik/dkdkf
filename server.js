@@ -5338,7 +5338,7 @@ const server = http.createServer(async (req, res) => {
   const productionMode = process.env.NODE_ENV === 'production' || Boolean(String(process.env.RAILWAY_PUBLIC_DOMAIN || '').trim());
   const secureRequest = bmRequestProtocol(req) === 'https';
   const localLoopbackRequest = bmIsLocalLoopbackRequest(req);
-  if (productionMode && !secureRequest && !localLoopbackRequest) {
+  if (productionMode && requestPath !== '/api/health' && !secureRequest && !localLoopbackRequest) {
     res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Connection': 'close' });
     res.end('HTTPS is required. Configure TLS or set TRUSTED_PROXY_IPS for the HTTPS reverse proxy.');
     return;

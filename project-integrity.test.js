@@ -210,6 +210,10 @@ test('Railway health checks bypass browser proof but still verify SQLite readine
   const healthHandler = server.slice(healthRoute, healthRoute + 500);
   assert.ok(healthHandler.includes('SELECT 1 AS ok') && healthHandler.includes('sendJson(res, 200'),
     'health check must only return 200 when SQLite is ready');
+  const httpsGuardStart = server.indexOf('const productionMode =');
+  const httpsGuard = server.slice(httpsGuardStart, httpsGuardStart + 900);
+  assert.ok(httpsGuard.includes("requestPath !== '/api/health'"),
+    'internal Railway health checks must not be rejected by the public HTTPS-only guard');
 });
 
 test('wishlists support public and private lists, private reservations and product details', () => {
