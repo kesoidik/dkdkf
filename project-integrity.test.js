@@ -182,7 +182,7 @@ test('public seller profiles expose profile details, safe financial opt-in, foll
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_avatars'), 'profile avatars must persist in SQLite');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_follows'), 'profile follows must persist in SQLite');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_notifications'), 'marketplace notifications must persist separately');
-  assert.ok(server.includes('public_financials INTEGER NOT NULL DEFAULT 0'), 'financial visibility must be opt-in by default');
+  assert.ok(server.includes("['public_financials', 'INTEGER NOT NULL DEFAULT 0']"), 'financial visibility must be opt-in by default');
   assert.ok(server.includes('validateProfileAvatarDataUrl') && server.includes('1024 * 1024'), 'avatar uploads must validate file content and size');
   assert.ok(server.includes('Для ссылок профиля разрешены только безопасные HTTPS-адреса'), 'profile contact links must be HTTPS-only');
   assert.ok(server.includes('/api/profiles') && server.includes('notifications_enabled'), 'public profiles and notification preferences must have API routes');
