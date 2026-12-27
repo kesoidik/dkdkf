@@ -157,6 +157,14 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_review_media_review ON review_media(review_id, id);
+  CREATE TABLE IF NOT EXISTS product_review_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL REFERENCES product_reviews(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_review_replies_review ON product_review_replies(review_id, created_at, id);
   CREATE TABLE IF NOT EXISTS order_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -311,6 +319,16 @@ db.exec(`
   if (!chatCols.has('custom_title')) db.exec("ALTER TABLE chats ADD COLUMN custom_title TEXT NOT NULL DEFAULT ''");
   const messageCols = new Set(db.prepare('PRAGMA table_info(chat_messages)').all().map(row => row.name));
   if (!messageCols.has('edited_at')) db.exec('ALTER TABLE chat_messages ADD COLUMN edited_at INTEGER');
+  const chatColumns = new Set(db.prepare('PRAGMA table_info(chats)').all().map(row => row.name));
+  if (!chatColumns.has('chat_type')) db.exec("ALTER TABLE chats ADD COLUMN chat_type TEXT NOT NULL DEFAULT 'support'");
+  if (!chatColumns.has('participant_a_id')) db.exec('ALTER TABLE chats ADD COLUMN participant_a_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('participant_b_id')) db.exec('ALTER TABLE chats ADD COLUMN participant_b_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('requester_user_id')) db.exec('ALTER TABLE chats ADD COLUMN requester_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('request_status')) db.exec("ALTER TABLE chats ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'");
+  db.exec("UPDATE chats SET chat_type=CASE WHEN kind='order' THEN 'order' ELSE COALESCE(chat_type,'support') END");
+  db.exec('DROP INDEX IF EXISTS idx_chats_user_support');
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE chat_type='support'");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_direct_pair ON chats(participant_a_id,participant_b_id) WHERE chat_type='direct'");
 }
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
@@ -2564,6 +2582,17 @@ function reviewPurchaseFor(userId,productId) {
       AND NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)
     ORDER BY o.created_at DESC,o.id DESC LIMIT 1`).get(userId,productId)||null;
 }
+function reviewRepliesFor(reviewId) {
+  return db.prepare(`SELECT rr.id,rr.user_id AS userId,rr.body,rr.created_at AS createdAt,
+      COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS displayName,
+      (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt
+    FROM product_review_replies rr JOIN users u ON u.id=rr.user_id
+    WHERE rr.review_id=? ORDER BY rr.created_at,rr.id LIMIT 100`).all(reviewId).map(row => ({
+      id:Number(row.id), userId:Number(row.userId), body:String(row.body||''),
+      createdAt:Number(row.createdAt), displayName:String(row.displayName||'Пользователь'),
+      avatarUrl:row.avatarUpdatedAt ? '/api/profiles/'+Number(row.userId)+'/avatar?v='+Number(row.avatarUpdatedAt) : ''
+    }));
+}
 
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
 function randomMemo() { return crypto.randomBytes(8).toString('hex').toUpperCase(); }
@@ -3534,9 +3563,10 @@ async function routeApi(req, res, url) {
     const stats = publicProfileStats(profileId, snapshot);
     const seller = sellerProfileFor(profileId, snapshot);
     const products = catalogProducts(listProducts(false, profileId));
-    const reviewRows = db.prepare(`SELECT r.id,r.rating,r.body,r.created_at AS createdAt,
+    const reviewRows = db.prepare(`SELECT r.id,r.rating,r.body,r.created_at AS createdAt,r.user_id AS reviewerId,
         p.id AS productId,json_extract(p.data,'$.title') AS productTitle,
-        COALESCE(NULLIF(reviewer.display_name,''),'Пользователь #'||reviewer.id) AS reviewerName
+        COALESCE(NULLIF(reviewer.display_name,''),'Пользователь #'||reviewer.id) AS reviewerName,
+        (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=reviewer.id) AS reviewerAvatarUpdatedAt
       FROM product_reviews r
       JOIN products p ON p.id=r.product_id
       JOIN users reviewer ON reviewer.id=r.user_id
@@ -3545,7 +3575,9 @@ async function routeApi(req, res, url) {
     const reviews = reviewRows.map(row => ({
       id: Number(row.id), rating: Number(row.rating), body: String(row.body || ''),
       createdAt: Number(row.createdAt), productId: Number(row.productId),
-      productTitle: String(row.productTitle || 'Товар'), reviewerName: row.reviewerName,
+      productTitle: String(row.productTitle || 'Товар'), reviewerId:Number(row.reviewerId), reviewerName: row.reviewerName,
+      reviewerAvatarUrl:row.reviewerAvatarUpdatedAt ? '/api/profiles/'+Number(row.reviewerId)+'/avatar?v='+Number(row.reviewerAvatarUpdatedAt) : '',
+      replies:reviewRepliesFor(row.id),
       attachments: db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
         .map(file => ({...file,url:'/api/review-media/'+file.id}))
     }));
@@ -4619,10 +4651,19 @@ async function routeApi(req, res, url) {
   if(reviewMatch&&method==='GET'){
     const productId=Number(reviewMatch[1]),product=getProduct(productId);
     if(!product)return sendJson(res,404,{error:'Товар не найден'});
-    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt
-      FROM product_reviews r WHERE r.product_id=? ORDER BY r.created_at DESC LIMIT 100`).all(productId);
-    const reviews=rows.map(row=>({...row,attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
-      .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
+    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt,
+        COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS displayName,
+        (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt
+      FROM product_reviews r JOIN users u ON u.id=r.user_id
+      WHERE r.product_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 100`).all(productId);
+    const reviews=rows.map(row=>({
+      id:Number(row.id),userId:Number(row.userId),rating:Number(row.rating),body:String(row.body||''),
+      createdAt:Number(row.createdAt),displayName:String(row.displayName||'Покупатель'),
+      avatarUrl:row.avatarUpdatedAt ? '/api/profiles/'+Number(row.userId)+'/avatar?v='+Number(row.avatarUpdatedAt) : '',
+      replies:reviewRepliesFor(row.id),
+      attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
+        .map(file=>({...file,url:'/api/review-media/'+file.id}))
+    }));
     const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
     const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=? LIMIT 1').get(productId,user.id);
     const isOwnProduct=user&&resolveProductSellerId(product.sellerId)===Number(user.id);
@@ -4656,6 +4697,23 @@ async function routeApi(req, res, url) {
       for(const file of media)add.run(reviewId,file.mime,file.name,file.buffer,now);
       db.exec('COMMIT');return sendJson(res,201,{ok:true,reviewId});
     }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'За эту покупку отзыв уже оставлен'});throw e;}
+  }
+  const reviewReplyMatch=pathname.match(/^\/api\/reviews\/(\d+)\/replies$/);
+  if(reviewReplyMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'product-review-reply',20,60*60_000);
+    const reviewId=Number(reviewReplyMatch[1]),exists=db.prepare('SELECT id FROM product_reviews WHERE id=?').get(reviewId);
+    if(!exists)return sendJson(res,404,{error:'Отзыв не найден.'});
+    const body=await readBody(req,8000),replyText=String(body.text||'').replace(/\u0000/g,'').trim();
+    if(!replyText)return sendJson(res,400,{error:'Напишите ответ на отзыв.'});
+    if(replyText.length>2000)return sendJson(res,400,{error:'Ответ не должен превышать 2000 символов.'});
+    const now=Date.now(),insert=db.prepare('INSERT INTO product_review_replies(review_id,user_id,body,created_at) VALUES(?,?,?,?)').run(reviewId,user.id,replyText,now);
+    const avatar=db.prepare('SELECT updated_at FROM user_avatars WHERE user_id=?').get(user.id);
+    return sendJson(res,201,{ok:true,reply:{
+      id:Number(insert.lastInsertRowid),userId:Number(user.id),
+      displayName:String(user.display_name||'').trim()||'Пользователь #'+Number(user.id),
+      avatarUrl:avatar?'/api/profiles/'+Number(user.id)+'/avatar?v='+Number(avatar.updated_at):'',
+      body:replyText,createdAt:now
+    }});
   }
   const mediaMatch=pathname.match(/^\/api\/review-media\/(\d+)$/);
   if(mediaMatch&&method==='GET'){
