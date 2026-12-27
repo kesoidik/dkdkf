@@ -3473,10 +3473,18 @@ select {
 .public-profile-review .review-replies{width:100%}
 
 .chat-user-search,.chat-new-user-search{display:grid;gap:7px;padding:12px;border-bottom:1px solid var(--border)}
-.chat-new-user-search>label{font-size:.76rem;font-weight:750;color:var(--text-muted)}
-.chat-new-user-search>div:first-of-type{display:flex;gap:6px;min-width:0}
-.chat-new-user-search input{flex:1;min-width:0;width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:.78rem}
-.chat-new-user-search .btn{padding:7px 10px;font-size:.72rem}
+.chat-user-search>label,.chat-new-user-search>label{font-size:.76rem;font-weight:750;color:var(--text-muted)}
+.chat-user-search>div:first-of-type,.chat-new-user-search>div:first-of-type{display:flex;gap:6px;min-width:0}
+.chat-user-search input[type="search"],.chat-new-user-search input[type="search"],
+.chat-user-search input:not([type]),.chat-new-user-search input:not([type]){
+  flex:1;min-width:0;width:100%;box-sizing:border-box;padding:10px 14px;
+  border:1px solid var(--border);border-radius:8px;
+  background:rgba(255,255,255,.06);color:var(--text);
+  outline:none;font:inherit;font-size:.84rem;appearance:none;
+}
+.chat-user-search input::placeholder,.chat-new-user-search input::placeholder{color:var(--text-muted);opacity:1}
+.chat-user-search input:focus,.chat-new-user-search input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(111,86,220,.16)}
+.chat-user-search .btn,.chat-new-user-search .btn{padding:7px 10px;font-size:.72rem}
 .chat-user-search-results{display:grid;gap:6px}
 .chat-user-result{display:flex;align-items:center;gap:8px;min-width:0;padding:7px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
 .chat-user-result img,.chat-user-result-avatar--empty{width:34px;height:34px;flex:0 0 34px;border-radius:50%;object-fit:cover;background:var(--surface-raised)}
