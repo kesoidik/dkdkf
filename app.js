@@ -2478,7 +2478,7 @@ function reviewTextHtml(value){
 function bmReviewAuthorMarkup(userId,name,avatarUrl,roleLabel='Покупатель'){
  const id=Number(userId)||0;
  const avatar=avatarUrl
-   ?'<img class="review-author-avatar" src="'+escapeHtml(avatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">'
+   ?'<img class="review-author-avatar" src="'+escapeHtml(avatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>'
    :'<span class="review-author-avatar review-author-avatar--empty" aria-hidden="true">👤</span>';
  return '<a class="review-author-link" href="#" data-bm-profile="'+id+'"'+(id?'':' aria-disabled="true"')+'>'+avatar+
    '<span class="review-author-copy"><strong>'+escapeHtml(name||'Пользователь')+'</strong><small>'+escapeHtml(roleLabel)+'</small></span></a>';
@@ -5832,7 +5832,7 @@ function bmUpdateChatPageLabels(){
 }
 function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КБ':(n/1024/1024).toFixed(2)+' МБ';}
 function bmChatListItem(chat){
-  const avatar=chat.peerAvatarUrl?'<img class="chat-list-avatar" src="'+escapeHtml(chat.peerAvatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">':'<span class="chat-list-avatar chat-list-avatar--empty" aria-hidden="true">👤</span>';
+  const avatar=chat.peerAvatarUrl?'<img class="chat-list-avatar" src="'+escapeHtml(chat.peerAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-list-avatar chat-list-avatar--empty" aria-hidden="true">👤</span>';
   const peer=chat.peerUserId?'<a class="chat-list-profile" href="#" data-bm-profile="'+Number(chat.peerUserId)+'" title="Открыть профиль">'+avatar+'</a>':avatar;
   const status=chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
     :chat.chatType==='support'?(isOwnerAccount()?'Обращение в поддержку':'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты';
@@ -5883,7 +5883,7 @@ function bmRenderChatMessages(messages,scrollState=null){
     const canEdit=typeof message.canEdit==='boolean'?message.canEdit:mine,canDelete=typeof message.canDelete==='boolean'?message.canDelete:(mine||isOwnerAccount()),canForward=typeof message.canForward==='boolean'?message.canForward:true;
     const actions='<div class="chat-message-actions">'+(canEdit?'<button type="button" data-chat-edit="'+message.id+'">Изменить</button>':'')+(canDelete?'<button type="button" data-chat-delete="'+message.id+'">Удалить</button>':'')+(canForward?'<button type="button" data-chat-forward="'+message.id+'">Переслать</button>':'')+'</div>';
     const author=message.senderProfileId?'<a class="chat-message-author" href="#" data-bm-profile="'+Number(message.senderProfileId)+'">'+
-      (message.senderAvatarUrl?'<img src="'+escapeHtml(message.senderAvatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">':'<span class="chat-message-author-avatar chat-message-author-avatar--empty">👤</span>')+
+      (message.senderAvatarUrl?'<img src="'+escapeHtml(message.senderAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-message-author-avatar chat-message-author-avatar--empty">👤</span>')+
       '<span>'+escapeHtml(message.senderName||'Пользователь')+'</span></a>':'<span class="chat-message-author">'+
       (message.senderAvatarUrl?'<img src="'+escapeHtml(message.senderAvatarUrl)+'" alt="">':'')+escapeHtml(message.senderName||'Пользователь')+'</span>';
     return '<article class="chat-message'+(mine?' chat-message--mine':'')+'" data-chat-message-id="'+escapeHtml(String(message.id))+'"><div class="chat-message-sender">'+author+'</div>'+
@@ -5955,7 +5955,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
   }else if(locked)paymentInfo='<div class="chat-locked-notice">Покупатель ещё не оплатил заказ. Чат откроется после проверки TON-перевода сервером.</div>';
   const storageText=bmChatBytes(result.storageBytes||chat.storageBytes||0)+' / 10 МБ';
   const peerId=Number(chatInfo.peerUserId||0),peerName=String(chatInfo.peerName||chatInfo.title||'Собеседник'),peerAvatar=chatInfo.peerAvatarUrl||'';
-  const peerAvatarMarkup=peerAvatar?'<img class="chat-peer-avatar" src="'+escapeHtml(peerAvatar)+'" alt="" onerror="this.hidden=true">':'<span class="chat-peer-avatar chat-peer-avatar--empty">👤</span>';
+  const peerAvatarMarkup=peerAvatar?'<img class="chat-peer-avatar" src="'+escapeHtml(peerAvatar)+'" alt="" data-bm-hide-on-error>':'<span class="chat-peer-avatar chat-peer-avatar--empty">👤</span>';
   const peerMarkup=peerId?'<a class="chat-peer-profile" href="#" data-bm-profile="'+peerId+'">'+peerAvatarMarkup+'<span>'+escapeHtml(peerName)+'</span></a>':'<span class="chat-peer-profile">'+peerAvatarMarkup+'<span>'+escapeHtml(peerName)+'</span></span>';
   const requestNotice=directPending
     ?directRecipient?(messages.length?'<div class="chat-request-banner"><strong>Запрос на переписку</strong><p>Чтобы продолжить общение, примите запрос пользователя.</p><div><button type="button" class="btn btn-primary" data-chat-request-accept>Принять</button><button type="button" class="btn btn-outline" data-chat-request-decline>Отклонить</button></div></div>':'<div class="chat-request-banner"><strong>Личная переписка</strong><p>Запрос появится здесь после того, как пользователь отправит первое сообщение.</p></div>')
@@ -6173,7 +6173,7 @@ function setupChats(){
        const result=await apiRequest('/api/profiles?q='+encodeURIComponent(query)+'&limit=12');
        const profiles=Array.isArray(result.profiles)?result.profiles:[];
        chatSearchResults.innerHTML=profiles.length?profiles.map(profile=>{
-         const avatar=profile.avatarUrl?'<img src="'+escapeHtml(profile.avatarUrl)+'" alt="" loading="lazy" onerror="this.hidden=true">':'<span class="chat-user-result-avatar--empty">👤</span>';
+         const avatar=profile.avatarUrl?'<img src="'+escapeHtml(profile.avatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-user-result-avatar--empty">👤</span>';
          return '<div class="chat-user-result">'+avatar+'<a href="#" data-bm-profile="'+Number(profile.id)+'">'+escapeHtml(profile.displayName||'Пользователь')+'</a>'+
            '<button type="button" class="btn btn-outline" data-chat-user-start="'+Number(profile.id)+'">Написать</button></div>';
        }).join(''):'<span class="seller-help">Пользователи не найдены.</span>';
