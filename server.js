@@ -2809,7 +2809,8 @@ async function routeApi(req, res, url) {
   // Public help pages and public profiles expose no private account fields and can be
   // requested directly by image elements, which cannot attach the browser proof header.
   const publicInfoRead = method === 'GET' && (
-    /^\/api\/info-pages\/[a-z0-9-]+$/.test(pathname)
+    pathname === '/api/health'
+    || /^\/api\/info-pages\/[a-z0-9-]+$/.test(pathname)
     || /^\/api\/profiles(?:\/\d+)?$/.test(pathname)
     || /^\/api\/profiles\/\d+\/avatar$/.test(pathname)
     || /^\/api\/review-media\/\d+$/.test(pathname)

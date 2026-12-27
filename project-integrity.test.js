@@ -199,6 +199,18 @@ test('public seller profiles expose profile details, safe financial opt-in, foll
   assert.match(css, /\.public-profile-contact-grid\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/, 'contact links must be evenly spaced in one row');
 });
 
+test('Railway health checks bypass browser proof but still verify SQLite readiness', () => {
+  const server = read('server.js');
+  const routeStart = server.indexOf('async function routeApi(req, res, url)');
+  const deviceGuard = server.indexOf('if (user && !deviceBindingBootstrapPaths.has(pathname) && !publicInfoRead)', routeStart);
+  const healthRoute = server.indexOf("if (pathname === '/api/health' && method === 'GET')", routeStart);
+  assert.ok(routeStart >= 0 && deviceGuard > routeStart && healthRoute > deviceGuard, 'health route must be within API routing');
+  assert.match(server.slice(routeStart, deviceGuard), /pathname === '\/api\/health'/,
+    'health route must be exempt from browser device-proof middleware');
+  assert.match(server.slice(healthRoute, healthRoute + 500), /SELECT 1 AS ok[sS]*?sendJson(res, 200/,
+    'health check must only return 200 when SQLite is ready');
+});
+
 test('wishlists support public and private lists, private reservations and product details', () => {
   const server = read('server.js'), app = read('app.js'), html = read('index.html'), css = read('style.css');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wishlists'), 'wishlist collections must persist in SQLite');
