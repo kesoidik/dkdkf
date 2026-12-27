@@ -4937,7 +4937,7 @@ async function routeApi(req, res, url) {
       const peerUserId=direct?(peerIsA?Number(row.participant_b_id):Number(row.participant_a_id))
         :row.chat_type==='support'?(user.role==='admin'?Number(row.owner_user_id):OWNER_USER_ID)
         :(Number(row.buyer_id)===Number(user.id)?Number(order?.sellerId||0):Number(row.buyer_id||0));
-      const peerName=direct?String(peerIsA?row.participant_b_name:row.participant_a_name||'Пользователь')
+      const peerName=direct?String((peerIsA?row.participant_b_name:row.participant_a_name)||'Пользователь')
         :row.chat_type==='support'?(user.role==='admin'?row.support_name:'Поддержка')
         :(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name);
       const peerAvatarUpdatedAt=direct?(peerIsA?row.participant_b_avatar_updated_at:row.participant_a_avatar_updated_at)
@@ -5020,6 +5020,13 @@ async function routeApi(req, res, url) {
     if(incomingBytes>9*1024*1024)return sendJson(res,413,{error:'Одно сообщение не должно превышать 9 МБ.'});
     db.exec('BEGIN IMMEDIATE');
     try{
+      if(access.isDirect&&access.row.request_status==='pending'){
+        const currentMessages=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(access.row.id).count);
+        if(Number(access.row.requester_user_id)!==Number(user.id)||currentMessages>0){
+          db.exec('ROLLBACK');
+          return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
+        }
+      }
       const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
       if(Number(current.storage_bytes)+incomingBytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ. История не будет удаляться автоматически.'});}
       const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at) VALUES(?,?,?,?)').run(access.row.id,user.id,messageText,now);
