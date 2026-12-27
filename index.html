@@ -137,10 +137,12 @@
           <nav class="public-profile-tabs" id="publicProfileTabs" aria-label="Разделы профиля">
             <button type="button" class="public-profile-tab active" data-public-profile-tab="products" aria-pressed="true">Товары</button>
             <button type="button" class="public-profile-tab" data-public-profile-tab="reviews" aria-pressed="false">Отзывы</button>
+            <button type="button" class="public-profile-tab" data-public-profile-tab="wishlist" aria-pressed="false">Желаемое</button>
             <button type="button" class="public-profile-tab" data-public-profile-tab="contacts" aria-pressed="false">Связь</button>
           </nav>
           <section class="public-profile-panel" id="publicProfileProductsPanel" data-public-profile-panel="products"></section>
           <section class="public-profile-panel" id="publicProfileReviewsPanel" data-public-profile-panel="reviews" hidden></section>
+          <section class="public-profile-panel" id="publicProfileWishlistPanel" data-public-profile-panel="wishlist" hidden></section>
           <section class="public-profile-panel" id="publicProfileContactsPanel" data-public-profile-panel="contacts" hidden></section>
         </div>
       </div>
@@ -270,6 +272,20 @@
               <div class="account-public-contact-heading"><strong>Ссылки для связи в публичном профиле</strong><button type="button" id="accountContactLinkAddBtn" class="btn btn-outline">+ Добавить ссылку</button></div>
               <div id="accountContactLinksEditor" class="account-contact-links-editor"></div>
               <span class="form-hint">Для каждой ссылки укажите назначение, подпись и адрес. Разрешены только HTTPS-ссылки.</span>
+            </div>
+            <div class="account-public-wishlist-manager">
+              <div class="account-public-contact-heading"><strong>Мои списки желаемого</strong><span class="form-hint">Добавляйте товары, которые хотели бы получить.</span></div>
+              <form id="accountWishlistCreateForm" class="account-wishlist-create-form">
+                <input id="accountWishlistTitle" type="text" maxlength="100" placeholder="Название списка, например «Хочу купить»" required>
+                <input id="accountWishlistDescription" type="text" maxlength="500" placeholder="Описание списка (необязательно)">
+                <select id="accountWishlistVisibility" aria-label="Видимость списка">
+                  <option value="public">Публичный — виден в профиле</option>
+                  <option value="private">Приватный — только мне</option>
+                </select>
+                <button type="submit" class="btn btn-outline">+ Создать список</button>
+              </form>
+              <div id="accountWishlistsManager" class="account-wishlists-manager"><span class="form-hint">Загружаем ваши списки…</span></div>
+              <p class="form-hint">Можно добавить название, описание, цену, ссылку на товар и изображение. Ссылки должны начинаться с HTTPS.</p>
             </div>
             <p id="accountProfileStatus" role="status" aria-live="polite" style="color:var(--text-muted);font-size:.78rem;margin:8px 0;">Профиль загружается…</p>
             <div class="account-profile-actions-row">

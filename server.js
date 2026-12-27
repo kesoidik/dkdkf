@@ -549,6 +549,37 @@ db.exec(`
     UNIQUE(user_id,url)
   );
   CREATE INDEX IF NOT EXISTS idx_user_contact_links_order ON user_contact_links(user_id,sort_order,id);
+  CREATE TABLE IF NOT EXISTS user_wishlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(user_id,title)
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_wishlists_user ON user_wishlists(user_id,visibility,updated_at DESC);
+  CREATE TABLE IF NOT EXISTS user_wishes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wishlist_id INTEGER NOT NULL REFERENCES user_wishlists(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    product_url TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    price TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT 'RUB',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_wishes_list ON user_wishes(wishlist_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS user_wish_reservations (
+    wish_id INTEGER PRIMARY KEY REFERENCES user_wishes(id) ON DELETE CASCADE,
+    reserved_by_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_wish_reservations_user ON user_wish_reservations(reserved_by_user_id,created_at DESC);
   CREATE TABLE IF NOT EXISTS user_follows (
     follower_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     followed_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1283,6 +1314,63 @@ function notifyProductFollowers(sellerId, type, product) {
       isNew ? 'Продавец добавил товар «' + productTitle + '».' : 'Изменилась цена товара «' + productTitle + '».',
       { sellerId: Number(sellerId), productId: Number(product?.id), productTitle });
   }
+}
+function cleanWishlistUrl(value, label) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (raw.length > 1000) throw Object.assign(new Error(label + ': ссылка слишком длинная.'), { status: 400 });
+  if (raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) return raw;
+  let parsed;
+  try { parsed = new URL(raw); } catch { throw Object.assign(new Error(label + ': укажите корректный HTTPS-адрес.'), { status: 400 }); }
+  if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+    throw Object.assign(new Error(label + ': разрешены только HTTPS-ссылки.'), { status: 400 });
+  }
+  return parsed.href;
+}
+function cleanWishlistDetails(body = {}) {
+  const title = String(body.title || '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,100);
+  const description = String(body.description || '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,500);
+  const visibility = body.visibility === 'private' ? 'private' : 'public';
+  if (title.length < 2) throw Object.assign(new Error('Название списка должно содержать минимум 2 символа.'), { status: 400 });
+  return { title, description, visibility };
+}
+function cleanWishDetails(body = {}) {
+  const title = String(body.title || '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,120);
+  const description = String(body.description || '').normalize('NFC').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,600);
+  const productUrl = cleanWishlistUrl(body.productUrl, 'Ссылка на товар');
+  const imageUrl = cleanWishlistUrl(body.imageUrl, 'Ссылка на изображение');
+  const rawPrice = String(body.price ?? '').trim().replace(',','.');
+  if (rawPrice && !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(rawPrice)) {
+    throw Object.assign(new Error('Укажите цену числом, не более 12 цифр и 2 знаков после запятой.'), { status: 400 });
+  }
+  const currency = ['RUB','USD','EUR','USDT'].includes(String(body.currency || '').toUpperCase()) ? String(body.currency).toUpperCase() : 'RUB';
+  if (title.length < 2) throw Object.assign(new Error('Название желания должно содержать минимум 2 символа.'), { status: 400 });
+  return { title, description, productUrl, imageUrl, price: rawPrice, currency };
+}
+function profileWishlists(ownerId, viewerId) {
+  const lists = db.prepare(`SELECT id,title,description,visibility,created_at,updated_at
+    FROM user_wishlists WHERE user_id=? AND (visibility='public' OR ?=?) ORDER BY updated_at DESC,id DESC`)
+    .all(Number(ownerId), Number(viewerId || 0), Number(ownerId));
+  return lists.map(list => {
+    const rows = db.prepare(`SELECT w.id,w.title,w.description,w.product_url,w.image_url,w.price,w.currency,w.created_at,
+      r.reserved_by_user_id
+      FROM user_wishes w LEFT JOIN user_wish_reservations r ON r.wish_id=w.id
+      WHERE w.wishlist_id=? ORDER BY w.created_at DESC,w.id DESC`).all(list.id);
+    const reservedCount = rows.filter(row => row.reserved_by_user_id).length;
+    const isOwner = Number(viewerId) === Number(ownerId);
+    return {
+      id: Number(list.id), title: list.title, description: list.description,
+      visibility: list.visibility, createdAt: Number(list.created_at),
+      wishes: rows.map(row => ({
+        id: Number(row.id), title: row.title, description: row.description,
+        productUrl: row.product_url, imageUrl: row.image_url,
+        price: row.price, currency: row.currency, createdAt: Number(row.created_at),
+        reservationStatus: isOwner ? 'hidden' : (!row.reserved_by_user_id ? 'free' :
+          Number(row.reserved_by_user_id) === Number(viewerId) ? 'reserved_by_me' : 'reserved_by_other')
+      })),
+      reservedCount: isOwner ? reservedCount : undefined
+    };
+  });
 }
 function cleanUserContactLinks(value) {
   if (!Array.isArray(value) || value.length > 8) throw Object.assign(new Error('Можно добавить не более 8 ссылок для связи.'), { status: 400 });
@@ -3461,6 +3549,8 @@ async function routeApi(req, res, url) {
         .map(file => ({...file,url:'/api/review-media/'+file.id}))
     }));
     const contactLinks = db.prepare('SELECT purpose,label,url FROM user_contact_links WHERE user_id=? ORDER BY sort_order,id').all(profileId);
+    const wishlists = profileWishlists(profileId, user?.id);
+    const totalReservedWishes = Number(db.prepare('SELECT COUNT(*) AS count FROM user_wish_reservations r JOIN user_wishes w ON w.id=r.wish_id JOIN user_wishlists l ON l.id=w.wishlist_id WHERE l.user_id=?').get(profileId).count);
     const follow = user && Number(user.id) !== profileId
       ? db.prepare('SELECT notifications_enabled FROM user_follows WHERE follower_user_id=? AND followed_user_id=?').get(user.id,profileId)
       : null;
@@ -3478,9 +3568,126 @@ async function routeApi(req, res, url) {
       followerCount, following: Boolean(follow),
       notificationsEnabled: Boolean(follow && Number(follow.notifications_enabled) === 1),
       isOwnProfile: Boolean(user && Number(user.id) === profileId),
+      wishlists, reservedWishesCount: Number(user && Number(user.id) === profileId ? totalReservedWishes : 0),
       products, reviews, contactLinks
     });
   }
+  if (pathname === '/api/auth/wishlists' && method === 'GET') {
+    requireAuth(user);
+    checkRateLimit(req, 'wishlist-own-read', 30, 60_000);
+    return sendJson(res, 200, { wishlists: profileWishlists(user.id, user.id) });
+  }
+  if (pathname === '/api/auth/wishlists' && method === 'POST') {
+    requireAuth(user);
+    checkRateLimit(req, 'wishlist-create', 15, 60_000);
+    const body = await readBody(req, 5000);
+    let list;
+    try { list = cleanWishlistDetails(body); }
+    catch (error) { return sendJson(res, error.status || 400, { error: error.message }); }
+    const now = Date.now();
+    try {
+      const result = db.prepare('INSERT INTO user_wishlists(user_id,title,description,visibility,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+        .run(user.id,list.title,list.description,list.visibility,now,now);
+      return sendJson(res, 201, { ok:true, id:Number(result.lastInsertRowid), ...list, wishes:[] });
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE')) return sendJson(res, 409, { error:'Список с таким названием уже существует.' });
+      throw error;
+    }
+  }
+  const wishlistPathMatch = pathname.match(/^\/api\/auth\/wishlists\/(\d+)$/);
+  if (wishlistPathMatch && method === 'PUT') {
+    requireAuth(user);
+    checkRateLimit(req, 'wishlist-update', 20, 60_000);
+    const body = await readBody(req, 5000);
+    const id = Number(wishlistPathMatch[1]);
+    const old = db.prepare('SELECT id,title,description,visibility FROM user_wishlists WHERE id=? AND user_id=?').get(id,user.id);
+    if (!old) return sendJson(res,404,{error:'Список не найден.'});
+    let list;
+    try { list = cleanWishlistDetails({ title:body.title ?? old.title, description:body.description ?? old.description, visibility:body.visibility ?? old.visibility }); }
+    catch (error) { return sendJson(res,error.status || 400,{error:error.message}); }
+    try {
+      db.prepare('UPDATE user_wishlists SET title=?,description=?,visibility=?,updated_at=? WHERE id=? AND user_id=?')
+        .run(list.title,list.description,list.visibility,Date.now(),id,user.id);
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE')) return sendJson(res,409,{error:'Список с таким названием уже существует.'});
+      throw error;
+    }
+    return sendJson(res,200,{ok:true,...list});
+  }
+  if (wishlistPathMatch && method === 'DELETE') {
+    requireAuth(user);
+    checkRateLimit(req, 'wishlist-delete', 10, 60_000);
+    const id = Number(wishlistPathMatch[1]);
+    const result = db.prepare('DELETE FROM user_wishlists WHERE id=? AND user_id=?').run(id,user.id);
+    if (!result.changes) return sendJson(res,404,{error:'Список не найден.'});
+    return sendJson(res,200,{ok:true});
+  }
+  const wishlistWishesPathMatch = pathname.match(/^\/api\/auth\/wishlists\/(\d+)\/wishes$/);
+  if (wishlistWishesPathMatch && method === 'POST') {
+    requireAuth(user);
+    checkRateLimit(req, 'wishlist-add-wish', 40, 60_000);
+    const listId = Number(wishlistWishesPathMatch[1]);
+    if (!db.prepare('SELECT id FROM user_wishlists WHERE id=? AND user_id=?').get(listId,user.id))
+      return sendJson(res,404,{error:'Список не найден.'});
+    const body = await readBody(req, 12_000);
+    let wish;
+    try { wish = cleanWishDetails(body); }
+    catch (error) { return sendJson(res,error.status || 400,{error:error.message}); }
+    const count = Number(db.prepare('SELECT COUNT(*) AS count FROM user_wishes WHERE user_id=?').get(user.id).count);
+    if (count >= 200) return sendJson(res,429,{error:'Можно хранить не более 200 желаний.'});
+    const now = Date.now();
+    const result = db.prepare('INSERT INTO user_wishes(wishlist_id,user_id,title,description,product_url,image_url,price,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(listId,user.id,wish.title,wish.description,wish.productUrl,wish.imageUrl,wish.price,wish.currency,now,now);
+    db.prepare('UPDATE user_wishlists SET updated_at=? WHERE id=?').run(now,listId);
+    return sendJson(res,201,{ok:true,id:Number(result.lastInsertRowid),...wish,createdAt:now});
+  }
+  const wishOwnerPathMatch = pathname.match(/^\/api\/auth\/wishes\/(\d+)$/);
+  if (wishOwnerPathMatch && method === 'PUT') {
+    requireAuth(user);
+    checkRateLimit(req,'wishlist-wish-update',30,60_000);
+    const id=Number(wishOwnerPathMatch[1]);
+    const old=db.prepare('SELECT w.*,l.id AS list_id FROM user_wishes w JOIN user_wishlists l ON l.id=w.wishlist_id WHERE w.id=? AND w.user_id=?')
+      .get(id,user.id);
+    if (!old) return sendJson(res,404,{error:'Желание не найдено.'});
+    const body=await readBody(req,12000);
+    let wish;
+    try { wish=cleanWishDetails({title:body.title ?? old.title,description:body.description ?? old.description,productUrl:body.productUrl ?? old.product_url,imageUrl:body.imageUrl ?? old.image_url,price:body.price ?? old.price,currency:body.currency ?? old.currency}); }
+    catch(error) { return sendJson(res,error.status || 400,{error:error.message}); }
+    db.prepare('UPDATE user_wishes SET title=?,description=?,product_url=?,image_url=?,price=?,currency=?,updated_at=? WHERE id=? AND user_id=?')
+      .run(wish.title,wish.description,wish.productUrl,wish.imageUrl,wish.price,wish.currency,Date.now(),id,user.id);
+    db.prepare('UPDATE user_wishlists SET updated_at=? WHERE id=?').run(Date.now(),old.list_id);
+    return sendJson(res,200,{ok:true,...wish});
+  }
+  if (wishOwnerPathMatch && method === 'DELETE') {
+    requireAuth(user);
+    checkRateLimit(req,'wishlist-wish-delete',30,60_000);
+    const id=Number(wishOwnerPathMatch[1]);
+    const result=db.prepare('DELETE FROM user_wishes WHERE id=? AND user_id=?').run(id,user.id);
+    if (!result.changes) return sendJson(res,404,{error:'Желание не найдено.'});
+    return sendJson(res,200,{ok:true});
+  }
+  const reserveWishMatch=pathname.match(/^\/api\/wishes\/(\d+)\/reserve$/);
+  if (reserveWishMatch && (method==='POST' || method==='DELETE')) {
+    requireAuth(user);
+    checkRateLimit(req,'wish-reserve',30,60_000);
+    const wishId=Number(reserveWishMatch[1]);
+    const wish=db.prepare('SELECT w.id,w.user_id,l.visibility FROM user_wishes w JOIN user_wishlists l ON l.id=w.wishlist_id WHERE w.id=?').get(wishId);
+    if (!wish || wish.visibility!=='public') return sendJson(res,404,{error:'Желание не найдено.'});
+    if (Number(wish.user_id)===Number(user.id)) return sendJson(res,400,{error:'Нельзя бронировать собственное желание.'});
+    if (method==='POST') {
+      try {
+        db.prepare('INSERT INTO user_wish_reservations(wish_id,reserved_by_user_id,created_at) VALUES(?,?,?)').run(wishId,user.id,Date.now());
+      } catch (error) {
+        if (String(error.message).includes('UNIQUE')) return sendJson(res,409,{error:'Это желание уже забронировал другой пользователь.'});
+        throw error;
+      }
+    } else {
+      db.prepare('DELETE FROM user_wish_reservations WHERE wish_id=? AND reserved_by_user_id=?').run(wishId,user.id);
+    }
+    const current=db.prepare('SELECT reserved_by_user_id FROM user_wish_reservations WHERE wish_id=?').get(wishId);
+    return sendJson(res,200,{reservationStatus:!current?'free':Number(current.reserved_by_user_id)===Number(user.id)?'reserved_by_me':'reserved_by_other'});
+  }
+
   if (profileIdFromPath && profilePath.length === 5 && profilePath[4] === 'follow' && (method === 'POST' || method === 'DELETE')) {
     requireAuth(user);
     checkRateLimit(req, 'profile-follow', 30, 60_000);

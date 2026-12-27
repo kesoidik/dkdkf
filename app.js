@@ -35,6 +35,7 @@ let catalogSearchMode = 'products';
 let profileSearchRequestId = 0;
 let currentPublicProfileId = 0;
 let currentPublicProfile = null;
+let accountWishlists = [];
 let isAdmin = false;
 let editingId = null;
 let settings = { tonAddress: DEFAULT_TON_ADDRESS, contactLinks: [], depositWallets: [] };
@@ -1369,6 +1370,8 @@ function refreshAccountUI() {
     const avatarPreview = document.getElementById('accountAvatarPreview');
     if (avatarPreview) { avatarPreview.removeAttribute('src'); avatarPreview.hidden = true; }
     renderAccountContactLinksEditor([]);
+    accountWishlists = [];
+    renderAccountWishlists();
     const publicFinanceToggle = document.getElementById('accountPublicFinance');
     if (publicFinanceToggle) publicFinanceToggle.checked = false;
     const marketList = document.getElementById('marketNotificationsList');
@@ -1414,6 +1417,7 @@ async function loadAccountProfile() {
       else { avatarPreview.removeAttribute('src'); avatarPreview.hidden = true; }
     }
     renderAccountContactLinksEditor(profile.contactLinks || []);
+    loadAccountWishlists();
     currentUser.displayName = String(profile.displayName || '');
     const displayNameLabel = document.getElementById('accountDisplayName');
     if (displayNameLabel) displayNameLabel.textContent = currentUser.displayName || 'Имя пользователя не указано';
@@ -5170,7 +5174,7 @@ async function loadPublicProfileSearch(query) {
   }
 }
 function setPublicProfileTab(tab) {
-  const allowed = ['products', 'reviews', 'contacts'];
+  const allowed = ['products', 'reviews', 'wishlist', 'contacts'];
   const selected = allowed.includes(tab) ? tab : 'products';
   document.querySelectorAll('[data-public-profile-tab]').forEach(button => {
     const active = button.getAttribute('data-public-profile-tab') === selected;
@@ -5257,6 +5261,40 @@ function renderPublicProfileContent(profile) {
         '<time>' + formatPublicProfileDate(review.createdAt) + '</time></article>';
     }).join('') : '<div class="profile-search-empty">У продавца пока нет отзывов.</div>';
   }
+  const wishlistPanel = document.getElementById('publicProfileWishlistPanel');
+  if (wishlistPanel) {
+    const lists = Array.isArray(profile.wishlists) ? profile.wishlists : [];
+    const wishCards = list => (list.wishes || []).map(wish => {
+      const price = wish.price ? escapeHtml(wish.price + ' ' + wish.currency) : 'Цена не указана';
+      const image = wish.imageUrl ? '<img class="public-wish-image" src="' + escapeHtml(wish.imageUrl) + '" alt="' + escapeHtml(wish.title) + '" loading="lazy">' : '<span class="public-wish-image public-wish-image--empty" aria-hidden="true">♡</span>';
+      const reserveStatus = wish.reservationStatus || 'free';
+      let badge = '';
+      let action = '';
+      if (!profile.isOwnProfile) {
+        if (reserveStatus === 'reserved_by_other') {
+          badge = '<span class="public-wish-reserved">Уже забронировано</span>';
+        } else if (reserveStatus === 'reserved_by_me') {
+          badge = '<span class="public-wish-reserved public-wish-reserved--mine">Вы забронировали</span>';
+          action = '<button type="button" class="btn btn-outline public-wish-reserve-button" data-wish-reserve="' + Number(wish.id) + '" data-reserved="true">Отменить бронь</button>';
+        } else {
+          action = '<button type="button" class="btn btn-outline public-wish-reserve-button" data-wish-reserve="' + Number(wish.id) + '" data-reserved="false">' + (currentUser ? 'Я подарю' : 'Войдите, чтобы забронировать') + '</button>';
+        }
+      }
+      return '<article class="public-wish-card">' + image +
+        '<div class="public-wish-copy"><strong>' + escapeHtml(wish.title || 'Желание') + '</strong>' +
+        (wish.description ? '<p>' + escapeHtml(wish.description) + '</p>' : '') +
+        '<span class="public-wish-price">' + price + '</span>' +
+        (wish.productUrl ? '<a href="' + escapeHtml(wish.productUrl) + '" target="_blank" rel="noopener noreferrer">Посмотреть товар ↗</a>' : '') +
+        badge + action + '</div></article>';
+    }).join('');
+    wishlistPanel.innerHTML = lists.length ? lists.map(list =>
+      '<section class="public-wishlist-list"><div class="public-wishlist-heading"><div><h3>' + escapeHtml(list.title) + '</h3>' +
+      (list.description ? '<p>' + escapeHtml(list.description) + '</p>' : '') + '</div>' +
+      (profile.isOwnProfile && Number(list.reservedCount || 0) > 0 ? '<span class="public-wishlist-reserved-count">Забронировано желаний: ' + Number(list.reservedCount) + '</span>' : '') +
+      '</div>' + (list.wishes?.length ? '<div class="public-wishes-grid">' + wishCards(list) + '</div>' : '<div class="profile-search-empty">В этом списке пока нет желаний.</div>') +
+      '</section>'
+    ).join('') : '<div class="profile-search-empty">' + (profile.isOwnProfile ? 'У вас пока нет списков желаемого. Создайте их в настройках своего профиля.' : 'Пользователь пока не добавил публичные желания.') + '</div>';
+  }
   const contactsPanel = document.getElementById('publicProfileContactsPanel');
   if (contactsPanel) {
     const links = Array.isArray(profile.contactLinks) ? profile.contactLinks : [];
@@ -5315,8 +5353,139 @@ async function togglePublicProfileNotifications() {
   } catch (error) { showToast(error.message || 'Не удалось изменить уведомления.', 'error'); }
   finally { if (button) button.disabled = false; }
 }
+async function loadAccountWishlists() {
+  const manager = document.getElementById('accountWishlistsManager');
+  if (!manager || !currentUser) return;
+  manager.innerHTML = '<span class="form-hint">Загружаем списки…</span>';
+  try {
+    const result = await apiRequest('/api/auth/wishlists');
+    accountWishlists = Array.isArray(result.wishlists) ? result.wishlists : [];
+    renderAccountWishlists();
+  } catch (error) {
+    manager.innerHTML = '<div class="profile-search-empty">' + escapeHtml(error.message || 'Не удалось загрузить списки.') + '</div>';
+  }
+}
+function formatWishlistPrice(wish) {
+  return wish.price ? String(wish.price) + ' ' + String(wish.currency || 'RUB') : 'Цена не указана';
+}
+function renderAccountWishlists() {
+  const manager = document.getElementById('accountWishlistsManager');
+  if (!manager) return;
+  manager.innerHTML = accountWishlists.length ? accountWishlists.map(list =>
+    '<section class="account-wishlist-card" data-account-wishlist="' + Number(list.id) + '">' +
+      '<div class="account-wishlist-heading"><div><strong>' + escapeHtml(list.title) + '</strong>' +
+      '<span class="account-wishlist-visibility">' + (list.visibility === 'private' ? 'Приватный' : 'Публичный') + '</span>' +
+      (list.description ? '<p>' + escapeHtml(list.description) + '</p>' : '') + '</div>' +
+      '<div class="account-wishlist-actions"><button type="button" class="btn btn-outline" data-wishlist-toggle="' + Number(list.id) + '">' + (list.visibility === 'private' ? 'Сделать публичным' : 'Скрыть список') + '</button>' +
+      '<button type="button" class="btn btn-outline" data-wishlist-delete="' + Number(list.id) + '">Удалить</button></div></div>' +
+      (list.wishes?.length ? '<div class="account-wishlist-items">' + list.wishes.map(wish =>
+        '<div class="account-wishlist-item">' +
+        (wish.imageUrl ? '<img src="' + escapeHtml(wish.imageUrl) + '" alt="" loading="lazy">' : '') +
+        '<div class="account-wishlist-item-copy"><strong>' + escapeHtml(wish.title) + '</strong>' +
+        '<span>' + escapeHtml(formatWishlistPrice(wish)) + '</span>' +
+        (wish.productUrl ? '<a href="' + escapeHtml(wish.productUrl) + '" target="_blank" rel="noopener noreferrer">Ссылка на товар ↗</a>' : '') +
+        '</div><button type="button" class="btn btn-outline" data-wish-delete="' + Number(wish.id) + '">Удалить</button></div>'
+      ).join('') + '</div>' : '<p class="form-hint">Добавьте первое желание в этот список.</p>') +
+      '<form class="account-wish-create-form" data-wish-create="' + Number(list.id) + '">' +
+        '<strong>Добавить желание</strong>' +
+        '<input type="text" maxlength="120" data-wish-title placeholder="Что вы хотите?" required>' +
+        '<textarea maxlength="600" rows="2" data-wish-description placeholder="Описание или детали (необязательно)"></textarea>' +
+        '<div class="account-wish-fields"><input type="text" inputmode="decimal" data-wish-price placeholder="Цена">' +
+        '<select data-wish-currency aria-label="Валюта цены"><option>RUB</option><option>USD</option><option>EUR</option><option>USDT</option></select></div>' +
+        '<input type="url" maxlength="1000" data-wish-url placeholder="HTTPS-ссылка на товар (необязательно)">' +
+        '<input type="url" maxlength="1000" data-wish-image placeholder="HTTPS-ссылка на изображение (необязательно)">' +
+        '<button type="submit" class="btn btn-outline">Сохранить желание</button>' +
+      '</form></section>'
+  ).join('') : '<div class="profile-search-empty">Списков пока нет. Создайте первый список выше.</div>';
+}
+async function createAccountWishlist(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const title = document.getElementById('accountWishlistTitle')?.value || '';
+  const description = document.getElementById('accountWishlistDescription')?.value || '';
+  const visibility = document.getElementById('accountWishlistVisibility')?.value || 'public';
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.disabled = true;
+  try {
+    await apiRequest('/api/auth/wishlists', { method:'POST', body:JSON.stringify({title,description,visibility}) });
+    form.reset();
+    await loadAccountWishlists();
+    showToast('Список желаемого создан.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось создать список.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function handleAccountWishlistSubmit(event) {
+  const form = event.target.closest('form[data-wish-create]');
+  if (!form) return;
+  event.preventDefault();
+  const listId = Number(form.getAttribute('data-wish-create'));
+  const button = form.querySelector('button[type="submit"]');
+  const payload = {
+    title: form.querySelector('[data-wish-title]')?.value || '',
+    description: form.querySelector('[data-wish-description]')?.value || '',
+    price: form.querySelector('[data-wish-price]')?.value || '',
+    currency: form.querySelector('[data-wish-currency]')?.value || 'RUB',
+    productUrl: form.querySelector('[data-wish-url]')?.value || '',
+    imageUrl: form.querySelector('[data-wish-image]')?.value || ''
+  };
+  if (button) button.disabled = true;
+  try {
+    await apiRequest('/api/auth/wishlists/' + listId + '/wishes', {method:'POST',body:JSON.stringify(payload)});
+    await loadAccountWishlists();
+    showToast('Желание добавлено.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось добавить желание.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function handleAccountWishlistClick(event) {
+  const toggle = event.target.closest('[data-wishlist-toggle]');
+  const removeList = event.target.closest('[data-wishlist-delete]');
+  const removeWish = event.target.closest('[data-wish-delete]');
+  const button = toggle || removeList || removeWish;
+  if (!button) return;
+  button.disabled = true;
+  try {
+    if (toggle) {
+      const id = Number(toggle.getAttribute('data-wishlist-toggle'));
+      const list = accountWishlists.find(item => Number(item.id) === id);
+      if (!list) return;
+      await apiRequest('/api/auth/wishlists/' + id, {method:'PUT',body:JSON.stringify({visibility:list.visibility === 'private' ? 'public' : 'private'})});
+    } else if (removeList) {
+      const id = Number(removeList.getAttribute('data-wishlist-delete'));
+      await apiRequest('/api/auth/wishlists/' + id, {method:'DELETE'});
+    } else if (removeWish) {
+      const id = Number(removeWish.getAttribute('data-wish-delete'));
+      await apiRequest('/api/auth/wishes/' + id, {method:'DELETE'});
+    }
+    await loadAccountWishlists();
+    if (currentPublicProfile?.id === currentUser?.id) await openPublicProfile(currentUser.id);
+  } catch (error) {
+    showToast(error.message || 'Не удалось изменить список.', 'error');
+    button.disabled = false;
+  }
+}
+async function handlePublicWishReservation(event) {
+  const button = event.target.closest('[data-wish-reserve]');
+  if (!button || !currentPublicProfile) return;
+  if (!currentUser) { navigateTo('account'); showToast('Войдите, чтобы забронировать желание.', 'info'); return; }
+  const wishId = Number(button.getAttribute('data-wish-reserve'));
+  const cancel = button.getAttribute('data-reserved') === 'true';
+  button.disabled = true;
+  try {
+    await apiRequest('/api/wishes/' + wishId + '/reserve', {method:cancel ? 'DELETE' : 'POST'});
+    await openPublicProfile(currentPublicProfile.id);
+    showToast(cancel ? 'Бронь отменена.' : 'Желание забронировано. Имя дарителя останется скрытым.', 'success');
+  } catch (error) {
+    showToast(error.message || 'Не удалось изменить бронь.', 'error');
+    button.disabled = false;
+  }
+}
+
 function setupPublicProfiles() {
   document.getElementById('publicProfileBack')?.addEventListener('click', () => navigateTo('home'));
+  document.getElementById('publicProfileWishlistPanel')?.addEventListener('click', handlePublicWishReservation);
+  document.getElementById('accountWishlistCreateForm')?.addEventListener('submit', createAccountWishlist);
+  document.getElementById('accountWishlistsManager')?.addEventListener('submit', handleAccountWishlistSubmit);
+  document.getElementById('accountWishlistsManager')?.addEventListener('click', handleAccountWishlistClick);
   document.getElementById('publicProfileFollowBtn')?.addEventListener('click', togglePublicProfileFollow);
   document.getElementById('publicProfileBellBtn')?.addEventListener('click', togglePublicProfileNotifications);
   document.getElementById('publicProfileTabs')?.addEventListener('click', event => {

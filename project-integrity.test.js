@@ -199,6 +199,23 @@ test('public seller profiles expose profile details, safe financial opt-in, foll
   assert.match(css, /\.public-profile-contact-grid\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/, 'contact links must be evenly spaced in one row');
 });
 
+test('wishlists support public and private lists, private reservations and product details', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wishlists'), 'wishlist collections must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wishes'), 'wish items must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wish_reservations'), 'wish reservations must persist in SQLite');
+  assert.ok(server.includes("visibility IN ('public','private')"), 'wishlist visibility must be constrained to public/private');
+  assert.ok(server.includes('function cleanWishlistUrl') && server.includes('разрешены только HTTPS-ссылки'), 'wish product links and images must reject unsafe schemes');
+  assert.ok(server.includes('Можно хранить не более 200 желаний'), 'wish item storage must be bounded');
+  assert.ok(server.includes('Нельзя бронировать собственное желание'), 'users must not reserve their own wishes');
+  assert.ok(server.includes('Это желание уже забронировал другой пользователь'), 'a wish must not be reserved twice');
+  assert.ok(server.includes("reservationStatus: isOwner ? 'hidden'"), 'owners must not be shown which individual wishes were reserved');
+  assert.ok(server.includes("visibility='public' OR ?=?"), 'private lists must be limited to their owner');
+  assert.ok(app.includes('function renderAccountWishlists()') && app.includes('function handlePublicWishReservation(event)'), 'wishlists must be manageable and reservable from the interface');
+  assert.ok(html.includes('data-public-profile-tab="wishlist"') && html.includes('id="accountWishlistCreateForm"'), 'public wish list and account manager must be present');
+  assert.match(css, /\.public-profile-tabs\s*\{[^}]*repeat\(4,minmax\(0,1fr\)\)/, 'profile tabs must fit four equal sections');
+});
+
 test('disabled 2FA and unregistered passkeys never become mandatory for deposits', () => {
   const server = read('server.js');
   const app = read('app.js');
