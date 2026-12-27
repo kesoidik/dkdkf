@@ -129,6 +129,7 @@
               <span id="publicProfileJoined" class="public-profile-joined"></span>
             </div>
             <div class="public-profile-actions">
+              <button type="button" class="btn btn-primary" id="publicProfileMessageBtn">Написать</button>
               <button type="button" class="btn btn-primary" id="publicProfileFollowBtn">Подписаться</button>
               <button type="button" class="btn btn-outline" id="publicProfileBellBtn" hidden aria-pressed="false">♧ Уведомления выключены</button>
             </div>
@@ -981,7 +982,15 @@
       <div class="container">
         <div class="chats-page-heading"><div><span class="right-sidebar-eyebrow">BERSERK MARKET · ESCROW</span><h2>Чаты</h2><p>Переписка по заказам и поддержка.</p></div><button type="button" id="refreshChatsBtn" class="btn btn-outline">Обновить</button></div>
         <div class="chats-layout">
-          <aside class="chats-list-panel"><div class="chats-list-heading">Диалоги</div><div id="chatList" class="chat-list"><p class="empty-state">Загрузка чатов…</p></div></aside>
+          <aside class="chats-list-panel">
+            <div class="chats-list-heading">Диалоги</div>
+            <div class="chat-user-search">
+              <label for="chatUserSearchInput">Новое сообщение</label>
+              <div><input id="chatUserSearchInput" type="search" maxlength="64" placeholder="Найти пользователя по нику"><button type="button" id="chatUserSearchBtn" class="btn btn-outline">Найти</button></div>
+              <div id="chatUserSearchResults" class="chat-user-search-results" aria-live="polite"></div>
+            </div>
+            <div id="chatList" class="chat-list"><p class="empty-state">Загрузка чатов…</p></div>
+          </aside>
           <section class="chat-workspace" id="chatWorkspace">
             <div class="chat-empty-state"><span>✉</span><strong>Выберите чат</strong><p>Ваши диалоги появятся здесь.</p></div>
           </section>
