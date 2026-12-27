@@ -147,7 +147,7 @@ test('Railway public-domain presence enables production HTTPS enforcement', () =
   const path = require('node:path');
   const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
   assert.match(server, /const productionMode = process\.env\.NODE_ENV === 'production' \|\| Boolean\(String\(process\.env\.RAILWAY_PUBLIC_DOMAIN \|\| ''\)\.trim\(\)\)/);
-  assert.match(server, /if \(productionMode && !secureRequest && !localLoopbackRequest\)/);
+  assert.match(server, /if \(productionMode && requestPath !== '\/api\/health' && !secureRequest && !localLoopbackRequest\)/);
   assert.match(server, /if \(productionMode && secureRequest\) res\.setHeader\('Strict-Transport-Security'/);
 });
 
