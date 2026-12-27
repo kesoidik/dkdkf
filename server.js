@@ -157,6 +157,14 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_review_media_review ON review_media(review_id, id);
+  CREATE TABLE IF NOT EXISTS product_review_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id INTEGER NOT NULL REFERENCES product_reviews(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_product_review_replies_review ON product_review_replies(review_id, created_at, id);
   CREATE TABLE IF NOT EXISTS order_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -311,6 +319,16 @@ db.exec(`
   if (!chatCols.has('custom_title')) db.exec("ALTER TABLE chats ADD COLUMN custom_title TEXT NOT NULL DEFAULT ''");
   const messageCols = new Set(db.prepare('PRAGMA table_info(chat_messages)').all().map(row => row.name));
   if (!messageCols.has('edited_at')) db.exec('ALTER TABLE chat_messages ADD COLUMN edited_at INTEGER');
+  const chatColumns = new Set(db.prepare('PRAGMA table_info(chats)').all().map(row => row.name));
+  if (!chatColumns.has('chat_type')) db.exec("ALTER TABLE chats ADD COLUMN chat_type TEXT NOT NULL DEFAULT 'support'");
+  if (!chatColumns.has('participant_a_id')) db.exec('ALTER TABLE chats ADD COLUMN participant_a_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('participant_b_id')) db.exec('ALTER TABLE chats ADD COLUMN participant_b_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('requester_user_id')) db.exec('ALTER TABLE chats ADD COLUMN requester_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!chatColumns.has('request_status')) db.exec("ALTER TABLE chats ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'");
+  db.exec("UPDATE chats SET chat_type=CASE WHEN kind='order' THEN 'order' ELSE COALESCE(chat_type,'support') END");
+  db.exec('DROP INDEX IF EXISTS idx_chats_user_support');
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE chat_type='support'");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_direct_pair ON chats(participant_a_id,participant_b_id) WHERE chat_type='direct'");
 }
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
@@ -2564,6 +2582,17 @@ function reviewPurchaseFor(userId,productId) {
       AND NOT EXISTS (SELECT 1 FROM product_reviews r WHERE r.order_id=o.id)
     ORDER BY o.created_at DESC,o.id DESC LIMIT 1`).get(userId,productId)||null;
 }
+function reviewRepliesFor(reviewId) {
+  return db.prepare(`SELECT rr.id,rr.user_id AS userId,rr.body,rr.created_at AS createdAt,
+      COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS displayName,
+      (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt
+    FROM product_review_replies rr JOIN users u ON u.id=rr.user_id
+    WHERE rr.review_id=? ORDER BY rr.created_at,rr.id LIMIT 100`).all(reviewId).map(row => ({
+      id:Number(row.id), userId:Number(row.userId), body:String(row.body||''),
+      createdAt:Number(row.createdAt), displayName:String(row.displayName||'Пользователь'), isOwner:Number(row.userId)===OWNER_USER_ID,
+      avatarUrl:row.avatarUpdatedAt ? '/api/profiles/'+Number(row.userId)+'/avatar?v='+Number(row.avatarUpdatedAt) : ''
+    }));
+}
 
 function randomOrderId() { return `ORD-${crypto.randomBytes(7).toString('hex').toUpperCase()}`; }
 function randomMemo() { return crypto.randomBytes(8).toString('hex').toUpperCase(); }
@@ -2630,33 +2659,39 @@ function atomic18ToDecimal(value) {
 }
 function chatId(){return 'CHT-'+crypto.randomBytes(12).toString('hex').toUpperCase();}
 function ensureSupportChat(userId){
-  const found=db.prepare("SELECT id FROM chats WHERE kind='support' AND owner_user_id=?").get(userId);
+  const found=db.prepare("SELECT id FROM chats WHERE chat_type='support' AND owner_user_id=?").get(userId);
   if(found)return found.id;
   const id=chatId(),now=Date.now();
-  db.prepare("INSERT OR IGNORE INTO chats(id,kind,owner_user_id,storage_bytes,created_at,updated_at) VALUES(?,'support',?,0,?,?)").run(id,userId,now,now);
-  return db.prepare("SELECT id FROM chats WHERE kind='support' AND owner_user_id=?").get(userId)?.id||id;
+  db.prepare("INSERT OR IGNORE INTO chats(id,kind,owner_user_id,storage_bytes,created_at,updated_at,chat_type) VALUES(?,'support',?,0,?,?,'support')").run(id,userId,now,now);
+  return db.prepare("SELECT id FROM chats WHERE chat_type='support' AND owner_user_id=?").get(userId)?.id||id;
 }
 function ensureOrderChat(order){
   if(!order||order.type!=='escrow'||!Number(order.buyerUserId||order.userId||0))return '';
   const found=db.prepare('SELECT id FROM chats WHERE order_id=?').get(order.id);
   if(found)return found.id;
   const id=chatId(),now=Date.now();
-  db.prepare("INSERT OR IGNORE INTO chats(id,kind,order_id,owner_user_id,storage_bytes,created_at,updated_at) VALUES(?,'order',?,?,0,?,?)")
+  db.prepare("INSERT OR IGNORE INTO chats(id,kind,order_id,owner_user_id,storage_bytes,created_at,updated_at,chat_type) VALUES(?,'order',?,?,0,?,?,'order')")
     .run(id,order.id,Number(order.buyerUserId||order.userId),now,now);
   return db.prepare('SELECT id FROM chats WHERE order_id=?').get(order.id)?.id||id;
 }
 function getChatAccess(chatIdValue,user){
   const row=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id FROM chats c LEFT JOIN orders o ON o.id=c.order_id WHERE c.id=?").get(chatIdValue);
-  if(!row)return null;
-  const isOwner=Boolean(user&&user.role==='admin'&&Number(user.id)===OWNER_USER_ID);
-  const isSupportOwner=Boolean(user&&row.kind==='support'&&Number(row.owner_user_id)===Number(user.id));
+  if(!row||!user)return null;
+  const isOwner=Boolean(user.role==='admin'&&Number(user.id)===OWNER_USER_ID);
+  const isDirect=row.chat_type==='direct';
+  const isDirectParticipant=Boolean(isDirect&&(Number(row.participant_a_id)===Number(user.id)||Number(row.participant_b_id)===Number(user.id)));
+  const isSupportOwner=Boolean(!isDirect&&row.chat_type==='support'&&Number(row.owner_user_id)===Number(user.id));
   const order=row.order_data?JSON.parse(row.order_data):null;
   const isBuyer=Boolean(user&&order&&Number(row.buyer_id)===Number(user.id));
   const isSeller=Boolean(user&&order&&Number(order.sellerId)===Number(user.id));
-  if(!isOwner&&!isSupportOwner&&!isBuyer&&!isSeller)return null;
+  if(isDirect?!isDirectParticipant:!isOwner&&!isSupportOwner&&!isBuyer&&!isSeller)return null;
   const funded=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='funded');
   const released=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='released');
-  return {row,order,isOwner,isSupportOwner,isBuyer,isSeller,canRead:row.kind==='support'||funded||released,canWrite:row.kind==='support'||funded};
+  const canRead=isDirect||row.chat_type==='support'||funded||released;
+  const canWrite=isDirect
+    ? row.request_status==='accepted'||(row.request_status==='pending'&&Number(row.requester_user_id)===Number(user.id))
+    : row.chat_type==='support'||funded;
+  return {row,order,isOwner,isSupportOwner,isBuyer,isSeller,isDirect,isDirectParticipant,canRead,canWrite};
 }
 function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceId){
   if(db.prepare('SELECT id FROM balance_ledger WHERE entry_type=? AND reference_id=?').get(entryType,referenceId))return false;
@@ -3534,9 +3569,10 @@ async function routeApi(req, res, url) {
     const stats = publicProfileStats(profileId, snapshot);
     const seller = sellerProfileFor(profileId, snapshot);
     const products = catalogProducts(listProducts(false, profileId));
-    const reviewRows = db.prepare(`SELECT r.id,r.rating,r.body,r.created_at AS createdAt,
+    const reviewRows = db.prepare(`SELECT r.id,r.rating,r.body,r.created_at AS createdAt,r.user_id AS reviewerId,
         p.id AS productId,json_extract(p.data,'$.title') AS productTitle,
-        COALESCE(NULLIF(reviewer.display_name,''),'Пользователь #'||reviewer.id) AS reviewerName
+        COALESCE(NULLIF(reviewer.display_name,''),'Пользователь #'||reviewer.id) AS reviewerName,
+        (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=reviewer.id) AS reviewerAvatarUpdatedAt
       FROM product_reviews r
       JOIN products p ON p.id=r.product_id
       JOIN users reviewer ON reviewer.id=r.user_id
@@ -3545,7 +3581,9 @@ async function routeApi(req, res, url) {
     const reviews = reviewRows.map(row => ({
       id: Number(row.id), rating: Number(row.rating), body: String(row.body || ''),
       createdAt: Number(row.createdAt), productId: Number(row.productId),
-      productTitle: String(row.productTitle || 'Товар'), reviewerName: row.reviewerName,
+      productTitle: String(row.productTitle || 'Товар'), reviewerId:Number(row.reviewerId), reviewerName: row.reviewerName,
+      reviewerAvatarUrl:row.reviewerAvatarUpdatedAt ? '/api/profiles/'+Number(row.reviewerId)+'/avatar?v='+Number(row.reviewerAvatarUpdatedAt) : '',
+      replies:reviewRepliesFor(row.id),
       attachments: db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
         .map(file => ({...file,url:'/api/review-media/'+file.id}))
     }));
@@ -4619,10 +4657,19 @@ async function routeApi(req, res, url) {
   if(reviewMatch&&method==='GET'){
     const productId=Number(reviewMatch[1]),product=getProduct(productId);
     if(!product)return sendJson(res,404,{error:'Товар не найден'});
-    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt
-      FROM product_reviews r WHERE r.product_id=? ORDER BY r.created_at DESC LIMIT 100`).all(productId);
-    const reviews=rows.map(row=>({...row,attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
-      .map(file=>({...file,url:'/api/review-media/'+file.id}))}));
+    const rows=db.prepare(`SELECT r.id,r.user_id AS userId,r.rating,r.body,r.created_at AS createdAt,
+        COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS displayName,
+        (SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt
+      FROM product_reviews r JOIN users u ON u.id=r.user_id
+      WHERE r.product_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 100`).all(productId);
+    const reviews=rows.map(row=>({
+      id:Number(row.id),userId:Number(row.userId),rating:Number(row.rating),body:String(row.body||''),
+      createdAt:Number(row.createdAt),displayName:String(row.displayName||'Покупатель'),
+      avatarUrl:row.avatarUpdatedAt ? '/api/profiles/'+Number(row.userId)+'/avatar?v='+Number(row.avatarUpdatedAt) : '',
+      replies:reviewRepliesFor(row.id),
+      attachments:db.prepare('SELECT id,mime_type AS type,file_name AS name FROM review_media WHERE review_id=? ORDER BY id').all(row.id)
+        .map(file=>({...file,url:'/api/review-media/'+file.id}))
+    }));
     const summary=db.prepare('SELECT COUNT(*) AS count,ROUND(AVG(rating),1) AS average FROM product_reviews WHERE product_id=?').get(productId);
     const existing=user&&db.prepare('SELECT id FROM product_reviews WHERE product_id=? AND user_id=? LIMIT 1').get(productId,user.id);
     const isOwnProduct=user&&resolveProductSellerId(product.sellerId)===Number(user.id);
@@ -4656,6 +4703,23 @@ async function routeApi(req, res, url) {
       for(const file of media)add.run(reviewId,file.mime,file.name,file.buffer,now);
       db.exec('COMMIT');return sendJson(res,201,{ok:true,reviewId});
     }catch(e){try{db.exec('ROLLBACK');}catch{}if(String(e.message).includes('UNIQUE constraint failed'))return sendJson(res,409,{error:'За эту покупку отзыв уже оставлен'});throw e;}
+  }
+  const reviewReplyMatch=pathname.match(/^\/api\/reviews\/(\d+)\/replies$/);
+  if(reviewReplyMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'product-review-reply',20,60*60_000);
+    const reviewId=Number(reviewReplyMatch[1]),exists=db.prepare('SELECT id FROM product_reviews WHERE id=?').get(reviewId);
+    if(!exists)return sendJson(res,404,{error:'Отзыв не найден.'});
+    const body=await readBody(req,8000),replyText=String(body.text||'').replace(/\u0000/g,'').trim();
+    if(!replyText)return sendJson(res,400,{error:'Напишите ответ на отзыв.'});
+    if(replyText.length>2000)return sendJson(res,400,{error:'Ответ не должен превышать 2000 символов.'});
+    const now=Date.now(),insert=db.prepare('INSERT INTO product_review_replies(review_id,user_id,body,created_at) VALUES(?,?,?,?)').run(reviewId,user.id,replyText,now);
+    const author=db.prepare("SELECT display_name,(SELECT updated_at FROM user_avatars ua WHERE ua.user_id=users.id) AS avatar_updated_at FROM users WHERE id=?").get(user.id);
+    return sendJson(res,201,{ok:true,reply:{
+      id:Number(insert.lastInsertRowid),userId:Number(user.id),isOwner:Number(user.id)===OWNER_USER_ID,
+      displayName:String(author?.display_name||'').trim()||'Пользователь #'+Number(user.id),
+      avatarUrl:author?.avatar_updated_at?'/api/profiles/'+Number(user.id)+'/avatar?v='+Number(author.avatar_updated_at):'',
+      body:replyText,createdAt:now
+    }});
   }
   const mediaMatch=pathname.match(/^\/api\/review-media\/(\d+)$/);
   if(mediaMatch&&method==='GET'){
@@ -4814,44 +4878,139 @@ async function routeApi(req, res, url) {
 
 
   // BERSERK_ESCROW_CHATS_V1
+  const directChatCreateMatch=pathname.match(/^\/api\/chats\/direct\/(\d+)$/);
+  if(directChatCreateMatch&&method==='POST'){
+    requireAuth(user);checkRateLimit(req,'direct-chat-create',30,60*60_000);
+    const recipientId=Number(directChatCreateMatch[1]);
+    if(!Number.isSafeInteger(recipientId)||recipientId<1)return sendJson(res,400,{error:'Некорректный пользователь.'});
+    if(recipientId===Number(user.id))return sendJson(res,400,{error:'Нельзя начать переписку с самим собой.'});
+    const recipient=db.prepare('SELECT id,display_name FROM users WHERE id=?').get(recipientId);
+    if(!recipient)return sendJson(res,404,{error:'Пользователь не найден.'});
+    const first=Math.min(Number(user.id),recipientId),second=Math.max(Number(user.id),recipientId);
+    let chat=db.prepare("SELECT id,request_status,requester_user_id FROM chats WHERE chat_type='direct' AND participant_a_id=? AND participant_b_id=?").get(first,second);
+    if(!chat){
+      const id=chatId(),now=Date.now();
+      db.prepare("INSERT OR IGNORE INTO chats(id,kind,owner_user_id,storage_bytes,created_at,updated_at,chat_type,participant_a_id,participant_b_id,requester_user_id,request_status) VALUES(?,'support',?,0,?,?,'direct',?,?,?,'pending')")
+        .run(id,user.id,now,now,first,second,user.id);
+      chat=db.prepare("SELECT id,request_status,requester_user_id FROM chats WHERE chat_type='direct' AND participant_a_id=? AND participant_b_id=?").get(first,second);
+    }
+    const messageCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(chat.id).count);
+    const requestStatus=String(chat.request_status||'pending');
+    if(requestStatus==='declined'&&Number(chat.requester_user_id)===Number(user.id))return sendJson(res,403,{error:'Пользователь отклонил запрос на переписку.'});
+    return sendJson(res,200,{ok:true,chatId:chat.id,requestStatus,requesterId:Number(chat.requester_user_id),hasMessages:messageCount>0});
+  }
   if(pathname==='/api/chats'&&method==='GET'){
     requireAuth(user);checkRateLimit(req,'chats-list',60,60000);if(user.role!=='admin')ensureSupportChat(user.id);
+    const selectSql=`SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,
+      COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS support_name,
+      COALESCE(NULLIF(buyer.display_name,''),'Покупатель #'||o.user_id) AS buyer_name,
+      COALESCE(NULLIF(seller.display_name,''),'Продавец') AS seller_name,
+      buyer_avatar.updated_at AS buyer_avatar_updated_at,seller_avatar.updated_at AS seller_avatar_updated_at,
+      participant_a.display_name AS participant_a_name,participant_b.display_name AS participant_b_name,
+      participant_a_avatar.updated_at AS participant_a_avatar_updated_at,participant_b_avatar.updated_at AS participant_b_avatar_updated_at,
+      (SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+      (SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at
+      FROM chats c LEFT JOIN orders o ON o.id=c.order_id
+      LEFT JOIN users u ON u.id=c.owner_user_id LEFT JOIN users buyer ON buyer.id=o.user_id
+      LEFT JOIN users seller ON seller.id=json_extract(o.data,'$.sellerId')
+      LEFT JOIN user_avatars buyer_avatar ON buyer_avatar.user_id=buyer.id
+      LEFT JOIN user_avatars seller_avatar ON seller_avatar.user_id=seller.id
+      LEFT JOIN users participant_a ON participant_a.id=c.participant_a_id
+      LEFT JOIN users participant_b ON participant_b.id=c.participant_b_id
+      LEFT JOIN user_avatars participant_a_avatar ON participant_a_avatar.user_id=participant_a.id
+      LEFT JOIN user_avatars participant_b_avatar ON participant_b_avatar.user_id=participant_b.id`;
     let rows;
-    if(user.role==='admin'&&Number(user.id)===OWNER_USER_ID)rows=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS support_name,COALESCE(NULLIF(buyer.display_name,''),'Покупатель #'||o.user_id) AS buyer_name,COALESCE(NULLIF(seller.display_name,''),'Продавец') AS seller_name,(SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,(SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at FROM chats c LEFT JOIN orders o ON o.id=c.order_id LEFT JOIN users u ON u.id=c.owner_user_id LEFT JOIN users buyer ON buyer.id=o.user_id LEFT JOIN users seller ON seller.id=json_extract(o.data,'$.sellerId') WHERE c.kind<>'support' OR EXISTS (SELECT 1 FROM chat_messages support_message WHERE support_message.chat_id=c.id AND support_message.sender_user_id=c.owner_user_id) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all();
-    else rows=db.prepare("SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS support_name,COALESCE(NULLIF(buyer.display_name,''),'Покупатель #'||o.user_id) AS buyer_name,COALESCE(NULLIF(seller.display_name,''),'Продавец') AS seller_name,(SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,(SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at FROM chats c LEFT JOIN orders o ON o.id=c.order_id LEFT JOIN users u ON u.id=c.owner_user_id LEFT JOIN users buyer ON buyer.id=o.user_id LEFT JOIN users seller ON seller.id=json_extract(o.data,'$.sellerId') WHERE (c.kind='support' AND c.owner_user_id=?) OR (o.user_id=? OR json_extract(o.data,'$.sellerId')=?) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all(user.id,user.id,user.id);
+    if(user.role==='admin'&&Number(user.id)===OWNER_USER_ID){
+      rows=db.prepare(selectSql+" WHERE (c.chat_type='direct' AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) OR c.chat_type='order' OR EXISTS (SELECT 1 FROM chat_messages support_message WHERE support_message.chat_id=c.id AND support_message.sender_user_id=c.owner_user_id) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all(user.id);
+      rows=rows.filter(row=>row.chat_type!=='direct'||Number(row.participant_a_id)===Number(user.id)||Number(row.participant_b_id)===Number(user.id));
+    }else{
+      rows=db.prepare(selectSql+" WHERE (c.chat_type='support' AND c.owner_user_id=?) OR (c.chat_type='order' AND (o.user_id=? OR json_extract(o.data,'$.sellerId')=?)) OR (c.chat_type='direct' AND (c.participant_a_id=? OR c.participant_b_id=?) AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC")
+        .all(user.id,user.id,user.id,user.id,user.id,user.id);
+    }
     const chats=rows.map(row=>{
       const order=row.order_data?JSON.parse(row.order_data):null;
       const readAt=Number(db.prepare('SELECT last_read_at FROM chat_reads WHERE chat_id=? AND user_id=?').get(row.id,user.id)?.last_read_at||0);
       const unreadMessages=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=? AND sender_user_id<>? AND created_at>?').get(row.id,user.id,readAt).count);
       const unreadCount=unreadMessages>0?1:0;
-      const title=row.kind==='support'?(user.role==='admin'?'Обращения':'Поддержка'):(String(row.custom_title||'').trim()||(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#'));
-      return {id:row.id,kind:row.kind,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
+      const direct=row.chat_type==='direct';
+      const peerIsA=Number(row.participant_a_id)===Number(user.id);
+      const peerUserId=direct?(peerIsA?Number(row.participant_b_id):Number(row.participant_a_id))
+        :row.chat_type==='support'?(user.role==='admin'?Number(row.owner_user_id):OWNER_USER_ID)
+        :(Number(row.buyer_id)===Number(user.id)?Number(order?.sellerId||0):Number(row.buyer_id||0));
+      const peerName=direct?String((peerIsA?row.participant_b_name:row.participant_a_name)||'Пользователь')
+        :row.chat_type==='support'?(user.role==='admin'?row.support_name:'Поддержка')
+        :(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name);
+      const peerAvatarUpdatedAt=direct?(peerIsA?row.participant_b_avatar_updated_at:row.participant_a_avatar_updated_at)
+        :row.chat_type==='support'?(user.role==='admin'?db.prepare('SELECT updated_at FROM user_avatars WHERE user_id=?').get(row.owner_user_id)?.updated_at:null)
+        :(Number(row.buyer_id)===Number(user.id)?row.seller_avatar_updated_at:row.buyer_avatar_updated_at);
+      const title=direct?String(peerName||'Пользователь')
+        :row.chat_type==='support'?(user.role==='admin'?'Обращение · '+String(peerName||'пользователь'):'Поддержка')
+        :(String(row.custom_title||'').trim()||(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#'));
+      return {id:row.id,kind:row.kind,chatType:row.chat_type,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
         storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
-        canWrite:row.kind==='support'||(order?.escrowStatus==='funded'&&order?.status==='paid'),locked:row.kind==='order'&&order?.escrowStatus!=='funded'&&order?.escrowStatus!=='released',
-        peerName:row.kind==='support'?(user.role==='admin'?row.support_name:''):(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name),
+        requestStatus:row.request_status||'accepted',requesterId:Number(row.requester_user_id||0),isRequestRecipient:direct&&Number(row.requester_user_id)!==Number(user.id),
+        canAcceptRequest:direct&&row.request_status==='pending'&&Number(row.requester_user_id)!==Number(user.id),
+        canWrite:direct?(row.request_status==='accepted'||(row.request_status==='pending'&&Number(row.requester_user_id)===Number(user.id)&&unreadMessages>=0&&Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(row.id).count)===0))
+          :row.chat_type==='support'||(order?.escrowStatus==='funded'&&order?.status==='paid'),
+        locked:row.chat_type==='order'&&order?.escrowStatus!=='funded'&&order?.escrowStatus!=='released',
+        peerName,peerUserId:peerUserId||null,
+        peerAvatarUrl:row.chat_type==='support'&&Number(peerUserId)===OWNER_USER_ID?'/assets/support-avatar.svg':peerAvatarUpdatedAt&&peerUserId?'/api/profiles/'+peerUserId+'/avatar?v='+Number(peerAvatarUpdatedAt):'',
         tonAmount:order?.tonAmount||null,memo:order?.memo||'',walletAddress:order?.wallet||'',isBuyer:Boolean(order&&Number(row.buyer_id)===Number(user.id))};
     });
     const unreadTotal=chats.reduce((sum,c)=>sum+c.unreadCount,0),pendingWithdrawals=user.role==='admin'?Number(db.prepare("SELECT COUNT(*) AS count FROM withdrawal_requests WHERE status='pending'").get().count):0;
     return sendJson(res,200,{chats,unreadTotal,pendingWithdrawals});
   }
   const chatMessagesMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/messages$/i);
+  const directChatActionMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/(accept|decline)$/i);
+  if(directChatActionMatch&&method==='POST'){
+    requireAuth(user);const access=getChatAccess(directChatActionMatch[1],user);
+    if(!access||!access.isDirect)return sendJson(res,404,{error:'Запрос на переписку не найден.'});
+    if(access.row.request_status!=='pending')return sendJson(res,409,{error:'Запрос уже обработан.'});
+    if(Number(access.row.requester_user_id)===Number(user.id))return sendJson(res,403,{error:'Запрос может принять только получатель.'});
+    const firstMessageCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(access.row.id).count);
+    if(!firstMessageCount)return sendJson(res,409,{error:'Сначала дождитесь первого сообщения.'});
+    const accepted=directChatActionMatch[2].toLowerCase()==='accept';
+    db.prepare('UPDATE chats SET request_status=?,updated_at=? WHERE id=? AND request_status=\'pending\'')
+      .run(accepted?'accepted':'declined',Date.now(),access.row.id);
+    return sendJson(res,200,{ok:true,requestStatus:accepted?'accepted':'declined'});
+  }
   if(chatMessagesMatch&&method==='GET'){
     requireAuth(user);const access=getChatAccess(chatMessagesMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
     if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,type:access.order.type,productTitle:access.order.productTitle,status:access.order.status,escrowStatus:access.order.escrowStatus,rubAmount:access.order.rubAmount,commissionRateBps:access.order.commissionRateBps,commissionAmount:access.order.commissionAmount,sellerNetAmount:access.order.sellerNetAmount,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
-    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
+    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name,(SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
     const messages=rows.map(m=>{
-      const supportUser=access.row.kind==='support'&&Number(m.senderUserId)!==OWNER_USER_ID,profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
-      const senderName=access.row.kind==='support'&&access.isOwner&&supportUser?'['+profile+']':Number(m.senderUserId)===OWNER_USER_ID?'Поддержка':profile;
+      const supportUser=access.row.chat_type==='support'&&Number(m.senderUserId)!==OWNER_USER_ID;
+      const profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
+      const senderName=access.row.chat_type==='support'&&Number(m.senderUserId)===OWNER_USER_ID?'Поддержка':profile;
+      const senderAvatarUrl=access.row.chat_type==='support'&&Number(m.senderUserId)===OWNER_USER_ID
+        ?'/assets/support-avatar.svg':m.avatarUpdatedAt?'/api/profiles/'+Number(m.senderUserId)+'/avatar?v='+Number(m.avatarUpdatedAt):'';
       const attachments=db.prepare('SELECT id,file_name AS name,mime_type AS type,size_bytes AS sizeBytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(m.id).map(f=>({...f,url:'/api/chat-attachments/'+f.id}));
       const isMine=Number(m.senderUserId)===Number(user.id);
-      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderName,isMine,canEdit:isMine&&access.canWrite,canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
+      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderProfileId:Number(m.senderUserId),senderName,senderAvatarUrl,isMine,canEdit:isMine&&access.canWrite,canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
     });
     db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
-    return sendJson(res,200,{messages,locked:false,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
+    const direct=access.isDirect;
+    const peerUserId=direct
+      ?(Number(access.row.participant_a_id)===Number(user.id)?Number(access.row.participant_b_id):Number(access.row.participant_a_id))
+      :access.row.chat_type==='support'
+        ?(Number(user.id)===OWNER_USER_ID?Number(access.row.owner_user_id):OWNER_USER_ID)
+        :(access.isBuyer?Number(access.order?.sellerId||0):Number(access.row.buyer_id||0));
+    const peer=peerUserId?db.prepare("SELECT u.display_name,(SELECT updated_at FROM user_avatars a WHERE a.user_id=u.id) AS avatarUpdatedAt FROM users u WHERE u.id=?").get(peerUserId):null;
+    const isSupportAccount=access.row.chat_type==='support'&&peerUserId===OWNER_USER_ID;
+    const peerName=isSupportAccount?'Поддержка':String(peer?.display_name||'').trim()||'Пользователь #'+peerUserId;
+    const peerAvatarUrl=isSupportAccount?'/assets/support-avatar.svg':peer?.avatarUpdatedAt?'/api/profiles/'+peerUserId+'/avatar?v='+Number(peer.avatarUpdatedAt):'';
+    const chatInfo=direct
+      ?{chatType:'direct',requestStatus:access.row.request_status,requesterId:Number(access.row.requester_user_id),isRequestRecipient:Number(access.row.requester_user_id)!==Number(user.id),peerUserId,peerName,peerAvatarUrl}
+      :{chatType:access.row.chat_type||access.row.kind,requestStatus:'accepted',peerUserId,peerName,peerAvatarUrl};
+    return sendJson(res,200,{messages,locked:false,chat:chatInfo,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
   }
   if(chatMessagesMatch&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'chat-send-'+chatMessagesMatch[1],40,60000);const access=getChatAccess(chatMessagesMatch[1],user);
-    if(!access)return sendJson(res,404,{error:'Чат не найден'});if(!access.canWrite)return sendJson(res,423,{error:'Переписка откроется после подтверждения оплаты и заморозки средств.'});
+    if(!access)return sendJson(res,404,{error:'Чат не найден'});if(!access.canWrite)return sendJson(res,423,{error:'Переписка откроется после подтверждения запроса получателем.'});
+    if(access.isDirect&&access.row.request_status==='pending'){
+      const existingCount=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(access.row.id).count);
+      if(Number(access.row.requester_user_id)!==Number(user.id)||existingCount>0)return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
+    }
     if(access.row.kind==='order'&&access.order?.escrowStatus!=='funded')return sendJson(res,423,{error:'Эскроу уже завершён или пока не оплачен.'});
     const body=await readBody(req,14*1024*1024),messageText=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000),rawFiles=Array.isArray(body.attachments)?body.attachments:[];
     if(!messageText&&!rawFiles.length)return sendJson(res,400,{error:'Напишите сообщение или прикрепите файл.'});if(rawFiles.length>8)return sendJson(res,400,{error:'За одно сообщение можно отправить не более 8 файлов.'});
@@ -4861,6 +5020,13 @@ async function routeApi(req, res, url) {
     if(incomingBytes>9*1024*1024)return sendJson(res,413,{error:'Одно сообщение не должно превышать 9 МБ.'});
     db.exec('BEGIN IMMEDIATE');
     try{
+      if(access.isDirect&&access.row.request_status==='pending'){
+        const currentMessages=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(access.row.id).count);
+        if(Number(access.row.requester_user_id)!==Number(user.id)||currentMessages>0){
+          db.exec('ROLLBACK');
+          return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
+        }
+      }
       const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
       if(Number(current.storage_bytes)+incomingBytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ. История не будет удаляться автоматически.'});}
       const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at) VALUES(?,?,?,?)').run(access.row.id,user.id,messageText,now);
