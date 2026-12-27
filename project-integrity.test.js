@@ -207,7 +207,8 @@ test('Railway health checks bypass browser proof but still verify SQLite readine
   assert.ok(routeStart >= 0 && deviceGuard > routeStart && healthRoute > deviceGuard, 'health route must be within API routing');
   assert.match(server.slice(routeStart, deviceGuard), /pathname === '\/api\/health'/,
     'health route must be exempt from browser device-proof middleware');
-  assert.match(server.slice(healthRoute, healthRoute + 500), /SELECT 1 AS ok[sS]*?sendJson(res, 200/,
+  const healthHandler = server.slice(healthRoute, healthRoute + 500);
+  assert.ok(healthHandler.includes('SELECT 1 AS ok') && healthHandler.includes('sendJson(res, 200'),
     'health check must only return 200 when SQLite is ready');
 });
 
