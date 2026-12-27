@@ -30,6 +30,12 @@ let selectedCatalogCategories = new Set();
 let selectedCatalogBrands = new Set();
 let currentAiTier = 'all';
 let searchQuery = '';
+let profileSearchQuery = '';
+let catalogSearchMode = 'products';
+let profileSearchRequestId = 0;
+let currentPublicProfileId = 0;
+let currentPublicProfile = null;
+let accountWishlists = [];
 let isAdmin = false;
 let editingId = null;
 let settings = { tonAddress: DEFAULT_TON_ADDRESS, contactLinks: [], depositWallets: [] };
@@ -279,6 +285,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupNavigation();
   setupFilters();
   setupSearch();
+  setupPublicProfiles();
   setupAdmin();
   loadSidebarAds();
   if (isAdmin) { loadAdminAds(); loadAdminFinance(); }
@@ -693,14 +700,23 @@ function renderProducts() {
         <div class='product-meta-row'>
           <div class='product-meta-info'>
         <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') + (p.priceTon > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>TON</span>' : '') : (p.special === 'stars' || p.special === 'premium') ? getSpecialListingPriceMarkup(p) : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon > 0 ? formatListingGram(p.priceTon) + ' <span>TON</span> · ' : '') + (p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу')}</div>
-            <div class='product-seller'>Продавец: <strong>${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong></div>
+            <div class='product-seller'>Продавец: <button type="button" class="product-seller-profile-link" data-open-public-profile="${Number(p.sellerId) || 0}">${escapeHtml(p.sellerLabel || 'Новый продавец')}</button>${Number(p.sellerRating) > 0 ? '<span class="product-seller-rating">' + renderRatingStars(p.sellerRating) + '<strong>' + Number(p.sellerRating).toFixed(2) + '</strong></span>' : ''}</div>
           </div>
           <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
         </div>
       </div>
     </div>
   `).join('');
-  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', () => openProductModal(parseInt(card.dataset.id))));
+  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', event => {
+    const profileTrigger = event.target.closest('[data-open-public-profile]');
+    if (profileTrigger) {
+      event.stopPropagation();
+      const sellerId = Number(profileTrigger.getAttribute('data-open-public-profile'));
+      if (sellerId > 0) openPublicProfile(sellerId);
+      return;
+    }
+    openProductModal(parseInt(card.dataset.id));
+  }));
 }
 function getCategoryName(cat) {
   const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
@@ -1146,6 +1162,7 @@ function setAccountTab(tab) {
   });
   activeAccountTab = tab;
   if (tab === 'listings' && currentUser) loadSellerWorkspace();
+  if (tab === 'notifications' && currentUser) loadMarketplaceNotifications();
 }
 
 function setupAccount() {
@@ -1254,6 +1271,16 @@ function setupAccount() {
   document.getElementById('accountLogoutBtn')?.addEventListener('click', logout);
   document.getElementById('accountPasswordChangeBtn')?.addEventListener('click', changeAccountPassword);
   document.getElementById('accountProfileSaveBtn')?.addEventListener('click', saveAccountProfile);
+  document.getElementById('accountPublicProfileOpenBtn')?.addEventListener('click', () => { if (currentUser?.id) openPublicProfile(currentUser.id); });
+  document.getElementById('accountAvatarFile')?.addEventListener('change', uploadAccountAvatar);
+  document.getElementById('accountAvatarRemoveBtn')?.addEventListener('click', removeAccountAvatar);
+  document.getElementById('accountContactLinkAddBtn')?.addEventListener('click', () => addAccountContactLinkRow());
+  document.getElementById('accountContactLinksEditor')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-contact-remove]');
+    if (button) button.closest('[data-profile-contact-row]')?.remove();
+  });
+  document.getElementById('marketNotificationsList')?.addEventListener('click', handleMarketplaceNotificationClick);
+  document.getElementById('marketNotificationsReadAllBtn')?.addEventListener('click', markMarketplaceNotificationsRead);
   document.getElementById('accountDataExportBtn')?.addEventListener('click', exportAccountData);
   document.getElementById('accountPrimaryEmailRequestBtn')?.addEventListener('click', () => requestAccountEmailChange('primary'));
   document.getElementById('accountBackupEmailRequestBtn')?.addEventListener('click', () => requestAccountEmailChange('backup'));
@@ -1312,6 +1339,7 @@ function refreshAccountUI() {
     loadSecuritySessions();
     loadSecurityEvents();
     loadSecurityNotifications();
+    loadMarketplaceNotifications();
     loadAccountLoginLock();
     loadSessionRenewalStatus();
     loadTotpStatus();
@@ -1339,6 +1367,19 @@ function refreshAccountUI() {
     const profileBio = document.getElementById('accountProfileBio');
     if (profileName) profileName.value = '';
     if (profileBio) profileBio.value = '';
+    const avatarPreview = document.getElementById('accountAvatarPreview');
+    if (avatarPreview) { avatarPreview.removeAttribute('src'); avatarPreview.hidden = true; }
+    renderAccountContactLinksEditor([]);
+    accountWishlists = [];
+    renderAccountWishlists();
+    const publicFinanceToggle = document.getElementById('accountPublicFinance');
+    if (publicFinanceToggle) publicFinanceToggle.checked = false;
+    const marketList = document.getElementById('marketNotificationsList');
+    const marketStatus = document.getElementById('marketNotificationsStatus');
+    const marketBadge = document.getElementById('marketNotificationsBadge');
+    if (marketList) marketList.innerHTML = '';
+    if (marketStatus) marketStatus.textContent = 'Войдите в аккаунт, чтобы получать уведомления.';
+    if (marketBadge) marketBadge.hidden = true;
     ['accountPrimaryEmailNew','accountBackupEmailNew','accountEmailChangePassword','accountEmailChangeTotp'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
     const emailPending = document.getElementById('accountEmailPending'); if (emailPending) emailPending.textContent = 'Нет ожидающих запросов.';
   }
@@ -1368,6 +1409,15 @@ async function loadAccountProfile() {
     const profile = await apiRequest('/api/auth/profile');
     nameInput.value = String(profile.displayName || '');
     bioInput.value = String(profile.bio || '');
+    const publicFinanceToggle = document.getElementById('accountPublicFinance');
+    if (publicFinanceToggle) publicFinanceToggle.checked = Boolean(profile.showPublicFinance);
+    const avatarPreview = document.getElementById('accountAvatarPreview');
+    if (avatarPreview) {
+      if (profile.avatarUrl) { avatarPreview.src = profile.avatarUrl; avatarPreview.hidden = false; }
+      else { avatarPreview.removeAttribute('src'); avatarPreview.hidden = true; }
+    }
+    renderAccountContactLinksEditor(profile.contactLinks || []);
+    loadAccountWishlists();
     currentUser.displayName = String(profile.displayName || '');
     const displayNameLabel = document.getElementById('accountDisplayName');
     if (displayNameLabel) displayNameLabel.textContent = currentUser.displayName || 'Имя пользователя не указано';
@@ -1496,6 +1546,8 @@ async function saveAccountProfile() {
   const button = document.getElementById('accountProfileSaveBtn');
   const displayName = String(nameInput?.value || '').normalize('NFC').trim();
   const bio = String(bioInput?.value || '').trim();
+  const showPublicFinance = Boolean(document.getElementById('accountPublicFinance')?.checked);
+  const contactLinks = collectAccountContactLinks();
   if (displayName.length < 2 || displayName.length > 32) {
     showToast('Имя пользователя обязательно: от 2 до 32 символов.', 'error');
     nameInput?.focus();
@@ -1508,9 +1560,13 @@ async function saveAccountProfile() {
   }
   if (button) button.disabled = true;
   try {
+    await apiRequest('/api/auth/profile/contact-links', {
+      method: 'PUT',
+      body: JSON.stringify({ links: contactLinks })
+    });
     const result = await apiRequest('/api/auth/profile', {
       method: 'PUT',
-      body: JSON.stringify({ displayName, bio })
+      body: JSON.stringify({ displayName, bio, showPublicFinance })
     });
     if (nameInput) nameInput.value = result.displayName || '';
     if (bioInput) bioInput.value = result.bio || '';
@@ -5027,14 +5083,534 @@ function setupFilters() {
 function setupSearch() {
   const input = document.getElementById('searchInput');
   let timeout;
+  document.querySelectorAll('[data-search-mode]').forEach(button => {
+    button.addEventListener('click', () => setCatalogSearchMode(button.getAttribute('data-search-mode')));
+  });
+  if (!input) return;
   input.addEventListener('input', () => {
     clearTimeout(timeout);
     timeout = setTimeout(() => {
-      searchQuery = input.value.trim();
-      renderProducts();
+      if (catalogSearchMode === 'profiles') {
+        profileSearchQuery = input.value.trim();
+        loadPublicProfileSearch(profileSearchQuery);
+      } else {
+        searchQuery = input.value.trim();
+        renderProducts();
+      }
     }, 250);
   });
 }
+function formatPublicProfileDate(value) {
+  const date = new Date(Number(value) || 0);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+function renderRatingStars(value) {
+  const rating = Math.max(0, Math.min(5, Number(value) || 0));
+  const stars = Array.from({ length: 5 }, (_, index) => {
+    const fill = Math.max(0, Math.min(1, rating - index)) * 100;
+    return '<span class="bm-star"><span class="bm-star-fill" style="width:' + fill.toFixed(2) + '%">★</span>★</span>';
+  }).join('');
+  return '<span class="bm-stars" role="img" aria-label="Рейтинг ' + rating.toFixed(2) + ' из 5">' + stars + '</span>';
+}
+function setCatalogSearchMode(mode) {
+  const nextMode = mode === 'profiles' ? 'profiles' : 'products';
+  const input = document.getElementById('searchInput');
+  if (input) {
+    if (catalogSearchMode === 'products') searchQuery = input.value.trim();
+    else profileSearchQuery = input.value.trim();
+  }
+  catalogSearchMode = nextMode;
+  document.querySelectorAll('[data-search-mode]').forEach(button => {
+    const active = button.getAttribute('data-search-mode') === nextMode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  const productElements = document.querySelectorAll('.filters, .filter-help, #aiTariffFilters, #productsGrid, #emptyState');
+  productElements.forEach(element => { element.hidden = nextMode !== 'products'; });
+  const profileGrid = document.getElementById('profileSearchResults');
+  if (profileGrid) profileGrid.hidden = nextMode !== 'profiles';
+  if (input) {
+    input.value = nextMode === 'products' ? searchQuery : profileSearchQuery;
+    input.placeholder = nextMode === 'products' ? 'Поиск товаров и сервисов...' : 'Поиск продавцов по имени или ID...';
+    input.setAttribute('aria-label', input.placeholder);
+  }
+  if (nextMode === 'products') renderProducts();
+  else loadPublicProfileSearch(profileSearchQuery);
+}
+function renderPublicProfileSearchResults(profiles) {
+  const grid = document.getElementById('profileSearchResults');
+  if (!grid) return;
+  if (!profiles.length) {
+    grid.innerHTML = '<div class="profile-search-empty">Профили не найдены. Проверьте имя или ID пользователя.</div>';
+    return;
+  }
+  grid.innerHTML = profiles.map(profile => {
+    const avatar = profile.avatarUrl
+      ? '<img class="profile-search-avatar" src="' + escapeHtml(profile.avatarUrl) + '" alt="" loading="lazy">'
+      : '<span class="profile-search-avatar profile-search-avatar--empty" aria-hidden="true">◉</span>';
+    const rating = Number(profile.rating) > 0
+      ? renderRatingStars(profile.rating) + '<strong class="profile-search-rating-number">' + Number(profile.rating).toFixed(2) + '</strong>'
+      : '<span class="profile-search-no-rating">Нет оценок</span>';
+    return '<button type="button" class="profile-search-card" data-open-public-profile="' + Number(profile.id) + '">' +
+      avatar + '<span class="profile-search-card-content"><strong>' + escapeHtml(profile.displayName) + '</strong>' +
+      '<span class="profile-search-card-meta">' + escapeHtml(profile.sellerLevelLabel || 'Продавец') + ' · ' + Number(profile.salesCount || 0) + ' продаж</span>' +
+      '<span class="profile-search-card-rating">' + rating + '</span>' +
+      (profile.bio ? '<span class="profile-search-card-bio">' + escapeHtml(profile.bio) + '</span>' : '') +
+      '</span><span class="profile-search-card-arrow" aria-hidden="true">›</span></button>';
+  }).join('');
+}
+async function loadPublicProfileSearch(query) {
+  const grid = document.getElementById('profileSearchResults');
+  if (!grid || catalogSearchMode !== 'profiles') return;
+  const requestId = ++profileSearchRequestId;
+  grid.innerHTML = '<div class="profile-search-empty">Ищем профили…</div>';
+  try {
+    const data = await apiRequest('/api/profiles?q=' + encodeURIComponent(String(query || '').trim()) + '&limit=24');
+    if (requestId !== profileSearchRequestId || catalogSearchMode !== 'profiles') return;
+    renderPublicProfileSearchResults(Array.isArray(data.profiles) ? data.profiles : []);
+  } catch (error) {
+    if (requestId !== profileSearchRequestId) return;
+    grid.innerHTML = '<div class="profile-search-empty">' + escapeHtml(error.message || 'Не удалось загрузить профили.') + '</div>';
+  }
+}
+function setPublicProfileTab(tab) {
+  const allowed = ['products', 'reviews', 'wishlist', 'contacts'];
+  const selected = allowed.includes(tab) ? tab : 'products';
+  document.querySelectorAll('[data-public-profile-tab]').forEach(button => {
+    const active = button.getAttribute('data-public-profile-tab') === selected;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-public-profile-panel]').forEach(panel => {
+    panel.hidden = panel.getAttribute('data-public-profile-panel') !== selected;
+  });
+}
+function renderPublicProfileContent(profile) {
+  const content = document.getElementById('publicProfileContent');
+  const status = document.getElementById('publicProfileStatus');
+  if (!content || !status) return;
+  content.hidden = false;
+  status.textContent = '';
+  const avatar = document.getElementById('publicProfileAvatar');
+  if (avatar) {
+    if (profile.avatarUrl) {
+      avatar.src = profile.avatarUrl;
+      avatar.hidden = false;
+      avatar.onerror = () => { avatar.hidden = true; };
+    } else {
+      avatar.removeAttribute('src');
+      avatar.hidden = true;
+    }
+  }
+  const name = document.getElementById('publicProfileName');
+  if (name) name.textContent = profile.displayName || 'Пользователь';
+  const rating = document.getElementById('publicProfileRating');
+  if (rating) {
+    const numericRating = Number(profile.rating) || 0;
+    rating.innerHTML = renderRatingStars(numericRating) + '<strong>' + (numericRating > 0 ? numericRating.toFixed(2) : 'Нет оценок') +
+      '</strong><span> · ' + Number(profile.reviewCount || 0) + ' отзывов</span><span class="public-profile-level">' + escapeHtml(profile.sellerLevelLabel || 'Продавец') + '</span>';
+  }
+  const bio = document.getElementById('publicProfileBio');
+  if (bio) bio.textContent = profile.bio || 'Пользователь пока ничего не рассказал о себе.';
+  const joined = document.getElementById('publicProfileJoined');
+  if (joined) joined.textContent = 'На маркете с ' + formatPublicProfileDate(profile.createdAt) + ' · ' + String(profile.accountId || '');
+  const stats = document.getElementById('publicProfileStats');
+  if (stats) {
+    const cells = [
+      ['Продано', String(Number(profile.salesCount || 0))],
+      ['Подписчиков', String(Number(profile.followerCount || 0))]
+    ];
+    if (profile.publicFinancials) {
+      cells.push(['Баланс', String(profile.balanceUsd || '$0.00')]);
+      cells.push(['Оборот', formatPrice(profile.turnoverRub || 0) + ' ₽']);
+    }
+    stats.innerHTML = cells.map(item => '<div class="public-profile-stat"><span>' + escapeHtml(item[0]) + '</span><strong>' + escapeHtml(item[1]) + '</strong></div>').join('');
+  }
+  const followButton = document.getElementById('publicProfileFollowBtn');
+  const bellButton = document.getElementById('publicProfileBellBtn');
+  if (followButton) {
+    followButton.hidden = Boolean(profile.isOwnProfile);
+    followButton.disabled = !currentUser;
+    followButton.textContent = !currentUser ? 'Войдите, чтобы подписаться' : (profile.following ? 'Вы подписаны · Отписаться' : 'Подписаться');
+  }
+  if (bellButton) {
+    bellButton.hidden = Boolean(profile.isOwnProfile || !profile.following);
+    bellButton.setAttribute('aria-pressed', String(Boolean(profile.notificationsEnabled)));
+    bellButton.textContent = profile.notificationsEnabled ? '🔔 Уведомления включены' : '♧ Уведомления выключены';
+  }
+  const productsPanel = document.getElementById('publicProfileProductsPanel');
+  if (productsPanel) {
+    const list = Array.isArray(profile.products) ? profile.products : [];
+    productsPanel.innerHTML = list.length ? '<div class="public-profile-products-grid">' + list.map(product =>
+      '<button type="button" class="public-profile-product-card" data-profile-product="' + Number(product.id) + '">' +
+      '<span class="public-profile-product-image">' + getProductImageMarkup(product) + '</span>' +
+      '<strong>' + escapeHtml(product.title || product.serviceTitle || 'Товар') + '</strong>' +
+      '<span class="public-profile-product-price">' + (product.category === 'ai' && String(product.aiTariff || '').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(product.price || 0) + ' ₽') + '</span></button>'
+    ).join('') + '</div>' : '<div class="profile-search-empty">У пользователя пока нет активных объявлений.</div>';
+  }
+  const reviewsPanel = document.getElementById('publicProfileReviewsPanel');
+  if (reviewsPanel) {
+    const reviews = Array.isArray(profile.reviews) ? profile.reviews : [];
+    reviewsPanel.innerHTML = reviews.length ? reviews.map(review => {
+      const media = (review.attachments || []).map(file => file.type && file.type.startsWith('image/')
+        ? '<a href="' + escapeHtml(file.url) + '" target="_blank" rel="noopener noreferrer"><img class="public-profile-review-image" src="' + escapeHtml(file.url) + '" alt="' + escapeHtml(file.name || 'Вложение отзыва') + '" loading="lazy"></a>'
+        : '<a class="public-profile-review-file" href="' + escapeHtml(file.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(file.name || 'Открыть вложение') + '</a>').join('');
+      return '<article class="public-profile-review"><div class="public-profile-review-heading"><strong>' + escapeHtml(review.reviewerName || 'Покупатель') + '</strong>' +
+        '<span>' + renderRatingStars(review.rating) + '</span></div><div class="public-profile-review-product">Товар: ' + escapeHtml(review.productTitle || 'Товар') + '</div>' +
+        (review.body ? '<p>' + escapeHtml(review.body) + '</p>' : '') + (media ? '<div class="public-profile-review-media">' + media + '</div>' : '') +
+        '<time>' + formatPublicProfileDate(review.createdAt) + '</time></article>';
+    }).join('') : '<div class="profile-search-empty">У продавца пока нет отзывов.</div>';
+  }
+  const wishlistPanel = document.getElementById('publicProfileWishlistPanel');
+  if (wishlistPanel) {
+    const lists = Array.isArray(profile.wishlists) ? profile.wishlists : [];
+    const wishCards = list => (list.wishes || []).map(wish => {
+      const price = wish.price ? escapeHtml(wish.price + ' ' + wish.currency) : 'Цена не указана';
+      const image = wish.imageUrl ? '<img class="public-wish-image" src="' + escapeHtml(wish.imageUrl) + '" alt="' + escapeHtml(wish.title) + '" loading="lazy">' : '<span class="public-wish-image public-wish-image--empty" aria-hidden="true">♡</span>';
+      const reserveStatus = wish.reservationStatus || 'free';
+      let badge = '';
+      let action = '';
+      if (!profile.isOwnProfile) {
+        if (reserveStatus === 'reserved_by_other') {
+          badge = '<span class="public-wish-reserved">Уже забронировано</span>';
+        } else if (reserveStatus === 'reserved_by_me') {
+          badge = '<span class="public-wish-reserved public-wish-reserved--mine">Вы забронировали</span>';
+          action = '<button type="button" class="btn btn-outline public-wish-reserve-button" data-wish-reserve="' + Number(wish.id) + '" data-reserved="true">Отменить бронь</button>';
+        } else {
+          action = '<button type="button" class="btn btn-outline public-wish-reserve-button" data-wish-reserve="' + Number(wish.id) + '" data-reserved="false">' + (currentUser ? 'Я подарю' : 'Войдите, чтобы забронировать') + '</button>';
+        }
+      }
+      return '<article class="public-wish-card">' + image +
+        '<div class="public-wish-copy"><strong>' + escapeHtml(wish.title || 'Желание') + '</strong>' +
+        (wish.description ? '<p>' + escapeHtml(wish.description) + '</p>' : '') +
+        '<span class="public-wish-price">' + price + '</span>' +
+        (wish.productUrl ? '<a href="' + escapeHtml(wish.productUrl) + '" target="_blank" rel="noopener noreferrer">Посмотреть товар ↗</a>' : '') +
+        badge + action + '</div></article>';
+    }).join('');
+    wishlistPanel.innerHTML = lists.length ? lists.map(list =>
+      '<section class="public-wishlist-list"><div class="public-wishlist-heading"><div><h3>' + escapeHtml(list.title) + '</h3>' +
+      (list.description ? '<p>' + escapeHtml(list.description) + '</p>' : '') + '</div>' +
+      (profile.isOwnProfile && Number(list.reservedCount || 0) > 0 ? '<span class="public-wishlist-reserved-count">Забронировано желаний: ' + Number(list.reservedCount) + '</span>' : '') +
+      '</div>' + (list.wishes?.length ? '<div class="public-wishes-grid">' + wishCards(list) + '</div>' : '<div class="profile-search-empty">В этом списке пока нет желаний.</div>') +
+      '</section>'
+    ).join('') : '<div class="profile-search-empty">' + (profile.isOwnProfile ? 'У вас пока нет списков желаемого. Создайте их в настройках своего профиля.' : 'Пользователь пока не добавил публичные желания.') + '</div>';
+  }
+  const contactsPanel = document.getElementById('publicProfileContactsPanel');
+  if (contactsPanel) {
+    const links = Array.isArray(profile.contactLinks) ? profile.contactLinks : [];
+    contactsPanel.innerHTML = links.length ? '<div class="public-profile-contact-grid">' + links.map(link =>
+      '<a class="public-profile-contact-link" href="' + escapeHtml(link.url) + '" target="_blank" rel="noopener noreferrer">' +
+      (link.purpose ? '<span class="public-profile-contact-purpose">' + escapeHtml(link.purpose) + '</span>' : '') +
+      '<strong>' + escapeHtml(link.label) + '</strong><span class="public-profile-contact-arrow" aria-hidden="true">↗</span></a>'
+    ).join('') + '</div>' : '<div class="profile-search-empty">Пользователь пока не добавил ссылки для связи.</div>';
+  }
+  setPublicProfileTab('products');
+}
+async function openPublicProfile(profileId) {
+  const id = Number(profileId);
+  if (!Number.isSafeInteger(id) || id < 1) return;
+  currentPublicProfileId = id;
+  currentPublicProfile = null;
+  navigateTo('public-profile');
+  const content = document.getElementById('publicProfileContent');
+  const status = document.getElementById('publicProfileStatus');
+  if (content) content.hidden = true;
+  if (status) status.textContent = 'Загружаем профиль…';
+  try {
+    const profile = await apiRequest('/api/profiles/' + id);
+    if (currentPublicProfileId !== id) return;
+    currentPublicProfile = profile;
+    renderPublicProfileContent(profile);
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить профиль.';
+  }
+}
+async function togglePublicProfileFollow() {
+  const profile = currentPublicProfile;
+  if (!profile || profile.isOwnProfile) return;
+  if (!currentUser) { navigateTo('account'); showToast('Войдите, чтобы подписываться на продавцов.', 'info'); return; }
+  const button = document.getElementById('publicProfileFollowBtn');
+  if (button) button.disabled = true;
+  try {
+    const result = await apiRequest('/api/profiles/' + profile.id + '/follow', { method: profile.following ? 'DELETE' : 'POST' });
+    profile.following = Boolean(result.following);
+    profile.notificationsEnabled = Boolean(result.notificationsEnabled);
+    profile.followerCount = Math.max(0, Number(profile.followerCount || 0) + (profile.following ? 1 : -1));
+    renderPublicProfileContent(profile);
+  } catch (error) { showToast(error.message || 'Не удалось изменить подписку.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function togglePublicProfileNotifications() {
+  const profile = currentPublicProfile;
+  if (!profile || !profile.following) return;
+  const button = document.getElementById('publicProfileBellBtn');
+  if (button) button.disabled = true;
+  try {
+    const enabled = !profile.notificationsEnabled;
+    await apiRequest('/api/profiles/' + profile.id + '/notifications', { method: 'PUT', body: JSON.stringify({ enabled }) });
+    profile.notificationsEnabled = enabled;
+    renderPublicProfileContent(profile);
+  } catch (error) { showToast(error.message || 'Не удалось изменить уведомления.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function loadAccountWishlists() {
+  const manager = document.getElementById('accountWishlistsManager');
+  if (!manager || !currentUser) return;
+  manager.innerHTML = '<span class="form-hint">Загружаем списки…</span>';
+  try {
+    const result = await apiRequest('/api/auth/wishlists');
+    accountWishlists = Array.isArray(result.wishlists) ? result.wishlists : [];
+    renderAccountWishlists();
+  } catch (error) {
+    manager.innerHTML = '<div class="profile-search-empty">' + escapeHtml(error.message || 'Не удалось загрузить списки.') + '</div>';
+  }
+}
+function formatWishlistPrice(wish) {
+  return wish.price ? String(wish.price) + ' ' + String(wish.currency || 'RUB') : 'Цена не указана';
+}
+function renderAccountWishlists() {
+  const manager = document.getElementById('accountWishlistsManager');
+  if (!manager) return;
+  manager.innerHTML = accountWishlists.length ? accountWishlists.map(list =>
+    '<section class="account-wishlist-card" data-account-wishlist="' + Number(list.id) + '">' +
+      '<div class="account-wishlist-heading"><div><strong>' + escapeHtml(list.title) + '</strong>' +
+      '<span class="account-wishlist-visibility">' + (list.visibility === 'private' ? 'Приватный' : 'Публичный') + '</span>' +
+      (list.description ? '<p>' + escapeHtml(list.description) + '</p>' : '') + '</div>' +
+      '<div class="account-wishlist-actions"><button type="button" class="btn btn-outline" data-wishlist-toggle="' + Number(list.id) + '">' + (list.visibility === 'private' ? 'Сделать публичным' : 'Скрыть список') + '</button>' +
+      '<button type="button" class="btn btn-outline" data-wishlist-delete="' + Number(list.id) + '">Удалить</button></div></div>' +
+      (list.wishes?.length ? '<div class="account-wishlist-items">' + list.wishes.map(wish =>
+        '<div class="account-wishlist-item">' +
+        (wish.imageUrl ? '<img src="' + escapeHtml(wish.imageUrl) + '" alt="" loading="lazy">' : '') +
+        '<div class="account-wishlist-item-copy"><strong>' + escapeHtml(wish.title) + '</strong>' +
+        '<span>' + escapeHtml(formatWishlistPrice(wish)) + '</span>' +
+        (wish.productUrl ? '<a href="' + escapeHtml(wish.productUrl) + '" target="_blank" rel="noopener noreferrer">Ссылка на товар ↗</a>' : '') +
+        '</div><button type="button" class="btn btn-outline" data-wish-delete="' + Number(wish.id) + '">Удалить</button></div>'
+      ).join('') + '</div>' : '<p class="form-hint">Добавьте первое желание в этот список.</p>') +
+      '<form class="account-wish-create-form" data-wish-create="' + Number(list.id) + '">' +
+        '<strong>Добавить желание</strong>' +
+        '<input type="text" maxlength="120" data-wish-title placeholder="Что вы хотите?" required>' +
+        '<textarea maxlength="600" rows="2" data-wish-description placeholder="Описание или детали (необязательно)"></textarea>' +
+        '<div class="account-wish-fields"><input type="text" inputmode="decimal" data-wish-price placeholder="Цена">' +
+        '<select data-wish-currency aria-label="Валюта цены"><option>RUB</option><option>USD</option><option>EUR</option><option>USDT</option></select></div>' +
+        '<input type="url" maxlength="1000" data-wish-url placeholder="HTTPS-ссылка на товар (необязательно)">' +
+        '<input type="url" maxlength="1000" data-wish-image placeholder="HTTPS-ссылка на изображение (необязательно)">' +
+        '<button type="submit" class="btn btn-outline">Сохранить желание</button>' +
+      '</form></section>'
+  ).join('') : '<div class="profile-search-empty">Списков пока нет. Создайте первый список выше.</div>';
+}
+async function createAccountWishlist(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const title = document.getElementById('accountWishlistTitle')?.value || '';
+  const description = document.getElementById('accountWishlistDescription')?.value || '';
+  const visibility = document.getElementById('accountWishlistVisibility')?.value || 'public';
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.disabled = true;
+  try {
+    await apiRequest('/api/auth/wishlists', { method:'POST', body:JSON.stringify({title,description,visibility}) });
+    form.reset();
+    await loadAccountWishlists();
+    showToast('Список желаемого создан.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось создать список.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function handleAccountWishlistSubmit(event) {
+  const form = event.target.closest('form[data-wish-create]');
+  if (!form) return;
+  event.preventDefault();
+  const listId = Number(form.getAttribute('data-wish-create'));
+  const button = form.querySelector('button[type="submit"]');
+  const payload = {
+    title: form.querySelector('[data-wish-title]')?.value || '',
+    description: form.querySelector('[data-wish-description]')?.value || '',
+    price: form.querySelector('[data-wish-price]')?.value || '',
+    currency: form.querySelector('[data-wish-currency]')?.value || 'RUB',
+    productUrl: form.querySelector('[data-wish-url]')?.value || '',
+    imageUrl: form.querySelector('[data-wish-image]')?.value || ''
+  };
+  if (button) button.disabled = true;
+  try {
+    await apiRequest('/api/auth/wishlists/' + listId + '/wishes', {method:'POST',body:JSON.stringify(payload)});
+    await loadAccountWishlists();
+    showToast('Желание добавлено.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось добавить желание.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+async function handleAccountWishlistClick(event) {
+  const toggle = event.target.closest('[data-wishlist-toggle]');
+  const removeList = event.target.closest('[data-wishlist-delete]');
+  const removeWish = event.target.closest('[data-wish-delete]');
+  const button = toggle || removeList || removeWish;
+  if (!button) return;
+  button.disabled = true;
+  try {
+    if (toggle) {
+      const id = Number(toggle.getAttribute('data-wishlist-toggle'));
+      const list = accountWishlists.find(item => Number(item.id) === id);
+      if (!list) return;
+      await apiRequest('/api/auth/wishlists/' + id, {method:'PUT',body:JSON.stringify({visibility:list.visibility === 'private' ? 'public' : 'private'})});
+    } else if (removeList) {
+      const id = Number(removeList.getAttribute('data-wishlist-delete'));
+      await apiRequest('/api/auth/wishlists/' + id, {method:'DELETE'});
+    } else if (removeWish) {
+      const id = Number(removeWish.getAttribute('data-wish-delete'));
+      await apiRequest('/api/auth/wishes/' + id, {method:'DELETE'});
+    }
+    await loadAccountWishlists();
+    if (currentPublicProfile?.id === currentUser?.id) await openPublicProfile(currentUser.id);
+  } catch (error) {
+    showToast(error.message || 'Не удалось изменить список.', 'error');
+    button.disabled = false;
+  }
+}
+async function handlePublicWishReservation(event) {
+  const button = event.target.closest('[data-wish-reserve]');
+  if (!button || !currentPublicProfile) return;
+  if (!currentUser) { navigateTo('account'); showToast('Войдите, чтобы забронировать желание.', 'info'); return; }
+  const wishId = Number(button.getAttribute('data-wish-reserve'));
+  const cancel = button.getAttribute('data-reserved') === 'true';
+  button.disabled = true;
+  try {
+    await apiRequest('/api/wishes/' + wishId + '/reserve', {method:cancel ? 'DELETE' : 'POST'});
+    await openPublicProfile(currentPublicProfile.id);
+    showToast(cancel ? 'Бронь отменена.' : 'Желание забронировано. Имя дарителя останется скрытым.', 'success');
+  } catch (error) {
+    showToast(error.message || 'Не удалось изменить бронь.', 'error');
+    button.disabled = false;
+  }
+}
+
+function setupPublicProfiles() {
+  document.getElementById('publicProfileBack')?.addEventListener('click', () => navigateTo('home'));
+  document.getElementById('publicProfileWishlistPanel')?.addEventListener('click', handlePublicWishReservation);
+  document.getElementById('accountWishlistCreateForm')?.addEventListener('submit', createAccountWishlist);
+  document.getElementById('accountWishlistsManager')?.addEventListener('submit', handleAccountWishlistSubmit);
+  document.getElementById('accountWishlistsManager')?.addEventListener('click', handleAccountWishlistClick);
+  document.getElementById('publicProfileFollowBtn')?.addEventListener('click', togglePublicProfileFollow);
+  document.getElementById('publicProfileBellBtn')?.addEventListener('click', togglePublicProfileNotifications);
+  document.getElementById('publicProfileTabs')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-public-profile-tab]');
+    if (button) setPublicProfileTab(button.getAttribute('data-public-profile-tab'));
+  });
+  document.getElementById('publicProfileProductsPanel')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-profile-product]');
+    if (!button) return;
+    const id = Number(button.getAttribute('data-profile-product'));
+    navigateTo('home');
+    openProductModal(id);
+  });
+  document.getElementById('profileSearchResults')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-open-public-profile]');
+    if (button) openPublicProfile(Number(button.getAttribute('data-open-public-profile')));
+  });
+}
+async function loadMarketplaceNotifications() {
+  const list = document.getElementById('marketNotificationsList');
+  const status = document.getElementById('marketNotificationsStatus');
+  const badge = document.getElementById('marketNotificationsBadge');
+  const readAll = document.getElementById('marketNotificationsReadAllBtn');
+  if (!currentUser || !list) return;
+  try {
+    const data = await apiRequest('/api/auth/notifications');
+    const items = Array.isArray(data.notifications) ? data.notifications : [];
+    const unread = Number(data.unreadCount || 0);
+    if (status) status.textContent = unread ? 'Непрочитанных уведомлений: ' + unread : 'Новых уведомлений нет.';
+    if (badge) { badge.textContent = unread ? String(unread) : ''; badge.hidden = unread === 0; }
+    if (readAll) readAll.hidden = unread === 0;
+    list.innerHTML = items.length ? items.map(item =>
+      '<button type="button" class="market-notification-item ' + (item.readAt ? 'is-read' : 'is-unread') + '" data-market-notification-id="' + Number(item.id) + '" data-market-notification-profile="' + Number(item.details?.sellerId || 0) + '">' +
+      '<span class="market-notification-dot" aria-hidden="true"></span><span class="market-notification-copy"><strong>' + escapeHtml(item.title || 'Уведомление') + '</strong>' +
+      '<span>' + escapeHtml(item.message || '') + '</span><time>' + formatPublicProfileDate(item.createdAt) + '</time></span><span aria-hidden="true">›</span></button>'
+    ).join('') : '<div class="profile-search-empty">Уведомлений пока нет.</div>';
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось загрузить уведомления.';
+    list.innerHTML = '<div class="profile-search-empty">Не удалось загрузить уведомления.</div>';
+  }
+}
+async function handleMarketplaceNotificationClick(event) {
+  const button = event.target.closest('[data-market-notification-id]');
+  if (!button) return;
+  const id = Number(button.getAttribute('data-market-notification-id'));
+  const profileId = Number(button.getAttribute('data-market-notification-profile'));
+  button.disabled = true;
+  try {
+    await apiRequest('/api/auth/notifications/' + id + '/read', { method: 'POST' });
+    await loadMarketplaceNotifications();
+    if (profileId > 0) openPublicProfile(profileId);
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message || 'Не удалось открыть уведомление.', 'error');
+  }
+}
+async function markMarketplaceNotificationsRead() {
+  const button = document.getElementById('marketNotificationsReadAllBtn');
+  if (button) button.disabled = true;
+  try { await apiRequest('/api/auth/notifications/read-all', { method: 'POST' }); await loadMarketplaceNotifications(); }
+  catch (error) { showToast(error.message || 'Не удалось отметить уведомления прочитанными.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+function renderAccountContactLinksEditor(links) {
+  const container = document.getElementById('accountContactLinksEditor');
+  if (!container) return;
+  container.innerHTML = '';
+  (Array.isArray(links) ? links : []).forEach(link => addAccountContactLinkRow(link));
+}
+function addAccountContactLinkRow(link = {}) {
+  const container = document.getElementById('accountContactLinksEditor');
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'account-contact-link-row';
+  row.setAttribute('data-profile-contact-row', '');
+  row.innerHTML = '<input type="text" maxlength="50" placeholder="Для чего (например, Заказы)" aria-label="Назначение ссылки" data-profile-contact-purpose value="' + escapeHtml(link.purpose || '') + '">' +
+    '<input type="text" maxlength="50" placeholder="Название (например, Telegram)" aria-label="Название ссылки" data-profile-contact-label value="' + escapeHtml(link.label || '') + '">' +
+    '<input type="url" maxlength="500" placeholder="https://..." aria-label="Адрес ссылки" data-profile-contact-url value="' + escapeHtml(link.url || '') + '">' +
+    '<button type="button" class="btn btn-outline" data-profile-contact-remove aria-label="Удалить ссылку">×</button>';
+  container.append(row);
+}
+function collectAccountContactLinks() {
+  const container = document.getElementById('accountContactLinksEditor');
+  if (!container) return [];
+  return [...container.querySelectorAll('[data-profile-contact-row]')].map(row => ({
+    purpose: row.querySelector('[data-profile-contact-purpose]')?.value || '',
+    label: row.querySelector('[data-profile-contact-label]')?.value || '',
+    url: row.querySelector('[data-profile-contact-url]')?.value || ''
+  })).filter(item => item.label.trim() || item.url.trim() || item.purpose.trim());
+}
+async function uploadAccountAvatar(event) {
+  const input = event.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 1024 * 1024) {
+    showToast('Выберите PNG, JPG или WebP размером не более 1 МБ.', 'error');
+    input.value = '';
+    return;
+  }
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Не удалось прочитать изображение.'));
+      reader.readAsDataURL(file);
+    });
+    const result = await apiRequest('/api/auth/profile/avatar', { method: 'PUT', body: JSON.stringify({ dataUrl }) });
+    const preview = document.getElementById('accountAvatarPreview');
+    if (preview) { preview.src = result.avatarUrl; preview.hidden = false; }
+    showToast('Аватар сохранён и доступен в публичном профиле.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось загрузить аватар.', 'error'); }
+  finally { input.value = ''; }
+}
+async function removeAccountAvatar() {
+  const button = document.getElementById('accountAvatarRemoveBtn');
+  if (button) button.disabled = true;
+  try {
+    await apiRequest('/api/auth/profile/avatar', { method: 'DELETE' });
+    const preview = document.getElementById('accountAvatarPreview');
+    if (preview) { preview.removeAttribute('src'); preview.hidden = true; }
+    showToast('Аватар удалён.', 'success');
+  } catch (error) { showToast(error.message || 'Не удалось удалить аватар.', 'error'); }
+  finally { if (button) button.disabled = false; }
+}
+
 
 
 

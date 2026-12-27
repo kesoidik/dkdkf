@@ -118,7 +118,8 @@ test('marketplace catalog uses five desktop columns and ranks sellers by verifie
   assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
   assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
   assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
-  assert.ok(app.includes("Продавец: <strong>\${escapeHtml(p.sellerLabel || 'Новый продавец')}</strong>"), 'cards must show only the seller label');
+  assert.ok(app.includes('product-seller-profile-link') && app.includes('data-open-public-profile'), 'cards must link to the public seller profile');
+  assert.ok(app.includes('renderRatingStars(p.sellerRating)'), 'cards must show the seller rating with fractional star fills');
   const cardRender = app.slice(app.indexOf('function renderProducts()'), app.indexOf('\nfunction getCategoryName'));
   assert.ok(!cardRender.includes('product-reputation'), 'catalog cards must not show seller level or rating badges');
   assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
@@ -159,7 +160,7 @@ test('account dashboard is organized into accessible independent sections', () =
   const html = read('index.html');
   const app = read('app.js');
   const server = read('server.js');
-  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders'];
+  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders','notifications'];
   const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
   const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(panels, expected, 'account panels must remain in the agreed order');
@@ -174,6 +175,46 @@ test('account dashboard is organized into accessible independent sections', () =
   assert.ok(server.includes('/api/seller/products') && server.includes("json_extract(o.data,'$.sellerId')"), 'seller listings and seller order scoping must exist');
   assert.ok(app.includes('function loadSellerWorkspace()') && app.includes('Продавец:'), 'seller workspace and seller label must be rendered');
   assert.ok(app.includes("setAccountTab(currentUser ? activeAccountTab : 'overview')"), 'account navigation must initialize on login');
+});
+
+test('public seller profiles expose profile details, safe financial opt-in, follows and notifications', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_avatars'), 'profile avatars must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_follows'), 'profile follows must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_notifications'), 'marketplace notifications must persist separately');
+  assert.ok(server.includes("['public_financials', 'INTEGER NOT NULL DEFAULT 0']"), 'financial visibility must be opt-in by default');
+  assert.ok(server.includes('validateProfileAvatarDataUrl') && server.includes('1024 * 1024'), 'avatar uploads must validate file content and size');
+  assert.ok(server.includes('Для ссылок профиля разрешены только безопасные HTTPS-адреса'), 'profile contact links must be HTTPS-only');
+  assert.ok(server.includes('/api/profiles') && server.includes('notifications_enabled'), 'public profiles and notification preferences must have API routes');
+  const publicApiStart = server.indexOf("if (pathname === '/api/profiles' && method === 'GET')");
+  const publicApiEnd = server.indexOf("if (pathname === '/api/auth/passkeys/status' && method === 'GET')", publicApiStart);
+  assert.ok(publicApiStart >= 0 && publicApiEnd > publicApiStart, 'public profile API handlers must be isolated');
+  assert.doesNotMatch(server.slice(publicApiStart, publicApiEnd), /profile\.email|email_verified_at|password_hash/i,
+    'public profile responses must never read private email or password fields');
+  assert.ok(app.includes('function renderRatingStars(value)'), 'seller ratings must render fractional stars');
+  assert.ok(app.includes('function setCatalogSearchMode(mode)'), 'product and profile search must have separate modes');
+  assert.ok(app.includes('loadMarketplaceNotifications'), 'profile-change notifications must appear in the account');
+  assert.ok(html.includes('id="page-public-profile"') && html.includes('id="accountNotificationsPanel"'), 'public profile and account notifications panels must exist');
+  assert.match(css, /\.public-profile-tabs\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/, 'profile tabs must be evenly spaced in one row');
+  assert.match(css, /\.public-profile-contact-grid\s*\{[^}]*repeat\(3,minmax\(0,1fr\)\)/, 'contact links must be evenly spaced in one row');
+});
+
+test('wishlists support public and private lists, private reservations and product details', () => {
+  const server = read('server.js'), app = read('app.js'), html = read('index.html'), css = read('style.css');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wishlists'), 'wishlist collections must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wishes'), 'wish items must persist in SQLite');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS user_wish_reservations'), 'wish reservations must persist in SQLite');
+  assert.ok(server.includes("visibility IN ('public','private')"), 'wishlist visibility must be constrained to public/private');
+  assert.ok(server.includes('function cleanWishlistUrl') && server.includes('разрешены только HTTPS-ссылки'), 'wish product links and images must reject unsafe schemes');
+  assert.ok(server.includes('Можно хранить не более 200 желаний'), 'wish item storage must be bounded');
+  assert.ok(server.includes('Нельзя бронировать собственное желание'), 'users must not reserve their own wishes');
+  assert.ok(server.includes('Это желание уже забронировал другой пользователь'), 'a wish must not be reserved twice');
+  assert.ok(server.includes('even after the owner makes the list private'), 'a user must be able to cancel their own reservation after a wish becomes private');
+  assert.ok(server.includes("reservationStatus: isOwner ? 'hidden'"), 'owners must not be shown which individual wishes were reserved');
+  assert.ok(server.includes("visibility='public' OR ?=?"), 'private lists must be limited to their owner');
+  assert.ok(app.includes('function renderAccountWishlists()') && app.includes('function handlePublicWishReservation(event)'), 'wishlists must be manageable and reservable from the interface');
+  assert.ok(html.includes('data-public-profile-tab="wishlist"') && html.includes('id="accountWishlistCreateForm"'), 'public wish list and account manager must be present');
+  assert.match(css, /\.public-profile-tabs\s*\{[^}]*repeat\(4,minmax\(0,1fr\)\)/, 'profile tabs must fit four equal sections');
 });
 
 test('disabled 2FA and unregistered passkeys never become mandatory for deposits', () => {
@@ -220,7 +261,7 @@ test('2FA fields and passkey recovery request a code only when 2FA is enabled', 
 test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
   const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
   assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
-  assert.ok(app.includes('Продавец: <strong>'), 'catalog must show the seller label');
+  assert.ok(app.includes('Продавец: <button') && app.includes('product-seller-profile-link'), 'catalog seller label must open the seller profile');
   assert.ok(!app.includes('ID владельца:'), 'catalog must not show the old owner-ID label');
   assert.ok(app.includes("const serviceTitle = getProductServiceBrandLabel(serviceBrand) || 'Другое';"), 'seller form must persist the selected service label');
   assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
