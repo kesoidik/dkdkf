@@ -5958,7 +5958,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
   const peerAvatarMarkup=peerAvatar?'<img class="chat-peer-avatar" src="'+escapeHtml(peerAvatar)+'" alt="" onerror="this.hidden=true">':'<span class="chat-peer-avatar chat-peer-avatar--empty">👤</span>';
   const peerMarkup=peerId?'<a class="chat-peer-profile" href="#" data-bm-profile="'+peerId+'">'+peerAvatarMarkup+'<span>'+escapeHtml(peerName)+'</span></a>':'<span class="chat-peer-profile">'+peerAvatarMarkup+'<span>'+escapeHtml(peerName)+'</span></span>';
   const requestNotice=directPending
-    ?directRecipient?'<div class="chat-request-banner"><strong>Запрос на переписку</strong><p>Чтобы продолжить общение, примите запрос пользователя.</p><div><button type="button" class="btn btn-primary" data-chat-request-accept>Принять</button><button type="button" class="btn btn-outline" data-chat-request-decline>Отклонить</button></div></div>'
+    ?directRecipient?(messages.length?'<div class="chat-request-banner"><strong>Запрос на переписку</strong><p>Чтобы продолжить общение, примите запрос пользователя.</p><div><button type="button" class="btn btn-primary" data-chat-request-accept>Принять</button><button type="button" class="btn btn-outline" data-chat-request-decline>Отклонить</button></div></div>':'<div class="chat-request-banner"><strong>Личная переписка</strong><p>Запрос появится здесь после того, как пользователь отправит первое сообщение.</p></div>')
       :directSenderStillNeedsFirst?'<div class="chat-request-banner"><strong>Новое сообщение</strong><p>Ваше первое сообщение будет отправлено сразу. После этого продолжить переписку собеседник сможет только после принятия запроса.</p></div>'
       :'<div class="chat-request-banner"><strong>Запрос отправлен</strong><p>Первое сообщение доставлено. Ожидайте, пока собеседник примет запрос на переписку.</p></div>'
     :requestStatus==='declined'?'<div class="chat-request-banner"><strong>Запрос на переписку отклонён</strong></div>':'';
@@ -5968,7 +5968,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
     '<div class="chat-messages" id="chatMessages"></div>'+
     (locked?'<div class="chat-composer-locked">Отправка сообщений станет доступна после подтверждения оплаты.</div>':
       readOnly?'<div class="chat-composer-locked">Сделка завершена. История чата доступна только для чтения.</div>':
-      directBlocked?'<div class="chat-composer-locked">Дождитесь принятия запроса, чтобы продолжить переписку.</div>':
+      directBlocked?'<div class="chat-composer-locked">'+(directRecipient&&!messages.length?'Первое сообщение пока не отправлено.':'Дождитесь принятия запроса, чтобы продолжить переписку.')+'</div>':
       requestStatus==='declined'?'<div class="chat-composer-locked">Этот запрос на переписку отклонён.</div>':
       '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Напишите сообщение…" aria-label="Сообщение"></textarea>'+
       '<div id="chatFilePreview" class="chat-file-preview" hidden></div><div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
