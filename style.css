@@ -3635,3 +3635,6 @@ select {
 .community-report-row small{color:var(--text-muted);font-size:.66rem}
 .community-report-row>div{display:flex;gap:7px;flex-wrap:wrap}
 .community-report-row .btn{padding:6px 9px;font-size:.68rem}
+
+.community-setting-card--danger{border-color:rgba(220,70,80,.35)}
+.community-setting-card--danger strong{color:var(--danger,#dc4650)}
