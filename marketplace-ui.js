@@ -144,8 +144,8 @@
         const sid=Number(card.querySelector('[data-open-public-profile]')?.getAttribute('data-open-public-profile')||productsCache.find(p=>Number(p.id)===Number(card.dataset.id))?.sellerId||0),trust=data.trust&&data.trust[sid];
         if(!trust||$('.mp-trust-mini',card))return;
         const host=$('.product-body',card)||card,el=document.createElement('div');el.className='mp-trust-mini';
-        const response=trust.averageResponseMinutes==null?'ответ —':trust.averageResponseMinutes<60?Math.round(trust.averageResponseMinutes)+' мин ответ':(trust.averageResponseMinutes/60).toFixed(1)+' ч ответ';
-        el.innerHTML='<span>'+(trust.successPercent==null?'Новая статистика':esc(trust.successPercent+'% успешных сделок'))+' · '+trust.salesCount+' продаж · '+esc(response)+'</span><span>Отзывы: +'+trust.positiveReviews+' / −'+trust.negativeReviews+' · с '+esc(date(trust.registeredAt))+' · '+esc(trust.verificationLabel)+'</span>';
+        el.innerHTML='<span>'+(trust.successPercent==null?'Новая статистика':esc(trust.successPercent+'% успешно'))+
+          ' · '+trust.salesCount+' продаж · отзывы +'+trust.positiveReviews+' / −'+trust.negativeReviews+'</span>';
         host.appendChild(el);
       });
     } catch {}
@@ -214,10 +214,10 @@
     let p=productsCache.find(x=>Number(x.id)===Number(productId));
     if(!p){try{const d=await api('/api/products');p=(d.products||[]).find(x=>Number(x.id)===Number(productId));if(p)productsCache.push(p);}catch{}}
     if(!p||!(Number(p.price)>0))return;
-    const target=body.querySelector('#aiProductBuyBtn,#communitySellerContactBtn,#defaultBuyBtn,#starsBuyBtn,#premiumBuyBtn');
+    const target=body.querySelector('#aiProductBuyAgainBtn,#aiProductBuyBtn,#communitySellerContactBtn,#defaultBuyBtn,#starsBuyBtn,#premiumBuyBtn');
     if(!target)return;
     const box=document.createElement('div');box.id='mpCheckoutPromo';box.className='mp-checkout-promo';
-    box.innerHTML='<label for="mpCheckoutPromoCode">Промокод продавца</label><div><input id="mpCheckoutPromoCode" maxlength="24" placeholder="Введите промокод"><button type="button" class="btn btn-outline" id="mpCheckPromo">Проверить</button></div><small id="mpPromoPreview">Скидка будет учтена в сумме заказа после повторной проверки сервером.</small>';
+    box.innerHTML='<label for="mpCheckoutPromoCode">Промокод продавца</label><div><input id="mpCheckoutPromoCode" maxlength="24" placeholder="Введите промокод"><button type="button" class="btn btn-outline" id="mpCheckPromo">Проверить</button></div><small id="mpPromoPreview">Скидка появится в сумме заказа.</small>';
     target.parentNode.insertBefore(box,target);
     $('#mpCheckPromo',box).addEventListener('click',async()=>{
       const code=$('#mpCheckoutPromoCode',box).value.trim(),preview=$('#mpPromoPreview',box);if(!code){preview.textContent='Введите код.';return;}

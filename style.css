@@ -3699,3 +3699,110 @@ select {
   0%, 100% { opacity: .3; }
   50% { opacity: 1; }
 }
+
+/* Compact circular form controls */
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px !important;
+  height: 18px;
+  min-width: 18px;
+  flex: 0 0 18px;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+  background: var(--surface, rgba(255,255,255,.04));
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+input[type="checkbox"]::after {
+  content: "";
+  width: 4px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform .12s ease;
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input[type="checkbox"]:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+
+input[type="radio"]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  transform: scale(0);
+  transition: transform .12s ease;
+}
+
+input[type="radio"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input[type="radio"]:checked::after {
+  transform: scale(1);
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 3px;
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+
+input[type="checkbox"]:hover:not(:disabled),
+input[type="radio"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* Compact AI purchase actions and catalog trust details */
+.ai-product-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ai-product-actions .btn {
+  min-width: 0;
+  white-space: normal;
+}
+
+.mp-trust-mini {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: .7rem;
+  line-height: 1.35;
+}
+
+.mp-trust-mini span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .ai-product-actions {
+    grid-template-columns: 1fr;
+  }
+}
