@@ -4975,7 +4975,7 @@ async function routeApi(req, res, url) {
       buyer_avatar.updated_at AS buyer_avatar_updated_at,seller_avatar.updated_at AS seller_avatar_updated_at,
       participant_a.display_name AS participant_a_name,participant_b.display_name AS participant_b_name,
       participant_a_avatar.updated_at AS participant_a_avatar_updated_at,participant_b_avatar.updated_at AS participant_b_avatar_updated_at,
-      (SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+      (SELECT CASE WHEN m.encrypted=1 THEN '🔒 Зашифрованное сообщение' ELSE m.body END FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
       (SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at
       FROM chats c LEFT JOIN orders o ON o.id=c.order_id
       LEFT JOIN users u ON u.id=c.owner_user_id LEFT JOIN users buyer ON buyer.id=o.user_id
