@@ -62,7 +62,7 @@ function redactSensitiveText(value) {
 
 function getPakDisplayName(user) {
   const raw = user?.display_name || (Number(user?.id) === 1 ? 'Major' : '');
-  return String(raw).normalize('NFC').replace(/[\\x00-\\x1f\\x7f]/g, '').trim().slice(0, 32);
+  return String(raw).normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 32);
 }
 
 function safeCatalogContext(prompt, listProducts) {
