@@ -413,8 +413,6 @@ test('falls back to Groq with the identical full conversation after Cloudflare d
   assert.deepEqual(calls[1].body.messages, messages);
   assert.equal(calls[1].body.model, 'openai/gpt-oss-120b');
 });
-));
-});
 
 test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
   assert.equal(extractResponseText({ result: { response: 'Ответ Cloudflare' } }), 'Ответ Cloudflare');
