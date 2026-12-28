@@ -77,7 +77,7 @@ function createCommunitiesApi(options) {
     if(path==='/api/communities'&&method==='GET'){
       if(!auth(user,res))return true;checkRateLimit(req,'communities-list',60,60000);
       const discover=url.searchParams.get('scope')==='discover',kind=url.searchParams.get('kind')||'',q=clean(url.searchParams.get('q'),80).toLowerCase();
-      const rows=discover?db.prepare("SELECT * FROM communities WHERE visibility='public' AND linked_channel_id IS NULL AND (?='' OR kind=?) AND (?='' OR instr(lower(title||' '||description),?)>0) ORDER BY updated_at DESC LIMIT 100").all(kind,kind,q,q):db.prepare('SELECT c.* FROM communities c JOIN community_members m ON m.community_id=c.id WHERE m.user_id=? AND c.linked_channel_id IS NULL AND (?='' OR c.kind=?) ORDER BY c.updated_at DESC LIMIT 100').all(user.id,kind,kind);
+      const rows=discover?db.prepare("SELECT * FROM communities WHERE visibility='public' AND linked_channel_id IS NULL AND (?='' OR kind=?) AND (?='' OR instr(lower(title||' '||description),?)>0) ORDER BY updated_at DESC LIMIT 100").all(kind,kind,q,q):db.prepare("SELECT c.* FROM communities c JOIN community_members m ON m.community_id=c.id WHERE m.user_id=? AND c.linked_channel_id IS NULL AND (?='' OR c.kind=?) ORDER BY c.updated_at DESC LIMIT 100").all(user.id,kind,kind);
       return sendJson(res,200,{communities:rows.map(r=>serialize(r,user,false))});
     }
     if(path==='/api/communities'&&method==='POST'){
