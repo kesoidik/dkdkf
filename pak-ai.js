@@ -11,7 +11,7 @@ function extractPakMention(value) {
   const mention = /@пак(?=$|[\s,.;:!?—-])/iu;
   return {
     mentioned: mention.test(text),
-    prompt: text.replace(/@пак(?=$|[\s,.;:!?—-])/giu, ' ').replace(/\s+/g, ' ').trim()
+    prompt: text.replace(/@пак(?=$|[\s,.;:!?—-])[\s,.;:!?—-]*/giu, ' ').replace(/\s+/g, ' ').trim()
   };
 }
 
