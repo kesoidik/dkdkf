@@ -2627,6 +2627,9 @@ select {
 .chat-messages { display:flex;flex-direction:column;gap:11px;flex:1;min-height:260px;max-height:560px;overflow:auto;padding:16px 18px; }
 .chat-message { align-self:flex-start;max-width:min(82%,620px);min-width:110px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-raised); }
 .chat-message--mine { align-self:flex-end;background:color-mix(in srgb,var(--accent) 10%,var(--surface)); }
+.chat-message--pak { border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent) 7%,var(--surface-raised)); }
+.chat-message--pak .chat-message-sender { color:var(--accent); }
+.chats-page-actions { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
 .chat-message-sender { margin-bottom:5px;font-size:.7rem;font-weight:800;color:var(--text-muted); }
 .chat-message-body { color:var(--text);font-size:.87rem;line-height:1.5;overflow-wrap:anywhere;white-space:normal; }
 .chat-message time { display:block;margin-top:7px;text-align:right;font-size:.62rem;color:var(--text-muted); }
