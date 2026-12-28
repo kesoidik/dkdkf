@@ -164,7 +164,7 @@ test('catalog lookup failures are marked unavailable rather than an empty catalo
   assert.deepEqual(context.products, []);
 });
 
-test('keeps OpenRouter passive and adds ten Alibaba free-quota model routes', () => {
+test('keeps OpenRouter passive and adds eleven Alibaba free-quota model routes', () => {
   assert.deepEqual(createProviderRoutes({}), []);
 
   const existingProviders = {
