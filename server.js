@@ -756,6 +756,9 @@ const MIME = {
 };
 
 function sendJson(res, status, payload, headers = {}) {
+  // A route may already have completed the response before an outer handler
+  // reaches its fallback. Never attempt to write a second set of headers.
+  if (res.headersSent || res.writableEnded || res.destroyed) return false;
   const body = JSON.stringify(payload);
   const responseHeaders = { ...headers };
   const suppliedCookies = responseHeaders['Set-Cookie'];
@@ -768,6 +771,7 @@ function sendJson(res, status, payload, headers = {}) {
   if (cookieHeaders.length) responseHeaders['Set-Cookie'] = cookieHeaders;
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...responseHeaders });
   res.end(body);
+  return true;
 }
 function readBody(req, maxBytes = 4 * 1024 * 1024) {
   if (Buffer.isBuffer(req.__bmRawBody)) {
@@ -5472,7 +5476,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/theme.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -5541,7 +5545,7 @@ const server = http.createServer(async (req, res) => {
     else { try { recordSiteVisit(req,url); } catch (analyticsError) { console.error('[analytics] visit record failed:',analyticsError.message); } serveStatic(req, res, url); }
   } catch (error) {
     if (!res.headersSent) sendJson(res, error.status || 500, { error: error.status ? error.message : 'Внутренняя ошибка сервера' }, error.status === 429 && error.retryAfterSeconds ? { 'Retry-After': String(error.retryAfterSeconds) } : {});
-    else res.end();
+    else if (!res.writableEnded && !res.destroyed) res.end();
     if (!error.status) console.error(error);
   }
 });
