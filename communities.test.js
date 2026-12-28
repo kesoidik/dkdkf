@@ -176,3 +176,27 @@ test('community admin actions enforce each separately granted permission',async(
   assert.equal(detail.payload.community.canDeleteMessages,false);
   assert.equal(detail.payload.community.canManageTopics,false);
 });
+
+
+test('scheduled channel posts stay private until publication time and then gain a discussion thread',async()=>{
+  const {call,db,users}=fixture();
+  const created=await call('/api/communities','POST',users.owner,{kind:'channel',title:'Scheduled news',visibility:'public'});
+  const channelId=created.payload.community.id,discussionId=created.payload.community.discussionGroupId;
+  await call('/api/communities/'+channelId+'/join','POST',users.two,{});
+  const scheduledAt=Date.now()+60*60*1000;
+  const post=await call('/api/communities/'+channelId+'/messages','POST',users.owner,{text:'Not published yet',scheduleAt:scheduledAt});
+  assert.equal(post.status,201);
+  const ownerFeed=await call('/api/communities/'+channelId+'/messages','GET',users.owner);
+  assert.equal(ownerFeed.payload.messages.length,1);
+  assert.equal(ownerFeed.payload.messages[0].isScheduled,true);
+  assert.equal(ownerFeed.payload.messages[0].discussionTopicId,null);
+  const publicFeed=await call('/api/communities/'+channelId+'/messages','GET',users.two);
+  assert.equal(publicFeed.payload.messages.length,0);
+  db.prepare('UPDATE community_messages SET publish_at=? WHERE id=?').run(Date.now()-1000,post.payload.messageId);
+  const published=await call('/api/communities/'+channelId+'/messages','GET',users.two);
+  assert.equal(published.payload.messages.length,1);
+  assert.equal(published.payload.messages[0].isScheduled,false);
+  assert.ok(published.payload.messages[0].discussionTopicId);
+  const invalid=await call('/api/communities/'+channelId+'/messages','POST',users.owner,{text:'Too soon',scheduleAt:Date.now()+1000});
+  assert.equal(invalid.status,400);
+});
