@@ -93,3 +93,33 @@ test('polls store votes and expose per-user selection',async()=>{
   assert.equal(messages.payload.messages[0].poll.options[1].selected,true);
   assert.equal(messages.payload.messages[0].poll.options[1].votes,1);
 });
+
+
+test('group membership and channel publisher permissions are enforced server-side',async()=>{
+  const {call,users}=fixture();
+  const group=await call('/api/communities','POST',users.owner,{kind:'group',title:'Moderated room',visibility:'public',membersCanSend:false,createDiscussionGroup:false});
+  const groupId=group.payload.community.id;
+  await call('/api/communities/'+groupId+'/join','POST',users.two,{});
+  const denied=await call('/api/communities/'+groupId+'/messages','POST',users.two,{text:'Not allowed'});
+  assert.equal(denied.status,403);
+  const channel=await call('/api/communities','POST',users.owner,{kind:'channel',title:'Private news',visibility:'public'});
+  const channelId=channel.payload.community.id;
+  const outsider=await call('/api/communities/'+channelId+'/messages','POST',users.two,{text:'Not a member'});
+  assert.equal(outsider.status,403);
+});
+
+test('public slug opens only public communities and message reports are single-submission',async()=>{
+  const {call,users}=fixture();
+  const created=await call('/api/communities','POST',users.owner,{kind:'group',title:'Report room',visibility:'public',slug:'report-room',createDiscussionGroup:false});
+  const id=created.payload.community.id;
+  await call('/api/communities/'+id+'/join','POST',users.two,{});
+  const sent=await call('/api/communities/'+id+'/messages','POST',users.two,{text:'Suspicious message'});
+  const opened=await call('/api/communities/by-slug/report-room','GET',users.three);
+  assert.equal(opened.payload.community.id,id);
+  const report=await call('/api/communities/'+id+'/messages/'+sent.payload.messageId+'/report','POST',users.three,{reason:'scam',details:'Looks suspicious'});
+  assert.equal(report.status,201);
+  const duplicate=await call('/api/communities/'+id+'/messages/'+sent.payload.messageId+'/report','POST',users.three,{reason:'scam'});
+  assert.equal(duplicate.status,409);
+  const reports=await call('/api/communities/'+id+'/reports','GET',users.owner);
+  assert.equal(reports.payload.reports.length,1);
+});
