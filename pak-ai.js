@@ -53,7 +53,7 @@ function safeCatalogContext(prompt, listProducts) {
   }));
 }
 
-function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, getChatAccess, listProducts }) {
+function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, getChatAccess, listProducts, botUserId }) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS pak_ai_usage (' +
     'day TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, ' +
@@ -272,7 +272,7 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       const inserted = db.prepare(
         "INSERT OR IGNORE INTO chat_messages(chat_id,sender_user_id,body,created_at,sender_type,reply_to_message_id) " +
         "VALUES(?,?,?,?,'pak',?)"
-      ).run(access.row.id, user.id, answer, Date.now(), messageId);
+      ).run(access.row.id, Number(botUserId) || Number(user.id), answer, Date.now(), messageId);
       const didInsert = Number(inserted.changes || 0) > 0;
       const replyId = didInsert ? Number(inserted.lastInsertRowid) : Number(db.prepare("SELECT id FROM chat_messages WHERE reply_to_message_id=? AND sender_type='pak'").get(messageId)?.id || 0);
       if (didInsert) {
