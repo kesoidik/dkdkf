@@ -258,6 +258,161 @@ test('keeps the same full conversation context for every provider adapter', () =
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });
 });
 
+test('polls asynchronous NVIDIA NIM requests until the chat completion is ready', async () => {
+  const db = {
+    exec() {},
+    prepare(sql) {
+      return {
+        get() {
+          if (sql.includes('SELECT COALESCE(MAX(cooldown_until)')) return { until: 0 };
+          if (sql.includes('SELECT failure_count FROM pak_ai_provider_state')) return { failure_count: 0 };
+          return null;
+        },
+        run() { return { changes: 1 }; }
+      };
+    }
+  };
+  const headers = { get: () => null };
+  const makeResponse = (status, payload) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers,
+    json: async () => payload
+  });
+  const calls = [];
+  const requestId = '123e4567-e89b-12d3-a456-426614174000';
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, method: options.method });
+    if (options.method === 'POST') return makeResponse(202, { requestId });
+    if (calls.filter((call) => call.method === 'GET').length === 1) {
+      return makeResponse(202, { requestId });
+    }
+    return makeResponse(200, {
+      choices: [{ message: { content: 'NVIDIA job completed.' } }]
+    });
+  };
+  const result = await runProviderCascade({
+    db,
+    routes: [{
+      routeId: 'nvidia-async-test',
+      quotaKey: 'nvidia-async-test',
+      provider: 'nvidia',
+      modelId: 'stepfun-ai/step-5-preview',
+      url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' }
+    }],
+    messages: [{ role: 'user', content: 'Test' }],
+    userId: 7,
+    fetchImpl
+  });
+  assert.equal(result.answer, 'NVIDIA job completed.');
+  assert.equal(result.provider, 'nvidia');
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].url, new RegExp('/v1/status/' + requestId + '
+  assert.equal(extractResponseText({ result: { response: 'Ответ Cloudflare' } }), 'Ответ Cloudflare');
+  assert.equal(extractResponseText({ choices: [{ message: { content: 'Ответ Groq' } }] }), 'Ответ Groq');
+  assert.equal(extractResponseText({ result: { choices: [{ message: { content: 'Ответ модели' } }] } }), 'Ответ модели');
+  assert.equal(extractResponseText({ choices: [{ message: { content: [{ text: 'Часть 1' }, { text: 'Часть 2' }] } }] }), 'Часть 1\nЧасть 2');
+});
+
+test('parses retry durations returned by providers', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  assert.equal(parseDurationMs('2m30s'), 150000);
+  assert.equal(parseResetAt('12', now), now + 12000);
+  assert.equal(parseResetAt('2m30s', now), now + 150000);
+});
+
+test('pauses Cloudflare models together when the shared daily Neurons quota is exhausted', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const until = calculateCooldownUntil({
+    route: { provider: 'cloudflare' },
+    status: 429,
+    message: 'Daily Neurons quota exceeded',
+    now
+  });
+  assert.equal(until, nextUtcMidnight(now));
+});
+
+test('uses the provider retry-after header for temporary rate limits', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const until = calculateCooldownUntil({
+    route: { provider: 'groq' },
+    status: 429,
+    message: 'Rate limit reached',
+    headers: { get: (name) => name === 'retry-after' ? '12' : null },
+    now
+  });
+  assert.equal(until, now + 12000);
+});
+
+test('falls back to Groq with the identical full conversation after Cloudflare daily quota exhaustion', async () => {
+  const db = {
+    exec() {},
+    prepare(sql) {
+      return {
+        get() {
+          if (sql.includes('SELECT COALESCE(MAX(cooldown_until)')) return { until: 0 };
+          return null;
+        },
+        run() { return { changes: 1 }; }
+      };
+    }
+  };
+  const routes = [
+    {
+      routeId: 'cloudflare-primary',
+      quotaKey: 'cloudflare-shared-daily-quota',
+      provider: 'cloudflare',
+      modelId: '@cf/zai-org/glm-4.7-flash',
+      url: 'https://api.cloudflare.com/client/v4/accounts/test/ai/run/test-model',
+      headers: { Authorization: 'Bearer test' }
+    },
+    {
+      routeId: 'groq-primary',
+      quotaKey: 'groq-primary',
+      provider: 'groq',
+      modelId: 'openai/gpt-oss-120b',
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      headers: { Authorization: 'Bearer test' }
+    }
+  ];
+  const messages = [
+    { role: 'system', content: 'Ты Пак. Отвечай в одном и том же стиле.' },
+    { role: 'user', content: 'Подбери товар до 500 рублей.' },
+    { role: 'assistant', content: 'Какой раздел каталога интересует?' },
+    { role: 'user', content: 'Подписки и игровые услуги. Каталог: [...]' }
+  ];
+  const calls = [];
+  const emptyHeaders = { get: () => null };
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    if (url.includes('api.cloudflare.com')) {
+      return {
+        ok: false,
+        status: 429,
+        headers: emptyHeaders,
+        json: async () => ({ success: false, errors: [{ message: 'Daily Neurons quota exceeded' }] })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: emptyHeaders,
+      json: async () => ({ choices: [{ message: { content: 'Нашёл подходящий товар.' } }] })
+    };
+  };
+
+  const result = await runProviderCascade({ db, routes, messages, userId: 7, fetchImpl });
+  assert.equal(result.answer, 'Нашёл подходящий товар.');
+  assert.equal(result.provider, 'groq');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].body.messages, messages);
+  assert.deepEqual(calls[1].body.messages, messages);
+  assert.equal(calls[1].body.model, 'openai/gpt-oss-120b');
+});
+));
+});
+
 test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
   assert.equal(extractResponseText({ result: { response: 'Ответ Cloudflare' } }), 'Ответ Cloudflare');
   assert.equal(extractResponseText({ choices: [{ message: { content: 'Ответ Groq' } }] }), 'Ответ Groq');
