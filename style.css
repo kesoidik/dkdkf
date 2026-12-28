@@ -3774,3 +3774,35 @@ input[type="checkbox"]:hover:not(:disabled),
 input[type="radio"]:hover:not(:disabled) {
   border-color: var(--accent);
 }
+
+/* Compact AI purchase actions and catalog trust details */
+.ai-product-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ai-product-actions .btn {
+  min-width: 0;
+  white-space: normal;
+}
+
+.mp-trust-mini {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: .7rem;
+  line-height: 1.35;
+}
+
+.mp-trust-mini span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .ai-product-actions {
+    grid-template-columns: 1fr;
+  }
+}
