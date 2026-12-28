@@ -1,13 +1,19 @@
 'use strict';
 
+const path = require('node:path');
+const { inflateRawSync } = require('node:zlib');
+
 const MODEL_ID = '@cf/zai-org/glm-4.7-flash';
 const PAK_AVATAR_URL = 'https://s3.amazonaws.com/comicgeeks/characters/avatars/36695.jpg?t=1769914024';
 const GLOBAL_DAILY_LIMIT = 2500;
 const USER_DAILY_LIMIT = 80;
-const MAX_PROMPT_CHARS = 1400;
-const PROVIDER_TIMEOUT_MS = 12000;
-const TOTAL_PROVIDER_TIMEOUT_MS = 45000;
-const MAX_COMPLETION_TOKENS = 384;
+const MAX_PROMPT_CHARS = 3500;
+const PROVIDER_TIMEOUT_MS = 20000;
+const TOTAL_PROVIDER_TIMEOUT_MS = 65000;
+const MAX_COMPLETION_TOKENS = 1200;
+const MAX_RESPONSE_CHARS = 12000;
+const MAX_ATTACHMENT_TEXT_CHARS = 12000;
+const MAX_PAK_IMAGES = 3;
 
 const PAK_PERSONA_RULES = [
   'Ты Пак — постоянный собеседник и помощник Berserk Market, маленький эльф-компаньон с тёплым, любознательным, немного озорным характером.',
@@ -16,6 +22,9 @@ const PAK_PERSONA_RULES = [
   'Не начинай каждый ответ с «Привет», «Здравствуйте» или повторного знакомства. Поздоровайся при первом сообщении в новом диалоге или в ответ на приветствие; в продолжающейся беседе сразу отвечай на сказанное и естественно связывай ответ с предыдущими репликами.',
   'Не заканчивай каждый ответ шаблонным «Чем могу помочь?» или длинным меню услуг. Не повторяй одно и то же вступление, предупреждение или объяснение, если оно уже было сказано и не требуется снова.',
   'Если пользователь шутит, делает комплимент или говорит о личных предпочтениях, отвечай легко, по ситуации и с характером Пака — не превращай каждую реплику в справочную статью. Ты можешь изображать характер Пака, но не утверждай, что буквально являешься человеком или обладаешь человеческим сознанием.',
+  'Сначала отвечай на смысл и эмоцию последнего сообщения. Ты не продавец и не рекламный бот: не предлагай товары, каталог, оформление заказа или помощь с покупкой, если пользователь сам об этом не спрашивал. После благодарности, признания, шутки или обычного разговора не добавляй рекламный хвост и не переводи тему обратно на маркет.',
+  'На тёплые слова отвечай тепло и коротко, например: «И я тебя ценю, бро! Рад быть рядом 💚». Не начинай такой ответ с приветствия и не перечисляй товары. Не повторяй имя пользователя без необходимости.',
+  'Проверяй историю: если в текущем чате уже есть сообщения, считай разговор продолжающимся и не здоровайся заново. Приветствие уместно только в начале нового диалога или в ответ на приветствие пользователя.',
   'Используй историю текущего личного чата: помни недавние вопросы и ответы, не проси повторять уже сообщённое и не отвечай так, будто разговор начался заново. Обращайся к пользователю по переданному нику естественно и изредка, не в каждом сообщении.',
   'Отвечай по-русски, кратко и понятно. Если пользователь пишет на другом языке — отвечай на нём. Предпочитай естественные абзацы; используй списки только когда они действительно улучшают ответ.',
   'Опирайся на переданный каталог и сведения о заказе. Не придумывай товары, цены, наличие, комиссии, сроки или статусы. Если точных сведений нет — прямо скажи, что их нужно проверить на сайте или у продавца.',
@@ -51,18 +60,156 @@ function extractPakMention(value) {
   };
 }
 
-function redactSensitiveText(value) {
+function redactSensitiveText(value, maxLength = 1800) {
   return String(value || '')
     .replace(/((?:пароль|password|passphrase|код восстановления|recovery code|seed phrase|секретная фраза|private key|приватный ключ|секретный ключ|api[\s_-]?key|токен доступа)\s*[:=]?\s*)([^\s,;]+)/giu, '$1[скрыто]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu, 'Bearer [скрыто]')
     .replace(/\b(?:sk|ghp|gho|github_pat|cf)_[A-Za-z0-9_-]{12,}\b/giu, '[скрытый токен]')
     .replace(/\b\d{6}\b/g, '[шестизначный код скрыт]')
-    .slice(0, 1800);
+    .slice(0, Math.max(0, Number(maxLength) || 1800));
 }
 
 function getPakDisplayName(user) {
   const raw = user?.display_name || (Number(user?.id) === 1 ? 'Major' : '');
   return String(raw).normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 32);
+}
+
+
+function xmlDecode(value) {
+  return String(value || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(0x10ffff, Number(n))))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(0x10ffff, parseInt(n, 16))));
+}
+
+function zipTextEntries(buffer, matcher, maxEntries = 40) {
+  const data = Buffer.from(buffer || []);
+  const minimum = Math.max(0, data.length - 65_557);
+  let eocd = -1;
+  for (let i = data.length - 22; i >= minimum; i -= 1) {
+    if (data.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Некорректный архив документа');
+  const total = Math.min(data.readUInt16LE(eocd + 10), 1000);
+  let offset = data.readUInt32LE(eocd + 16);
+  const found = [];
+  for (let i = 0; i < total && found.length < maxEntries; i += 1) {
+    if (offset + 46 > data.length || data.readUInt32LE(offset) !== 0x02014b50) break;
+    const method = data.readUInt16LE(offset + 10);
+    const compressedSize = data.readUInt32LE(offset + 20);
+    const uncompressedSize = data.readUInt32LE(offset + 24);
+    const nameLength = data.readUInt16LE(offset + 28);
+    const extraLength = data.readUInt16LE(offset + 30);
+    const commentLength = data.readUInt16LE(offset + 32);
+    const localOffset = data.readUInt32LE(offset + 42);
+    const name = data.toString('utf8', offset + 46, offset + 46 + nameLength);
+    const nextOffset = offset + 46 + nameLength + extraLength + commentLength;
+    if (matcher(name) && uncompressedSize <= 1_000_000 && localOffset + 30 <= data.length &&
+        data.readUInt32LE(localOffset) === 0x04034b50) {
+      const localNameLength = data.readUInt16LE(localOffset + 26);
+      const localExtraLength = data.readUInt16LE(localOffset + 28);
+      const start = localOffset + 30 + localNameLength + localExtraLength;
+      const end = start + compressedSize;
+      if (end <= data.length) {
+        const compressed = data.subarray(start, end);
+        let output;
+        if (method === 0) output = Buffer.from(compressed);
+        else if (method === 8) output = inflateRawSync(compressed, { maxOutputLength: 1_000_000 });
+        if (output && output.length <= 1_000_000) found.push({ name, text: output.toString('utf8') });
+      }
+    }
+    offset = nextOffset;
+    if (offset <= 0 || offset > data.length) break;
+  }
+  return found;
+}
+
+function xmlTextNodes(xml, tag) {
+  const expression = new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>', 'gi');
+  return [...String(xml || '').matchAll(expression)].map(match => xmlDecode(match[1].replace(/<[^>]+>/g, ''))).filter(Boolean);
+}
+
+function extractPakAttachmentText(file) {
+  const filename = String(file?.file_name || file?.name || 'file');
+  const extension = path.extname(filename).toLowerCase();
+  const mime = String(file?.mime_type || file?.type || '').toLowerCase();
+  const data = Buffer.from(file?.data || []);
+  if (!data.length) return '';
+  let content = '';
+  if (['.txt', '.md', '.markdown', '.csv', '.json', '.xml', '.yaml', '.yml', '.log', '.ini', '.html', '.htm', '.rtf'].includes(extension) ||
+      mime.startsWith('text/') || ['application/json', 'application/xml'].includes(mime)) {
+    content = data.toString('utf8');
+    if (extension === '.rtf' || mime === 'application/rtf') {
+      content = content.replace(/\\'[0-9a-f]{2}/gi, ' ').replace(/\\par[d]?\b/g, '\n')
+        .replace(/\\tab\b/g, '\t').replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '');
+    } else if (extension === '.html' || extension === '.htm' || mime === 'text/html') {
+      content = content.replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ');
+    }
+  } else if (extension === '.docx') {
+    const entry = zipTextEntries(data, name => name === 'word/document.xml', 1)[0];
+    if (entry) content = xmlTextNodes(entry.text, 'w:t').join(' ').replace(/\s+/g, ' ');
+  } else if (extension === '.pptx') {
+    const entries = zipTextEntries(data, name => /^ppt\/slides\/slide\d+\.xml$/i.test(name), 30);
+    content = entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .map((entry, index) => 'Слайд ' + (index + 1) + ': ' + xmlTextNodes(entry.text, 'a:t').join(' ')).join('\n');
+  } else if (extension === '.xlsx') {
+    const entries = zipTextEntries(data, name => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/i.test(name), 40);
+    const sharedXml = entries.find(entry => entry.name === 'xl/sharedStrings.xml')?.text || '';
+    const shared = [...sharedXml.matchAll(/<si\b[\s\S]*?<\/si>/gi)]
+      .map(match => xmlTextNodes(match[0], 't').join(' '));
+    const sheets = entries.filter(entry => /^xl\/worksheets\/sheet\d+\.xml$/i.test(entry.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    content = sheets.map((sheet, sheetIndex) => {
+      const cells = [...sheet.text.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/gi)].map(match => {
+        const ref = match[1].match(/\br="([^"]+)"/i)?.[1] || '';
+        const type = match[1].match(/\bt="([^"]+)"/i)?.[1] || '';
+        const value = match[2].match(/<v>([\s\S]*?)<\/v>/i)?.[1];
+        const text = type === 's' ? (shared[Number(value)] || '') :
+          type === 'inlineStr' ? xmlTextNodes(match[2], 't').join(' ') : xmlDecode(value || '');
+        return text ? (ref ? ref + ': ' : '') + text : '';
+      }).filter(Boolean);
+      return 'Лист ' + (sheetIndex + 1) + ':\n' + cells.join('\n');
+    }).join('\n');
+  }
+  return String(content || '').replace(/\u0000/g, '').replace(/[\x01-\x08\x0B\x0C\x0E-\x1F]/g, ' ')
+    .replace(/[ \t]+/g, ' ').trim().slice(0, MAX_ATTACHMENT_TEXT_CHARS);
+}
+
+async function transcribePakAudio(file, fetchImpl = fetch) {
+  const apiKey = String(process.env.GROQ_API_KEY || '').trim();
+  if (!apiKey) throw new Error('Для распознавания голосовых в Railway пока не настроен GROQ_API_KEY.');
+  const data = Buffer.from(file?.data || []);
+  if (!data.length) throw new Error('Голосовое сообщение оказалось пустым.');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([data], { type: String(file.mime_type || 'audio/webm') }), String(file.file_name || 'voice.webm'));
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('response_format', 'json');
+    const response = await fetchImpl('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey },
+      body: form,
+      signal: controller.signal
+    });
+    let payload = {};
+    try { payload = await response.json(); } catch {}
+    if (!response.ok) {
+      const detail = String(payload?.error?.message || payload?.message || '').slice(0, 180);
+      throw new Error('Не удалось распознать голосовое сообщение.' + (detail ? ' ' + detail : ''));
+    }
+    const transcript = String(payload?.text || '').trim();
+    if (!transcript) throw new Error('В голосовом сообщении не удалось разобрать речь.');
+    return transcript.slice(0, 6000);
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error('Распознавание голосового заняло слишком много времени. Попробуй отправить запись короче.');
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function safeCatalogContext(prompt, listProducts) {
@@ -223,7 +370,7 @@ function extractResponseText(payload) {
   } else if (value && typeof value === 'object') {
     value = String(value.text || value.content || '');
   }
-  return String(value || '').trim().slice(0, 5000);
+  return String(value || '').trim().slice(0, MAX_RESPONSE_CHARS);
 }
 
 function getProviderErrorText(payload) {
@@ -531,10 +678,6 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       return true;
     }
     const prompt = redactSensitiveText(isPakChat ? source.body : extracted.prompt).slice(0, MAX_PROMPT_CHARS);
-    if (!prompt) {
-      sendJson(res, 400, { error: 'Напишите вопрос для Пака. Вложения пока не анализируются.' });
-      return true;
-    }
 
     const existing = db.prepare(
       "SELECT id FROM chat_messages WHERE reply_to_message_id=? AND sender_type='pak'"
@@ -564,6 +707,49 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       return true;
     }
 
+    const attachmentRows = db.prepare(
+      'SELECT file_name,mime_type,data,size_bytes FROM chat_attachments WHERE message_id=? AND chat_id=? ORDER BY created_at,file_name'
+    ).all(messageId, access.row.id);
+    if (!prompt && !attachmentRows.length) {
+      sendJson(res, 400, { error: 'Напишите Паку сообщение или прикрепите файл.' });
+      return true;
+    }
+    const images = [];
+    const attachmentNotes = [];
+    let extractedChars = 0;
+    for (const file of attachmentRows) {
+      const mime = String(file.mime_type || '').toLowerCase();
+      const fileName = String(file.file_name || 'Вложение').slice(0, 120);
+      if (mime.startsWith('image/')) {
+        if (images.length < MAX_PAK_IMAGES && Buffer.from(file.data || []).length <= 4 * 1024 * 1024) {
+          images.push({ name: fileName, mime, data: Buffer.from(file.data) });
+        } else {
+          attachmentNotes.push('Изображение «' + fileName + '» пропущено: можно анализировать не более трёх изображений по 4 МБ за один запрос.');
+        }
+        continue;
+      }
+      if (mime.startsWith('audio/')) {
+        try {
+          const transcript = await transcribePakAudio(file);
+          attachmentNotes.push('Расшифровка голосового сообщения «' + fileName + '»:\n' + transcript);
+        } catch (error) {
+          sendJson(res, 422, { error: error.message || 'Не удалось распознать голосовое сообщение.' });
+          return true;
+        }
+        continue;
+      }
+      const extractedText = extractPakAttachmentText(file);
+      if (extractedText) {
+        const remaining = Math.max(0, MAX_ATTACHMENT_TEXT_CHARS - extractedChars);
+        const safeText = redactSensitiveText(extractedText, remaining);
+        if (safeText) {
+          attachmentNotes.push('Текст из файла «' + fileName + '»:\n' + safeText);
+          extractedChars += safeText.length;
+        }
+      } else {
+        attachmentNotes.push('Пользователь приложил файл «' + fileName + '» (' + mime + '). Его содержимое не удалось извлечь автоматически. Не делай вид, что прочитал файл; попроси прислать поддерживаемый формат или вставить текст.');
+      }
+    }
     const catalog = safeCatalogContext(prompt, listProducts);
     const order = access.order ? {
       id: String(access.order.id || ''),
@@ -597,10 +783,26 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       messages = [{ role: 'user', content: prompt + '\n\n' + referenceContext }];
     }
 
+    const attachmentContext = attachmentNotes.length ? '\n\nВложения пользователя:\n' + attachmentNotes.join('\n\n') : '';
+    const lastUserIndex = messages.map((item) => item.role).lastIndexOf('user');
+    if (lastUserIndex >= 0) {
+      const userText = String(messages[lastUserIndex].content || '') + attachmentContext;
+      messages[lastUserIndex].content = images.length
+        ? [{ type: 'text', text: userText + '\n\nПользователь прикрепил изображения. Внимательно изучи сами изображения и ответь на вопрос по их содержимому.' },
+          ...images.map((image) => ({ type: 'image_url', image_url: { url: 'data:' + image.mime + ';base64,' + image.data.toString('base64') } }))]
+        : userText;
+    }
     const providerMessages = [{ role: 'system', content: buildSystemPrompt() }, ...messages];
+    const imageRoutes = images.length
+      ? routes.filter((route) => route.provider === 'groq' && route.modelId === 'qwen/qwen3.8-27b')
+      : routes;
+    if (images.length && !imageRoutes.length) {
+      sendJson(res, 503, { error: 'Для анализа изображений нужен активный Groq Qwen Vision. Проверьте GROQ_API_KEY в Railway.' });
+      return true;
+    }
     const result = await runProviderCascade({
       db,
-      routes,
+      routes: imageRoutes,
       messages: providerMessages,
       userId: user.id
     });
@@ -649,6 +851,8 @@ module.exports.extractPakMention = extractPakMention;
 module.exports.redactSensitiveText = redactSensitiveText;
 module.exports.safeCatalogContext = safeCatalogContext;
 module.exports.getPakDisplayName = getPakDisplayName;
+module.exports.extractPakAttachmentText = extractPakAttachmentText;
+module.exports.transcribePakAudio = transcribePakAudio;
 module.exports.PAK_PERSONA_RULES = PAK_PERSONA_RULES;
 module.exports.MODEL_ID = MODEL_ID;
 module.exports.PAK_AVATAR_URL = PAK_AVATAR_URL;
