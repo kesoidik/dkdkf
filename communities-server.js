@@ -177,6 +177,14 @@ function createCommunitiesApi(options) {
       if(!auth(user,res))return true;const access=requireSpace(invite[1].toUpperCase(),user,res);if(!access)return true;if(!permission(access.space,user,'manageInvites'))return sendJson(res,403,{error:'Недостаточно прав.'});
       return sendJson(res,200,{invites:db.prepare('SELECT id,expires_at AS expiresAt,max_uses AS maxUses,uses_count AS usesCount,revoked_at AS revokedAt,created_at AS createdAt FROM community_invites WHERE community_id=? ORDER BY id DESC LIMIT 50').all(access.space.id)});
     }
+    const inviteRevoke=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/invites\/(\d+)$/i);
+    if(inviteRevoke&&method==='DELETE'){
+      if(!auth(user,res))return true;const access=requireSpace(inviteRevoke[1].toUpperCase(),user,res);if(!access)return true;
+      if(!permission(access.space,user,'manageInvites'))return sendJson(res,403,{error:'Недостаточно прав для управления приглашениями.'});
+      const result=db.prepare('UPDATE community_invites SET revoked_at=? WHERE id=? AND community_id=? AND revoked_at IS NULL').run(now(),Number(inviteRevoke[2]),access.space.id);
+      if(result.changes!==1)return sendJson(res,404,{error:'Активное приглашение не найдено.'});
+      audit(access.space.id,user.id,'invite_revoked',null,{inviteId:Number(inviteRevoke[2])});return sendJson(res,200,{ok:true});
+    }
     const memberList=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/members$/i);
     if(memberList&&method==='GET'){
       if(!auth(user,res))return true;const access=requireSpace(memberList[1].toUpperCase(),user,res);if(!access)return true;
@@ -266,8 +274,45 @@ function createCommunitiesApi(options) {
 
     const auditMatch=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/audit$/i);
     if(auditMatch&&method==='GET'){if(!auth(user,res))return true;const access=requireSpace(auditMatch[1].toUpperCase(),user,res);if(!access)return true;if(!permission(access.space,user,'manageMembers'))return sendJson(res,403,{error:'Недостаточно прав.'});const rows=db.prepare('SELECT id,actor_user_id AS actorUserId,action,target_user_id AS targetUserId,details_json AS detailsJson,created_at AS createdAt FROM community_audit WHERE community_id=? ORDER BY id DESC LIMIT 100').all(access.space.id).map(r=>({...r,details:JSON.parse(r.detailsJson||'{}')}));return sendJson(res,200,{events:rows});}
+    const deleteSpace=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})$/i);
+    if(deleteSpace&&method==='DELETE'){
+      if(!auth(user,res))return true;const access=requireSpace(deleteSpace[1].toUpperCase(),user,res);if(!access)return true;
+      if(Number(access.space.owner_user_id)!==Number(user.id))return sendJson(res,403,{error:'Удалить сообщество может только владелец.'});
+      const linkedId=access.space.discussion_group_id;
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        audit(access.space.id,user.id,'community_deleted',null,{title:access.space.title});
+        if(linkedId)db.prepare('DELETE FROM communities WHERE id=? AND linked_channel_id=?').run(linkedId,access.space.id);
+        db.prepare('DELETE FROM communities WHERE id=?').run(access.space.id);
+        db.exec('COMMIT');
+      }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
+      return sendJson(res,200,{ok:true,deleted:true});
+    }
     const transfer=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/transfer-owner$/i);
-    if(transfer&&method==='POST'){if(!auth(user,res))return true;const access=requireSpace(transfer[1].toUpperCase(),user,res);if(!access)return true;if(Number(access.space.owner_user_id)!==Number(user.id))return sendJson(res,403,{error:'Передать владение может только владелец.'});const body=await readBody(req,3000),target=Number(body.userId);if(!getMember(access.space.id,target))return sendJson(res,404,{error:'Новый владелец должен быть участником.'});db.exec('BEGIN IMMEDIATE');try{const full=JSON.stringify(Object.fromEntries(PERMISSION_KEYS.map(k=>[k,true])));db.prepare("UPDATE community_members SET role='admin',permissions=? WHERE community_id=? AND user_id=?").run(full,access.space.id,user.id);db.prepare("UPDATE community_members SET role='owner',permissions='{}' WHERE community_id=? AND user_id=?").run(access.space.id,target);db.prepare('UPDATE communities SET owner_user_id=?,updated_at=? WHERE id=?').run(target,now(),access.space.id);audit(access.space.id,user.id,'ownership_transferred',target);db.exec('COMMIT');}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}return sendJson(res,200,{ok:true});}
+    if(transfer&&method==='POST'){
+      if(!auth(user,res))return true;const access=requireSpace(transfer[1].toUpperCase(),user,res);if(!access)return true;
+      if(Number(access.space.owner_user_id)!==Number(user.id))return sendJson(res,403,{error:'Передать владение может только владелец.'});
+      const body=await readBody(req,3000),target=Number(body.userId);
+      if(!Number.isSafeInteger(target)||target<1||target===Number(user.id)||!getMember(access.space.id,target))return sendJson(res,404,{error:'Новый владелец должен быть другим участником сообщества.'});
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const full=JSON.stringify(Object.fromEntries(PERMISSION_KEYS.map(k=>[k,true])));
+        db.prepare("UPDATE community_members SET role='admin',permissions=? WHERE community_id=? AND user_id=?").run(full,access.space.id,user.id);
+        db.prepare("UPDATE community_members SET role='owner',permissions='{}' WHERE community_id=? AND user_id=?").run(access.space.id,target);
+        db.prepare('UPDATE communities SET owner_user_id=?,updated_at=? WHERE id=?').run(target,now(),access.space.id);
+        if(access.space.discussion_group_id){
+          const linked=getSpace(access.space.discussion_group_id);
+          if(linked){
+            addMember(linked,target);
+            db.prepare("UPDATE community_members SET role='admin',permissions=? WHERE community_id=? AND user_id=?").run(full,linked.id,user.id);
+            db.prepare("UPDATE community_members SET role='owner',permissions='{}' WHERE community_id=? AND user_id=?").run(linked.id,target);
+            db.prepare('UPDATE communities SET owner_user_id=?,updated_at=? WHERE id=?').run(target,now(),linked.id);
+          }
+        }
+        audit(access.space.id,user.id,'ownership_transferred',target);db.exec('COMMIT');
+      }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
+      return sendJson(res,200,{ok:true});
+    }
     return false;
   }
   return {handle};
