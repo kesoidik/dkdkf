@@ -7,6 +7,7 @@ const {
   redactSensitiveText,
   safeCatalogContext,
   getPakDisplayName,
+  normalizePakResponse,
   PAK_PERSONA_RULES,
   extractPakAttachmentText,
   transcribePakAudio,
@@ -39,6 +40,22 @@ test('Pak persona continues the conversation without repetitive greetings', () =
   assert.match(prompt, /не добавляй рекламный хвост/);
 });
 
+
+
+test('removes repetitive greetings only in an ongoing chat when the user did not greet', () => {
+  assert.equal(normalizePakResponse('Привет, Major! 😊 Рад тебя видеть.', {
+    continuing: true,
+    userMessage: 'Спасибо тебе, бро.'
+  }), '😊 Рад тебя видеть.');
+  assert.equal(normalizePakResponse('Привет! Как дела?', {
+    continuing: true,
+    userMessage: 'Привет, Пак!'
+  }), 'Привет! Как дела?');
+  assert.equal(normalizePakResponse('Привет! Чем помочь?', {
+    continuing: false,
+    userMessage: 'Привет!'
+  }), 'Привет! Чем помочь?');
+});
 
 test('extracts readable text from common text attachments', () => {
   const text = extractPakAttachmentText({
