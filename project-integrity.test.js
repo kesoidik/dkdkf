@@ -507,3 +507,20 @@ test('theme.js is included in the strict public static-file allow-list', () => {
   assert.ok(start >= 0 && end > start, 'static root-file allow-list must exist');
   assert.ok(server.slice(start, end).includes("'/theme.js'"), 'the theme script used by index.html must be publicly served');
 });
+
+
+test('Gitleaks false-positive allowlist is scoped to the non-secret marketplace storage slot', () => {
+  const ui = read('marketplace-ui.js');
+  const config = read('.gitleaks.toml');
+  assert.ok(ui.includes("const comparisonStorageSlot = 'bm_marketplace_compare_v1';"));
+  assert.ok(ui.includes('sessionStorage.getItem(comparisonStorageSlot)'));
+  assert.ok(ui.includes('sessionStorage.setItem(comparisonStorageSlot'));
+  assert.ok(config.includes('useDefault = true'), 'all built-in Gitleaks rules must remain enabled');
+  assert.ok(config.includes('targetRules = ["generic-api-key"]'), 'allowlist must affect only the exact false-positive rule');
+  assert.ok(config.includes('condition = "AND"'), 'both the path and exact historical line must match');
+  assert.ok(config.includes('marketplace-ui\\\\.js'), 'allowlist must be limited to the marketplace UI file');
+  assert.ok(config.includes('comparisonKey') && config.includes('bm_marketplace_compare_v1'),
+    'allowlist must match only the historic localStorage variable assignment');
+  assert.ok(config.includes('regexTarget = "line"'), 'the exception must match the single source line, not broad secrets');
+  assert.ok(!config.includes('disabledRules'), 'no secret-detection rule may be disabled');
+});
