@@ -121,8 +121,8 @@
     const identity = await E2EE.generateIdentityKeyPair();
     const recovery = await E2EE.createRecoveryPackage(identity, passphrase);
     await registerIdentity(identity);
-    await saveLocalIdentity(id, identity);
     downloadRecoveryPackage(recovery, id);
+    await saveLocalIdentity(id, identity);
     showToast('E2EE-ключ подготовлен. Файл восстановления скачан — сохраните его и фразу отдельно.', 'success');
   }
   async function exportRecovery() {
@@ -184,6 +184,9 @@
     const hasTwo = (config.e2eeParticipants || []).length === 2;
     const allKeys = hasTwo && config.e2eeParticipants.every(p => p.hasKey);
     const trusted = allPeerKeysTrusted(config);
+    const secureDescription = activeMode(status)
+      ? 'Содержимое новых сообщений шифруется в браузере до отправки. Сервер хранит только шифротекст и публичные ключи.'
+      : 'Пока E2EE выключено, обычные сообщения и вложения хранятся на сервере. Включение произойдёт только после подготовки ключей и согласия обоих участников.';
     const status = String(config.e2eeStatus || 'off');
     const requester = Number(config.e2eeRequestedBy || 0);
     const statusText = status === 'on' ? 'Включено'
@@ -219,10 +222,10 @@
     }
     return '<section class="bm-chat-e2ee-panel" data-e2ee-chat="' + esc(chatId) + '">' +
       '<div class="bm-e2ee-top"><div><strong>Сквозное шифрование (E2EE)</strong><span class="bm-e2ee-state">' + esc(statusText) + '</span></div><span class="bm-e2ee-lock">🔐</span></div>' +
-      '<p class="bm-e2ee-description">E2EE можно включить только по согласию обоих участников. Приватные ключи остаются в браузере; сервер хранит публичные ключи и зашифрованные сообщения.</p>' +
+      '<p class="bm-e2ee-description">' + esc(secureDescription) + '</p>' +
       (config.e2eeIsParticipant && hasTwo ? '<div class="bm-e2ee-participants">' + participantRows(config) + '</div>' : '') +
       actions +
-      (activeMode(status) ? '<p class="bm-e2ee-warning">Включён E2EE: сервер не видит текст. В этой версии доступны только текстовые сообщения; файлы и голосовые отключены. Старые сообщения до включения остаются незашифрованными.</p>' : '') +
+      (activeMode(status) ? '<p class="bm-e2ee-warning">Новые текстовые сообщения шифруются до отправки. Новые файлы и голосовые пока запрещены, потому что серверный антивирус не может проверить зашифрованное содержимое. Старые сообщения и вложения остаются в истории без E2EE.</p>' : '') +
       (status === 'off' && (typeof bmEscrowChatState !== 'undefined' && bmEscrowChatState.messages || []).some(m => m.encrypted) ? '<p class="bm-e2ee-hint">E2EE сейчас выключено, но в истории есть сообщения, зашифрованные ранее. Для чтения им по-прежнему нужен ключ восстановления.</p>' : '') +
       '</section>';
   }
@@ -282,7 +285,10 @@
           if (!me.fingerprint || localFingerprint !== me.fingerprint) throw new Error('Локальный ключ не совпадает с публичным ключом аккаунта. Восстановите правильный файл.');
           const sender = participants.find(p => Number(p.userId) === Number(m.senderUserId));
           if (!sender || !sender.bundle) throw new Error('Не найден публичный ключ отправителя.');
-          if (Number(sender.userId) !== id && !isPeerTrusted(sender)) throw new Error('Отпечаток собеседника ещё не подтверждён или изменился.');
+          if (Number(sender.userId) !== id) {
+            if (await E2EE.fingerprintIdentityBundle(sender.bundle) !== sender.fingerprint) throw new Error('Публичный ключ собеседника не совпадает с опубликованным отпечатком.');
+            if (!isPeerTrusted(sender)) throw new Error('Отпечаток собеседника ещё не подтверждён или изменился.');
+          }
           const packet = JSON.parse(m.body);
           const payload = await E2EE.decryptMessage({
             chatId: config.chatId,
@@ -320,6 +326,7 @@
       if (!own || !peer || !peer.bundle || !own.bundle) throw new Error('Не найдены публичные ключи обоих участников. Обновите чат.');
       const fingerprint = await E2EE.fingerprintIdentityBundle(await publicBundle(identity));
       if (fingerprint !== own.fingerprint) throw new Error('Локальный ключ не совпадает с зарегистрированным. Восстановите исходный файл ключа.');
+      if (await E2EE.fingerprintIdentityBundle(peer.bundle) !== peer.fingerprint) throw new Error('Публичный ключ собеседника не совпадает с отпечатком. Отправка остановлена.');
       if (!isPeerTrusted(peer)) throw new Error('Сначала сверьте и подтвердите отпечаток ключа собеседника.');
       const encryptedPayload = await E2EE.encryptMessage({
         chatId,
@@ -349,7 +356,12 @@
     if (trust) {
       event.preventDefault();
       const participant = (activeView && activeView.e2eeParticipants || []).find(p => Number(p.userId) === Number(trust.dataset.e2eeTrust));
-      if (!participant || !participant.fingerprint) return;
+      if (!participant || !participant.fingerprint || !participant.bundle) return;
+      const computedFingerprint = await E2EE.fingerprintIdentityBundle(participant.bundle);
+      if (computedFingerprint !== participant.fingerprint) {
+        showToast('Публичный ключ собеседника не совпадает с опубликованным отпечатком. Не включайте E2EE.', 'error');
+        return;
+      }
       const previous = localStorage.getItem(trustKey(participant.userId));
       const warning = previous && previous !== participant.fingerprint
         ? 'Отпечаток изменился. Это может означать смену ключа собеседника или попытку подмены. Подтверждайте только после независимой сверки с собеседником.'
@@ -375,8 +387,13 @@
       } else if (action === 'export') {
         await exportRecovery();
       } else {
-        if (['request-enable','accept-enable'].includes(action) && !allPeerKeysTrusted(config)) {
-          throw new Error('Сначала сверьте и подтвердите отпечаток ключа собеседника.');
+        if (['request-enable','accept-enable'].includes(action)) {
+          if (!allPeerKeysTrusted(config)) throw new Error('Сначала сверьте и подтвердите отпечаток ключа собеседника.');
+          for (const participant of (config.e2eeParticipants || []).filter(p => Number(p.userId) !== userId())) {
+            if (await E2EE.fingerprintIdentityBundle(participant.bundle) !== participant.fingerprint) {
+              throw new Error('Публичный ключ собеседника не совпадает с отпечатком. E2EE не включён.');
+            }
+          }
         }
         await apiRequest('/api/chats/' + encodeURIComponent(config.chatId) + '/e2ee', {
           method: 'POST', body: JSON.stringify({ action })
