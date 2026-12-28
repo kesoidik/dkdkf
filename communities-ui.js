@@ -2,11 +2,12 @@
   'use strict';
   const $ = selector => document.querySelector(selector);
   const esc = value => typeof window.escapeHtml === 'function' ? window.escapeHtml(String(value == null ? '' : value)) : String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  const state = { scope:'mine', kind:'', query:'', items:[], activeId:'', space:null, messages:[], members:[], topics:[], requests:[], tab:'messages', topicId:'', replyToId:'', polling:null, editorMode:'create', editorFile:null, selectedMember:null, inviteToken:'' };
+  const state = { scope:'mine', kind:'', query:'', items:[], activeId:'', space:null, messages:[], members:[], topics:[], requests:[], tab:'messages', topicId:'', messageQuery:'', replyToId:'', polling:null, editorMode:'create', editorFile:null, selectedMember:null, inviteToken:'' };
   const page = () => $('#page-communities');
   const notify = (message,type='info') => { if(typeof window.showToast==='function')window.showToast(message,type); };
   const api = (path,options={}) => window.apiRequest(path,{...options,body:options.body===undefined?undefined:(typeof options.body==='string'?options.body:JSON.stringify(options.body))});
   const base = id => '/api/communities/'+encodeURIComponent(id);
+  const messagesUrl = id => {const params=new URLSearchParams();if(state.topicId)params.set('topicId',state.topicId);if(state.messageQuery)params.set('q',state.messageQuery);return base(id)+'/messages'+(params.toString()?'?'+params.toString():'');};
   const date = value => new Date(Number(value)||Date.now()).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
   const avatar = (url,name,size='') => url ? '<img class="community-avatar '+size+'" src="'+esc(url)+'" alt="" data-bm-hide-on-error>' : '<span class="community-avatar community-avatar--empty '+size+'" aria-hidden="true">👥</span>';
   const typeLabel = kind => kind==='channel'?'Канал':'Группа';
@@ -39,7 +40,7 @@
       const result=await api(base(id));state.space=result.community;
       if(!keepTab)state.tab='messages';
       const [messageResult,memberResult,topicResult]=await Promise.all([
-        state.space.canRead?api(base(id)+'/messages'+(state.topicId?'?topicId='+encodeURIComponent(state.topicId):'')).catch(()=>({messages:[]})):Promise.resolve({messages:[]}),
+        state.space.canRead?api(messagesUrl(id)).catch(()=>({messages:[]})):Promise.resolve({messages:[]}),
         api(base(id)+'/members').catch(()=>({members:[],visible:false})),
         state.space.isMember&&state.space.kind==='group'?api(base(id)+'/topics').catch(()=>({topics:[]})):Promise.resolve({topics:[]})
       ]);
@@ -100,6 +101,7 @@
     const s=state.space;
     if(!s.canRead&&!s.isMember)return '<div class="community-empty"><strong>Вступите, чтобы читать сообщения</strong><p>Публичная история скрыта настройками этого сообщества.</p></div>';
     const topicSelector=s.kind==='group'&&state.topics.length?'<label class="community-topic-filter"><span>Тема</span><select id="communityTopicSelect"><option value="">Все темы</option>'+state.topics.map(t=>'<option value="'+Number(t.id)+'" '+(String(state.topicId)===String(t.id)?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select></label>':'';
+    const historySearch='<form id="communityHistorySearchForm" class="community-history-search"><input id="communityHistorySearch" type="search" maxlength="80" value="'+esc(state.messageQuery)+'" placeholder="Поиск по истории сообщений"><button type="submit" class="btn btn-outline">Найти</button>'+(state.messageQuery?'<button type="button" class="btn btn-outline" data-community-history-reset>Сброс</button>':'')+'</form>';
     const messages=state.messages.map(message=>{
       const poll=message.poll?'<div class="community-poll"><strong>'+esc(message.poll.question)+'</strong>'+message.poll.options.map(option=>'<button type="button" class="community-poll-option '+(option.selected?'selected':'')+'" data-poll-vote="'+message.poll.id+'" data-poll-option="'+option.index+'" '+(message.poll.closed?'disabled':'')+'><span>'+esc(option.label)+'</span><b>'+option.votes+'</b></button>').join('')+'<small>'+(message.poll.multipleAnswers?'Можно выбрать несколько вариантов':'Один вариант ответа')+(message.poll.closed?' · Опрос завершён':'')+'</small></div>':'';
       const files=(message.attachments||[]).map(file=>'<button type="button" class="community-file" data-community-download="'+esc(file.url)+'" data-community-name="'+esc(file.name)+'">⇩ '+esc(file.name)+' · '+formatBytes(file.sizeBytes)+'</button>').join('');
@@ -122,8 +124,8 @@
       '<div class="community-composer-toolbar"><label class="btn btn-outline community-attach">＋ Файлы<input id="communityFiles" type="file" multiple hidden></label><span id="communityFileNames"></span><div><button type="button" class="btn btn-outline" data-community-poll>Опрос</button><button type="submit" class="btn btn-primary">Опубликовать</button></div></div></form>':
       (s.isMember?'<div class="community-readonly-note">Отправка сообщений для вас отключена настройками или правами администратора.</div>':'');
     const discussion=s.kind==='channel'&&s.discussionGroupId?'<div class="community-discussion-bar"><span>Обсуждения публикаций находятся в связанной группе.</span><button type="button" class="btn btn-outline" data-community-discussion="'+esc(s.discussionGroupId)+'">Открыть комментарии</button></div>':'';
-    return '<div class="community-messages-toolbar">'+(s.kind==='group'?'Групповая переписка':'Публикации канала')+topicSelector+'</div>'+
-      '<div class="community-message-list" id="communityMessageList">'+(messages||'<p class="community-no-messages">Пока нет сообщений.</p>')+'</div>'+discussion+composer;
+    return '<div class="community-messages-toolbar">'+(s.kind==='group'?'Групповая переписка':'Публикации канала')+topicSelector+historySearch+'</div>'+
+      '<div class="community-message-list" id="communityMessageList">'+(messages||(state.messageQuery?'<p class="community-no-messages">Ничего не найдено по этому запросу.</p>':'<p class="community-no-messages">Пока нет сообщений.</p>'))+'</div>'+discussion+composer;
   }
   function formatBytes(value){const n=Number(value)||0;return n<1024?n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КБ':(n/1024/1024).toFixed(1)+' МБ';}
   function hydrateAttachments(host){
@@ -229,7 +231,7 @@
     catch(error){notify(error.message||'Не удалось загрузить журнал.','error');}
   }
   async function handleClick(event){
-    const open=event.target.closest('[data-community-open]');if(open){state.topicId='';await openSpace(open.dataset.communityOpen);return;}
+    const open=event.target.closest('[data-community-open]');if(open){state.topicId='';state.messageQuery='';await openSpace(open.dataset.communityOpen);return;}
     const filter=event.target.closest('[data-community-scope]');if(filter){state.scope=filter.dataset.communityScope;document.querySelectorAll('[data-community-scope]').forEach(b=>b.classList.toggle('active',b===filter));await loadList();return;}
     const kind=event.target.closest('[data-community-kind]');if(kind){state.kind=kind.dataset.communityKind;document.querySelectorAll('[data-community-kind]').forEach(b=>b.classList.toggle('active',b===kind));await loadList();return;}
     const tab=event.target.closest('[data-community-tab]');if(tab){state.tab=tab.dataset.communityTab;renderWorkspace();return;}
@@ -239,6 +241,7 @@
     if(event.target.closest('[data-community-editor-close]')){closeEditor();return;}
     if(event.target.closest('[data-community-join]')){try{const result=await api(base(state.activeId)+'/join',{method:'POST',body:{}});notify(result.requested?'Заявка на вступление отправлена.':'Вы вступили в сообщество.', 'success');await loadList();await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось вступить.','error');}return;}
     if(event.target.closest('[data-community-leave]')){if(!confirm('Покинуть это сообщество?'))return;try{await api(base(state.activeId)+'/leave',{method:'POST',body:{}});state.scope='mine';await loadList();state.space=null;$('#communityWorkspace').innerHTML='<div class="community-empty"><strong>Вы покинули сообщество</strong></div>';notify('Вы покинули сообщество.','success');}catch(error){notify(error.message||'Не удалось покинуть сообщество.','error');}return;}
+    if(event.target.closest('[data-community-history-reset]')){state.messageQuery='';await openSpace(state.activeId,true);return;}
     if(event.target.closest('[data-community-invite]')){await createInvite();return;}
     if(event.target.closest('[data-community-share]')){const link=window.location.origin+'/?communitySlug='+encodeURIComponent(state.space.slug);try{await navigator.clipboard.writeText(link);notify('Ссылка на сообщество скопирована.','success');}catch{window.prompt('Скопируйте публичную ссылку:',link);}return;}
     if(event.target.closest('[data-community-reports]')){await showReports();return;}
@@ -251,8 +254,8 @@
     if(event.target.closest('[data-community-member-edit]')){openMemberEditor(Number(event.target.closest('[data-community-member-edit]').dataset.communityMemberEdit));return;}
     if(event.target.closest('[data-community-member-close]')){$('#communityMemberModal').hidden=true;$('#communityMemberModal').classList.remove('open');return;}
     if(event.target.closest('[data-community-topic-add]')){const title=prompt('Название новой темы:');if(!title)return;try{await api(base(state.activeId)+'/topics',{method:'POST',body:{title}});await openSpace(state.activeId,true);notify('Тема добавлена.','success');}catch(error){notify(error.message||'Не удалось создать тему.','error');}return;}
-    if(event.target.closest('[data-community-discussion]')){state.topicId='';await openSpace(event.target.closest('[data-community-discussion]').dataset.communityDiscussion);return;}
-    const postComments=event.target.closest('[data-community-discussion-topic]');if(postComments){state.topicId=String(postComments.dataset.communityDiscussionTopic||'');await openSpace(postComments.dataset.communityDiscussionGroup);return;}
+    if(event.target.closest('[data-community-discussion]')){state.topicId='';state.messageQuery='';await openSpace(event.target.closest('[data-community-discussion]').dataset.communityDiscussion);return;}
+    const postComments=event.target.closest('[data-community-discussion-topic]');if(postComments){state.topicId=String(postComments.dataset.communityDiscussionTopic||'');state.messageQuery='';await openSpace(postComments.dataset.communityDiscussionGroup);return;}
     if(event.target.closest('[data-community-audit]')){await openAudit();return;}
     if(event.target.closest('[data-community-transfer]')){const id=Number(prompt('ID участника, которому передать владение:'));if(!id)return;if(!confirm('Передать владение участнику #'+id+'?'))return;try{await api(base(state.activeId)+'/transfer-owner',{method:'POST',body:{userId:id}});await openSpace(state.activeId,true);notify('Владелец сообщества изменён.','success');}catch(error){notify(error.message||'Не удалось передать владение.','error');}return;}
     const reportAction=event.target.closest('[data-community-report-status]');if(reportAction){try{await api(base(state.activeId)+'/reports/'+reportAction.dataset.communityReportId,{method:'PATCH',body:{status:reportAction.dataset.communityReportStatus}});await showReports();notify('Статус жалобы обновлён.','success');}catch(error){notify(error.message||'Не удалось обновить жалобу.','error');}return;}
@@ -282,7 +285,7 @@
     syncNav();
     $('#communityEditorForm')?.addEventListener('submit',saveEditor);
     $('#communityMemberForm')?.addEventListener('submit',saveMember);
-    page().addEventListener('submit',event=>{if(event.target.id==='communityComposer')sendMessage(event);});
+    page().addEventListener('submit',event=>{if(event.target.id==='communityComposer')sendMessage(event);else if(event.target.id==='communityHistorySearchForm'){event.preventDefault();state.messageQuery=$('#communityHistorySearch').value.trim().slice(0,80);openSpace(state.activeId,true);}});
     page().addEventListener('click',handleClick);
     page().addEventListener('change',async event=>{if(event.target.id==='communityTopicSelect'){state.topicId=event.target.value;await openSpace(state.activeId,true);}else if(event.target.id==='communityFiles'){$('#communityFileNames').textContent=Array.from(event.target.files||[]).map(f=>f.name).join(', ');}});
     $('#communitySearchInput')?.addEventListener('input',()=>{
