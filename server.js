@@ -15,6 +15,7 @@ const { resolveWebAuthnConfig, resolveClientIp, createPersistentRateLimiter, val
 const { calculateCommissionSplit, parseRubKopeks } = require('./platform-finance');
 const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptTotpSecretWithKey } = require('./totp-crypto');
 const createCommunitiesApi = require('./communities-server');
+const createMarketplaceApi = require('./marketplace-server');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -333,6 +334,7 @@ db.exec(`
 }
 
 const communitiesApi = createCommunitiesApi({ db, crypto, sendJson, readBody, checkRateLimit, scanBufferIfConfigured, validateChatAttachment });
+const marketplaceApi = createMarketplaceApi({ db, sendJson, readBody, requireAuth, requireAdmin, scanBufferIfConfigured, getProduct, listProducts, resolveProductSellerId, appendOrderEvent, createBalanceLedgerEntry, recordPlatformFinanceEntry, checkRateLimit });
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
 // to one-review-per-order. Keep review_media rows and all existing reviews intact.
@@ -2859,8 +2861,9 @@ async function routeApi(req, res, url) {
     const communityUploadRequest = /^\/api\/communities\/COM-[A-F0-9]{24}\/messages$/i.test(pathname) && method === 'POST';
     const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
     const reviewMediaUpload = /^\/api\/products\/\d+\/reviews$/.test(pathname) && method === 'POST';
+    const disputeUploadRequest = ((pathname === '/api/disputes' || /^\/api\/disputes\/DSP-[A-F0-9]{20}\/messages$/i.test(pathname)) && method === 'POST');
     const productImageUpload = (pathname === '/api/products' && method === 'POST') || (/^\/api\/products\/\d+$/.test(pathname) && method === 'PUT');
-    const rawBodyLimit = reviewMediaUpload ? 36_000_000 : (chatUploadRequest || communityUploadRequest) ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
+    const rawBodyLimit = disputeUploadRequest ? 38_000_000 : reviewMediaUpload ? 36_000_000 : (chatUploadRequest || communityUploadRequest) ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
     const rawRequestBody = await bmCaptureRawRequestBody(req, rawBodyLimit);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
@@ -4771,6 +4774,7 @@ async function routeApi(req, res, url) {
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     if (product.active) notifyProductFollowers(user.id, 'product_new', product);
+    marketplaceApi.notifyProductChange(null, product);
     return sendJson(res, 201, { product: presentProduct(product) });
   }
   if (pathname === '/api/products/import' && method === 'PUT') {
@@ -4831,6 +4835,7 @@ async function routeApi(req, res, url) {
       || Number(previousProduct.priceTon || 0) !== Number(product.priceTon || 0);
     if (product.active && previousProduct.active && priceChanged) notifyProductFollowers(previousSellerId, 'price_changed', product);
     else if (product.active && !previousProduct.active) notifyProductFollowers(previousSellerId, 'product_new', product);
+    marketplaceApi.notifyProductChange(previousProduct, product);
     return sendJson(res, 200, { product: presentProduct(product) });
   }
   if (productMatch && method === 'DELETE') {
@@ -5418,6 +5423,7 @@ async function routeApi(req, res, url) {
   }
 
   if (await communitiesApi.handle(req, res, url, user)) return;
+  if (await marketplaceApi.handle(req, res, url, user)) return;
   return sendJson(res, 404, { error: 'API маршрут не найден' });
 }
 
@@ -5453,7 +5459,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });

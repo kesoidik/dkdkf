@@ -104,6 +104,21 @@
           <button type="button" class="ai-tariff-filter" data-ai-tier="MAX">MAX</button>
         </div>
 
+        <section id="mpAdvancedSearch" class="mp-advanced-search" aria-label="Расширенный поиск">
+          <div class="mp-advanced-search-heading"><strong>Уточнить поиск</strong><span>Фильтры, сортировка и сохранённые запросы</span></div>
+          <div class="mp-filter-grid">
+            <label>Цена от, ₽<input id="mpMinPrice" type="number" min="0" step="0.01" placeholder="0"></label>
+            <label>Цена до, ₽<input id="mpMaxPrice" type="number" min="0" step="0.01" placeholder="Без ограничения"></label>
+            <label>Рейтинг продавца<input id="mpMinRating" type="number" min="0" max="5" step="0.1" placeholder="Любой"></label>
+            <label>Продаж от<input id="mpMinSales" type="number" min="0" step="1" placeholder="Любое число"></label>
+            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
+            <label>Сортировка<select id="mpSort"><option value="newest">Сначала новые</option><option value="popular">Популярные</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>
+            <label>Тариф ИИ<select id="mpTariff"><option value="">Любой тариф</option><option value="FREE">FREE</option><option value="PRO">PRO</option><option value="MAX">MAX</option></select></label>
+          </div>
+          <div class="mp-search-actions"><button type="button" class="btn btn-primary" id="mpApplyFilters">Применить фильтры</button><button type="button" class="btn btn-outline" id="mpResetFilters">Сбросить</button><button type="button" class="btn btn-outline" id="mpSaveSearch">Сохранить поиск</button><span id="mpSearchStatus" role="status"></span></div>
+          <div id="mpSavedSearches" class="mp-saved-searches"></div>
+        </section>
+        <div id="mpCompareBar" class="mp-compare-bar" hidden><span id="mpCompareCount">Выбрано 0 товаров</span><button type="button" class="btn btn-primary" id="mpCompareOpen">Сравнить</button><button type="button" class="btn btn-outline" id="mpCompareClear">Очистить</button></div>
         <div class="products-grid" id="productsGrid">
           <!-- Products injected by JS -->
         </div>
@@ -195,6 +210,9 @@
               <button type="button" class="account-nav-button" data-account-tab="activity" aria-current="false"><span class="account-nav-icon" aria-hidden="true">≡</span><span>История безопасности</span></button>
               <button type="button" class="account-nav-button" data-account-tab="listings" aria-current="false"><span class="account-nav-icon" aria-hidden="true">◇</span><span>Мои объявления</span></button>
               <button type="button" class="account-nav-button" data-account-tab="orders" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▤</span><span>Мои заказы</span></button>
+              <button type="button" class="account-nav-button" data-account-tab="favorites" aria-current="false"><span class="account-nav-icon" aria-hidden="true">♡</span><span>Избранное</span></button>
+              <button type="button" class="account-nav-button" data-account-tab="seller-tools" aria-current="false"><span class="account-nav-icon" aria-hidden="true">▥</span><span>Инструменты продавца</span></button>
+              <button type="button" class="account-nav-button" data-account-tab="disputes" aria-current="false"><span class="account-nav-icon" aria-hidden="true">⚖</span><span>Центр споров</span></button>
               <button type="button" class="account-nav-button" data-account-tab="notifications" aria-current="false"><span class="account-nav-icon" aria-hidden="true">♧</span><span>Уведомления</span><span id="marketNotificationsBadge" class="chat-unread-badge" hidden>0</span></button>
             </nav>
             <main class="account-main" id="accountMain">
@@ -518,6 +536,19 @@
               <section id="accountOrdersPanel" class="account-tab-panel" data-account-panel="orders" hidden><h3 style="margin:24px 0 12px;">Мои заказы</h3>
           <div id="myOrdersList"><p class="empty-state">Заказов пока нет.</p></div>
           <p style="color:var(--text-muted);font-size:.8rem;margin-top:14px;">Заказы и профиль хранятся на сервере и не исчезают при закрытии браузера.</p></section>
+              <section id="accountFavoritesPanel" class="account-tab-panel" data-account-panel="favorites" hidden><div class="account-panel-heading"><h3>Избранное</h3><p>Объявления, которые вы сохранили. Уведомления о снижении цены доступны в общем разделе уведомлений.</p></div><div id="mpFavoritesList" class="mp-favorites-list"><p class="empty-state">Загрузка избранного…</p></div></section>
+              <section id="accountSellerToolsPanel" class="account-tab-panel" data-account-panel="seller-tools" hidden>
+                <div class="account-panel-heading"><h3>Личный кабинет продавца</h3><p>Статистика, продвижение, промокоды и пакетное управление объявлениями.</p></div>
+                <div id="mpSellerAnalytics" class="mp-analytics-grid"><p class="empty-state">Загрузка аналитики продавца…</p></div>
+                <section class="mp-seller-tool-section"><h4>Продвижение объявлений</h4><p>Платное продвижение помечается отдельно и не меняет рейтинг или показатели надёжности продавца.</p><div class="mp-tool-form"><label>Объявление<select id="mpPromotionProduct"></select></label><label>Формат<select id="mpPromotionKind"><option value="boost">Поднять в каталоге</option><option value="highlight">Выделить</option><option value="recommendation">Блок рекомендаций</option></select></label><label>Срок<select id="mpPromotionDays"><option value="3">3 дня</option><option value="7">7 дней</option></select></label><button type="button" class="btn btn-primary" id="mpPromotionCreate">Оплатить с баланса</button></div><div id="mpPromotionList" class="mp-list"></div></section>
+                <section class="mp-seller-tool-section"><h4>Промокоды</h4><div class="mp-tool-form"><label>Код<input id="mpPromoCode" maxlength="24" placeholder="BERSERK10"></label><label>Тип скидки<select id="mpPromoType"><option value="percent">Процент</option><option value="fixed">Фиксированная сумма ₽</option></select></label><label>Размер скидки<input id="mpPromoValue" type="number" min="0.01" step="0.01" placeholder="10"></label><label>Объявление<select id="mpPromoProduct"><option value="">Все мои объявления</option></select></label><label>Действует до<input id="mpPromoExpires" type="datetime-local"></label><label>Лимит использований<input id="mpPromoMaxUses" type="number" min="0" step="1" placeholder="0 — без лимита"></label><button type="button" class="btn btn-primary" id="mpPromoCreate">Создать промокод</button></div><div id="mpPromoList" class="mp-list"></div></section>
+                <section class="mp-seller-tool-section"><h4>Пакетное управление объявлениями</h4><p>Выберите объявления и измените цену, описание или статус сразу для всех.</p><div id="mpBulkProducts" class="mp-bulk-products"></div><div class="mp-tool-form"><label>Новая цена, ₽<input id="mpBulkPrice" type="number" min="0" step="0.01" placeholder="Не менять"></label><label>Новое описание<textarea id="mpBulkDescription" rows="2" placeholder="Оставьте пустым, чтобы не менять"></textarea></label><label>Статус<select id="mpBulkActive"><option value="">Не менять</option><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></label><button type="button" class="btn btn-primary" id="mpBulkApply">Применить к выбранным</button></div></section>
+              </section>
+              <section id="accountDisputesPanel" class="account-tab-panel" data-account-panel="disputes" hidden>
+                <div class="account-panel-heading"><h3>Центр споров</h3><p>Создайте спор по заказу, добавьте доказательства и следите за ответом администратора.</p></div>
+                <div class="mp-dispute-create"><label>Заказ<select id="mpDisputeOrder"></select></label><label>Причина<select id="mpDisputeReason"><option>Товар не получен</option><option>Товар не соответствует описанию</option><option>Проблема с оплатой</option><option>Продавец не отвечает</option><option>Другое</option></select></label><label>Описание проблемы<textarea id="mpDisputeDescription" rows="3" maxlength="3000" placeholder="Опишите проблему подробно"></textarea></label><label>Скриншоты / документы<input id="mpDisputeFiles" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label><button type="button" class="btn btn-primary" id="mpDisputeCreate">Открыть спор</button></div>
+                <div class="mp-disputes-layout"><div id="mpDisputeList" class="mp-dispute-list"><p class="empty-state">Загружаем споры…</p></div><div id="mpDisputeDetail" class="mp-dispute-detail"><p class="empty-state">Выберите спор из списка.</p></div></div>
+              </section>
               <section id="accountNotificationsPanel" class="account-tab-panel" data-account-panel="notifications" hidden>
                 <div class="account-panel-heading"><h3>Уведомления</h3><p>Новые товары и изменения цен у продавцов, на которых вы подписались.</p></div>
                 <div class="account-notifications-toolbar"><span id="marketNotificationsStatus" role="status">Загружаем уведомления…</span><button type="button" id="marketNotificationsReadAllBtn" class="btn btn-outline">Отметить все прочитанными</button></div>
@@ -1133,6 +1164,7 @@
       <button class="modal-close" id="modalClose">&times;</button>
       <div class="modal-body" id="modalBody"></div>
       <div id="productReviews" class="product-reviews-host"></div>
+      <section id="productQuestions" class="mp-product-questions" aria-label="Вопросы и ответы"></section>
     </div>
   </div>
 
@@ -1172,6 +1204,7 @@
 
   <script src="app.js?v=20261228-review-identities-chat-requests-v1"></script>
   <script src="communities-ui.js?v=20261228-communities-v1"></script>
+  <script src="marketplace-ui.js?v=20261228-marketplace-growth-v1"></script>
   <script src="theme.js?v=20261225-csp-hardening-v1"></script>
 </body>
 </html>
