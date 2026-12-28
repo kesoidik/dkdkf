@@ -51,8 +51,34 @@ jobs:
         with:
           fetch-depth: 0
       - name: Scan repository history with Gitleaks
+        shell: bash
         run: |
+          set +e
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/repo" \
             zricethezav/gitleaks:v8.30.1 \
-            git /repo --redact --no-banner --exit-code 1
+            git /repo --redact=100 --report-format json --report-path /repo/.gitleaks-report.json --no-banner --exit-code 1
+          scan_status=$?
+          set -e
+          if [ -f "${GITHUB_WORKSPACE}/.gitleaks-report.json" ]; then
+            python - <<'PY'
+          import json, os
+          report = os.path.join(os.environ["GITHUB_WORKSPACE"], ".gitleaks-report.json")
+          with open(report, encoding="utf-8") as handle:
+              findings = json.load(handle)
+          for finding in findings:
+              print(
+                  "Gitleaks finding:",
+                  "rule=" + str(finding.get("RuleID", "unknown")),
+                  "file=" + str(finding.get("File", "unknown")),
+                  "line=" + str(finding.get("StartLine", "unknown")),
+                  "commit=" + str(finding.get("Commit", "unknown"))[:12],
+                  "fingerprint=" + str(finding.get("Fingerprint", "unknown"))
+              )
+          print("Gitleaks findings:", len(findings))
+          PY
+            rm -f "${GITHUB_WORKSPACE}/.gitleaks-report.json"
+          else
+            echo "Gitleaks report was not created; secret values remain suppressed."
+          fi
+          exit "$scan_status"
