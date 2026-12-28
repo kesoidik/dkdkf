@@ -325,6 +325,19 @@ db.exec(`
   if (!chatColumns.has('participant_b_id')) db.exec('ALTER TABLE chats ADD COLUMN participant_b_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
   if (!chatColumns.has('requester_user_id')) db.exec('ALTER TABLE chats ADD COLUMN requester_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
   if (!chatColumns.has('request_status')) db.exec("ALTER TABLE chats ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'");
+  if (!chatColumns.has('e2ee_status')) db.exec("ALTER TABLE chats ADD COLUMN e2ee_status TEXT NOT NULL DEFAULT 'off'");
+  if (!chatColumns.has('e2ee_requested_by')) db.exec('ALTER TABLE chats ADD COLUMN e2ee_requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!chatColumns.has('e2ee_requested_at')) db.exec('ALTER TABLE chats ADD COLUMN e2ee_requested_at INTEGER');
+  if (!messageCols.has('encrypted')) db.exec('ALTER TABLE chat_messages ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_e2ee_identities (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      bundle_json TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
   db.exec("UPDATE chats SET chat_type=CASE WHEN kind='order' THEN 'order' ELSE COALESCE(chat_type,'support') END");
   db.exec('DROP INDEX IF EXISTS idx_chats_user_support');
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE chat_type='support'");
@@ -2693,6 +2706,93 @@ function getChatAccess(chatIdValue,user){
     : row.chat_type==='support'||funded;
   return {row,order,isOwner,isSupportOwner,isBuyer,isSeller,isDirect,isDirectParticipant,canRead,canWrite};
 }
+function isChatE2EEActive(row){
+  return ['on','pending_off'].includes(String(row?.e2ee_status||'off'));
+}
+function getChatE2EEParticipantIds(access){
+  if(!access?.row)return [];
+  const row=access.row;
+  let ids=[];
+  if(row.chat_type==='direct')ids=[Number(row.participant_a_id),Number(row.participant_b_id)];
+  else if(row.chat_type==='order')ids=[Number(row.buyer_id||0),Number(access.order?.sellerId||0)];
+  else if(row.chat_type==='support')ids=[Number(row.owner_user_id||0),Number(OWNER_USER_ID||0)];
+  return [...new Set(ids.filter(id=>Number.isSafeInteger(id)&&id>0))];
+}
+function getChatE2EEPublicParticipants(access){
+  return getChatE2EEParticipantIds(access).map(userId=>{
+    const row=db.prepare(`SELECT u.id,
+      COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS display_name,
+      i.bundle_json,i.fingerprint
+      FROM users u LEFT JOIN chat_e2ee_identities i ON i.user_id=u.id WHERE u.id=?`).get(userId);
+    if(!row)return {userId,displayName:'Пользователь #'+userId,hasKey:false,bundle:null,fingerprint:''};
+    let bundle=null;
+    if(row.bundle_json){try{bundle=JSON.parse(row.bundle_json);}catch{}}
+    return {userId:Number(row.id),displayName:String(row.display_name||'Пользователь'),hasKey:Boolean(bundle),bundle,fingerprint:String(row.fingerprint||'')};
+  });
+}
+function normalizeChatE2EEPublicBundle(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Object.assign(new Error('Некорректный комплект публичных E2EE-ключей.'),{status:400});
+  const normalizeKey=key=>{
+    if(!key||typeof key!=='object'||key.kty!=='EC'||key.crv!=='P-256'||typeof key.x!=='string'||typeof key.y!=='string'||
+      !/^[A-Za-z0-9_-]{43}$/.test(key.x)||!/^[A-Za-z0-9_-]{43}$/.test(key.y)||Object.prototype.hasOwnProperty.call(key,'d')){
+      throw Object.assign(new Error('E2EE поддерживает только корректные публичные ключи P-256.'),{status:400});
+    }
+    return {kty:'EC',crv:'P-256',x:key.x,y:key.y};
+  };
+  if(!value.encryptionKey||!value.signingKey)throw Object.assign(new Error('В комплекте должны быть ключ шифрования и ключ подписи.'),{status:400});
+  const bundle={encryptionKey:normalizeKey(value.encryptionKey),signingKey:normalizeKey(value.signingKey)};
+  const fingerprint=crypto.createHash('sha256').update(JSON.stringify(bundle),'utf8').digest('hex').match(/.{1,4}/g).join(' ');
+  return {bundle,fingerprint};
+}
+function verifyChatE2EEMessagePacket(packet,senderId,participantIds){
+  const reject=message=>{throw Object.assign(new Error(message),{status:400});};
+  if(!packet||typeof packet!=='object'||Array.isArray(packet))reject('Некорректный зашифрованный пакет.');
+  const packetKeys=Object.keys(packet).sort(),expectedPacketKeys=['algorithm','ciphertext','context','envelopes','iv','signature','version'].sort();
+  if(JSON.stringify(packetKeys)!==JSON.stringify(expectedPacketKeys))reject('Зашифрованный пакет содержит отсутствующие или лишние поля.');
+  const base64url=value=>typeof value==='string'&&/^[A-Za-z0-9_-]+$/.test(value);
+  if(packet.version!==1||packet.algorithm!=='ECDH-P256-HKDF-SHA256-AES-256-GCM'||
+    !base64url(packet.context)||packet.context.length!==22||
+    !base64url(packet.iv)||packet.iv.length!==16||
+    !base64url(packet.ciphertext)||packet.ciphertext.length<22||packet.ciphertext.length>12*1024*1024||
+    !base64url(packet.signature)||packet.signature.length!==86)reject('Параметры зашифрованного сообщения имеют неверный формат.');
+  if(!packet.envelopes||typeof packet.envelopes!=='object'||Array.isArray(packet.envelopes))reject('Не найдены ключи участников зашифрованного сообщения.');
+  const envelopeIds=Object.keys(packet.envelopes).sort(),expectedIds=participantIds.map(String).sort();
+  if(participantIds.length!==2||envelopeIds.length!==expectedIds.length||envelopeIds.some((id,index)=>id!==expectedIds[index]))reject('Зашифрованное сообщение должно содержать ключи ровно двух участников этого чата.');
+  const safeEnvelopes={};
+  for(const id of envelopeIds){
+    const envelope=packet.envelopes[id];
+    if(!envelope||typeof envelope!=='object'||Array.isArray(envelope))reject('Некорректный конверт ключа участника.');
+    const keys=Object.keys(envelope).sort();
+    if(JSON.stringify(keys)!==JSON.stringify(['ephemeralPublicKey','iv','wrappedKey'].sort()))reject('Конверт ключа содержит лишние данные.');
+    const jwk=envelope.ephemeralPublicKey;
+    if(!jwk||typeof jwk!=='object'||Array.isArray(jwk)||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+      !base64url(jwk.x)||jwk.x.length!==43||!base64url(jwk.y)||jwk.y.length!==43||
+      Object.prototype.hasOwnProperty.call(jwk,'d')||
+      Object.keys(jwk).some(key=>!['kty','crv','x','y','ext','key_ops','alg'].includes(key))||
+      (jwk.key_ops!==undefined&&(!Array.isArray(jwk.key_ops)||jwk.key_ops.length!==0))||
+      (jwk.ext!==undefined&&jwk.ext!==true))reject('Некорректный эфемерный открытый ключ ECDH.');
+    if(!base64url(envelope.iv)||envelope.iv.length!==16||
+      !base64url(envelope.wrappedKey)||envelope.wrappedKey.length!==64)reject('Некорректный зашифрованный ключ сообщения.');
+    safeEnvelopes[id]={ephemeralPublicKey:jwk,iv:envelope.iv,wrappedKey:envelope.wrappedKey};
+  }
+  const senderRecord=db.prepare('SELECT bundle_json FROM chat_e2ee_identities WHERE user_id=?').get(Number(senderId));
+  if(!senderRecord)reject('У отправителя не зарегистрирован публичный E2EE-ключ.');
+  let senderBundle;
+  try{senderBundle=JSON.parse(senderRecord.bundle_json);}catch{reject('Публичный ключ отправителя повреждён.');}
+  const signaturePayload={
+    version:packet.version,algorithm:packet.algorithm,context:packet.context,iv:packet.iv,
+    ciphertext:packet.ciphertext,
+    envelopes:Object.fromEntries(Object.keys(safeEnvelopes).sort().map(id=>[id,safeEnvelopes[id]]))
+  };
+  let signatureValid=false;
+  try{
+    const publicKey=crypto.createPublicKey({key:senderBundle.signingKey,format:'jwk'});
+    signatureValid=crypto.verify('sha256',Buffer.from(JSON.stringify(signaturePayload),'utf8'),
+      {key:publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(packet.signature,'base64url'));
+  }catch{reject('Не удалось проверить подпись E2EE-сообщения.');}
+  if(!signatureValid)reject('Подпись E2EE-сообщения не подтверждена.');
+  return {...signaturePayload,signature:packet.signature};
+}
 function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceId){
   if(db.prepare('SELECT id FROM balance_ledger WHERE entry_type=? AND reference_id=?').get(entryType,referenceId))return false;
   const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(userId,asset);
@@ -4878,6 +4978,22 @@ async function routeApi(req, res, url) {
 
 
   // BERSERK_ESCROW_CHATS_V1
+  if(pathname==='/api/e2ee/identity'&&method==='PUT'){
+    requireAuth(user);
+    checkRateLimit(req,'e2ee-identity',10,60*60_000);
+    const body=await readBody(req,12000);
+    let normalized;
+    try{normalized=normalizeChatE2EEPublicBundle(body.bundle);}catch(error){return sendJson(res,error.status||400,{error:error.message||'Некорректный E2EE-ключ.'});}
+    const existing=db.prepare('SELECT fingerprint FROM chat_e2ee_identities WHERE user_id=?').get(user.id);
+    if(existing&&existing.fingerprint!==normalized.fingerprint){
+      return sendJson(res,409,{error:'Для аккаунта уже зарегистрирован другой E2EE-ключ. Восстановите исходный ключ из файла восстановления; автоматическая замена отключена, чтобы не потерять историю.'});
+    }
+    const now=Date.now();
+    db.prepare(`INSERT INTO chat_e2ee_identities(user_id,bundle_json,fingerprint,created_at,updated_at)
+      VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at`)
+      .run(user.id,JSON.stringify(normalized.bundle),normalized.fingerprint,now,now);
+    return sendJson(res,200,{ok:true,fingerprint:normalized.fingerprint});
+  }
   const directChatCreateMatch=pathname.match(/^\/api\/chats\/direct\/(\d+)$/);
   if(directChatCreateMatch&&method==='POST'){
     requireAuth(user);checkRateLimit(req,'direct-chat-create',30,60*60_000);
@@ -4908,7 +5024,7 @@ async function routeApi(req, res, url) {
       buyer_avatar.updated_at AS buyer_avatar_updated_at,seller_avatar.updated_at AS seller_avatar_updated_at,
       participant_a.display_name AS participant_a_name,participant_b.display_name AS participant_b_name,
       participant_a_avatar.updated_at AS participant_a_avatar_updated_at,participant_b_avatar.updated_at AS participant_b_avatar_updated_at,
-      (SELECT m.body FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+      (SELECT CASE WHEN m.encrypted=1 THEN '🔒 Зашифрованное сообщение' ELSE m.body END FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
       (SELECT m.created_at FROM chat_messages m WHERE m.chat_id=c.id ORDER BY m.id DESC LIMIT 1) AS last_message_at
       FROM chats c LEFT JOIN orders o ON o.id=c.order_id
       LEFT JOIN users u ON u.id=c.owner_user_id LEFT JOIN users buyer ON buyer.id=o.user_id
@@ -4950,6 +5066,8 @@ async function routeApi(req, res, url) {
         storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
         requestStatus:row.request_status||'accepted',requesterId:Number(row.requester_user_id||0),isRequestRecipient:direct&&Number(row.requester_user_id)!==Number(user.id),
         canAcceptRequest:direct&&row.request_status==='pending'&&Number(row.requester_user_id)!==Number(user.id),
+        e2eeStatus:String(row.e2ee_status||'off'),e2eeRequestedBy:Number(row.e2ee_requested_by||0),
+        e2eeIsParticipant:getChatE2EEParticipantIds({row,order}).includes(Number(user.id)),
         canWrite:direct?(row.request_status==='accepted'||(row.request_status==='pending'&&Number(row.requester_user_id)===Number(user.id)&&unreadMessages>=0&&Number(db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE chat_id=?').get(row.id).count)===0))
           :row.chat_type==='support'||(order?.escrowStatus==='funded'&&order?.status==='paid'),
         locked:row.chat_type==='order'&&order?.escrowStatus!=='funded'&&order?.escrowStatus!=='released',
@@ -4959,6 +5077,50 @@ async function routeApi(req, res, url) {
     });
     const unreadTotal=chats.reduce((sum,c)=>sum+c.unreadCount,0),pendingWithdrawals=user.role==='admin'?Number(db.prepare("SELECT COUNT(*) AS count FROM withdrawal_requests WHERE status='pending'").get().count):0;
     return sendJson(res,200,{chats,unreadTotal,pendingWithdrawals});
+  }
+  const chatE2EEActionMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/e2ee$/i);
+  if(chatE2EEActionMatch&&method==='POST'){
+    requireAuth(user);
+    checkRateLimit(req,'chat-e2ee-'+chatE2EEActionMatch[1],20,60000);
+    const access=getChatAccess(chatE2EEActionMatch[1],user);
+    if(!access)return sendJson(res,404,{error:'Чат не найден.'});
+    if(!access.canRead||!access.canWrite)return sendJson(res,423,{error:'Настройки E2EE можно менять только в доступном для переписки чате.'});
+    const participantIds=getChatE2EEParticipantIds(access);
+    if(participantIds.length!==2||!participantIds.includes(Number(user.id)))return sendJson(res,403,{error:'E2EE доступно только двум участникам этого диалога.'});
+    if(access.isDirect&&access.row.request_status!=='accepted')return sendJson(res,423,{error:'Сначала собеседник должен принять запрос на личную переписку.'});
+    const body=await readBody(req,2000),action=String(body.action||'');
+    const status=String(access.row.e2ee_status||'off'),requestedBy=Number(access.row.e2ee_requested_by||0),now=Date.now();
+    const publicParticipants=getChatE2EEPublicParticipants(access);
+    const allKeysReady=publicParticipants.length===2&&publicParticipants.every(p=>p.hasKey&&p.bundle);
+    if(['request-enable','accept-enable'].includes(action)&&!allKeysReady){
+      const missing=publicParticipants.filter(p=>!p.hasKey).map(p=>p.displayName);
+      return sendJson(res,409,{error:'Для включения E2EE оба участника должны подготовить ключи восстановления.',missingParticipants:missing});
+    }
+    let nextStatus='',nextRequestedBy=null;
+    if(action==='request-enable'){
+      if(status!=='off')return sendJson(res,409,{error:'E2EE уже включено или запрос уже ожидает решения.'});
+      nextStatus='pending_on';nextRequestedBy=Number(user.id);
+    }else if(action==='accept-enable'){
+      if(status!=='pending_on'||requestedBy===Number(user.id))return sendJson(res,409,{error:'Нет запроса на включение E2EE от собеседника.'});
+      nextStatus='on';nextRequestedBy=null;
+    }else if(action==='cancel-enable'){
+      if(status!=='pending_on'||requestedBy!==Number(user.id))return sendJson(res,403,{error:'Отменить этот запрос может только его автор.'});
+      nextStatus='off';nextRequestedBy=null;
+    }else if(action==='request-disable'){
+      if(status!=='on')return sendJson(res,409,{error:'E2EE сейчас не включено.'});
+      nextStatus='pending_off';nextRequestedBy=Number(user.id);
+    }else if(action==='accept-disable'){
+      if(status!=='pending_off'||requestedBy===Number(user.id))return sendJson(res,409,{error:'Нет запроса на отключение E2EE от собеседника.'});
+      nextStatus='off';nextRequestedBy=null;
+    }else if(action==='cancel-disable'){
+      if(status!=='pending_off'||requestedBy!==Number(user.id))return sendJson(res,403,{error:'Отменить этот запрос может только его автор.'});
+      nextStatus='on';nextRequestedBy=null;
+    }else return sendJson(res,400,{error:'Неизвестное действие E2EE.'});
+    const changed=db.prepare(`UPDATE chats SET e2ee_status=?,e2ee_requested_by=?,e2ee_requested_at=?,updated_at=?
+      WHERE id=? AND e2ee_status=? AND COALESCE(e2ee_requested_by,0)=?`)
+      .run(nextStatus,nextRequestedBy,nextRequestedBy?now:null,now,access.row.id,status,requestedBy);
+    if(!changed.changes)return sendJson(res,409,{error:'Состояние E2EE уже изменилось. Обновите чат.'});
+    return sendJson(res,200,{ok:true,e2eeStatus:nextStatus,e2eeRequestedBy:nextRequestedBy});
   }
   const chatMessagesMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/messages$/i);
   const directChatActionMatch=pathname.match(/^\/api\/chats\/(CHT-[A-F0-9]{24})\/(accept|decline)$/i);
@@ -4977,7 +5139,7 @@ async function routeApi(req, res, url) {
   if(chatMessagesMatch&&method==='GET'){
     requireAuth(user);const access=getChatAccess(chatMessagesMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
     if(!access.canRead)return sendJson(res,200,{messages:[],locked:true,reason:'Сначала дождитесь подтверждения оплаты эскроу.',order:access.order?{id:access.order.id,type:access.order.type,productTitle:access.order.productTitle,status:access.order.status,escrowStatus:access.order.escrowStatus,rubAmount:access.order.rubAmount,commissionRateBps:access.order.commissionRateBps,commissionAmount:access.order.commissionAmount,sellerNetAmount:access.order.sellerNetAmount,tonAmount:access.order.tonAmount,memo:access.order.memo,walletAddress:access.order.wallet,isBuyer:access.isBuyer,isSeller:access.isSeller,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed)}:null});
-    const rows=db.prepare("SELECT m.id,m.body,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name,(SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
+    const rows=db.prepare("SELECT m.id,m.body,m.encrypted,m.sender_user_id AS senderUserId,m.created_at AS createdAt,m.edited_at AS editedAt,u.display_name,(SELECT updated_at FROM user_avatars ua WHERE ua.user_id=u.id) AS avatarUpdatedAt FROM chat_messages m JOIN users u ON u.id=m.sender_user_id WHERE m.chat_id=? ORDER BY m.id DESC LIMIT 100").all(access.row.id).reverse();
     const messages=rows.map(m=>{
       const supportUser=access.row.chat_type==='support'&&Number(m.senderUserId)!==OWNER_USER_ID;
       const profile=String(m.display_name||'').normalize('NFC').trim()||'Пользователь #'+m.senderUserId;
@@ -4986,7 +5148,7 @@ async function routeApi(req, res, url) {
         ?'/assets/support-avatar.svg':m.avatarUpdatedAt?'/api/profiles/'+Number(m.senderUserId)+'/avatar?v='+Number(m.avatarUpdatedAt):'';
       const attachments=db.prepare('SELECT id,file_name AS name,mime_type AS type,size_bytes AS sizeBytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(m.id).map(f=>({...f,url:'/api/chat-attachments/'+f.id}));
       const isMine=Number(m.senderUserId)===Number(user.id);
-      return {id:m.id,body:m.body,senderUserId:m.senderUserId,senderProfileId:Number(m.senderUserId),senderName,senderAvatarUrl,isMine,canEdit:isMine&&access.canWrite,canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite,createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
+      return {id:m.id,body:m.body,encrypted:Boolean(m.encrypted),senderUserId:m.senderUserId,senderProfileId:Number(m.senderUserId),senderName,senderAvatarUrl,isMine,canEdit:isMine&&access.canWrite&&!Boolean(m.encrypted),canDelete:(isMine||access.isOwner)&&access.canWrite,canForward:access.canWrite&&!Boolean(m.encrypted),createdAt:m.createdAt,editedAt:m.editedAt||null,attachments};
     });
     db.prepare("INSERT INTO chat_reads(chat_id,user_id,last_read_at) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at").run(access.row.id,user.id,Date.now());
     const direct=access.isDirect;
@@ -4999,9 +5161,13 @@ async function routeApi(req, res, url) {
     const isSupportAccount=access.row.chat_type==='support'&&peerUserId===OWNER_USER_ID;
     const peerName=isSupportAccount?'Поддержка':String(peer?.display_name||'').trim()||'Пользователь #'+peerUserId;
     const peerAvatarUrl=isSupportAccount?'/assets/support-avatar.svg':peer?.avatarUpdatedAt?'/api/profiles/'+peerUserId+'/avatar?v='+Number(peer.avatarUpdatedAt):'';
-    const chatInfo=direct
+    const participantIds=getChatE2EEParticipantIds(access);
+    const isE2EEParticipant=participantIds.includes(Number(user.id));
+    const e2eeParticipants=isE2EEParticipant?getChatE2EEPublicParticipants(access):[];
+    const chatInfoBase=direct
       ?{chatType:'direct',requestStatus:access.row.request_status,requesterId:Number(access.row.requester_user_id),isRequestRecipient:Number(access.row.requester_user_id)!==Number(user.id),peerUserId,peerName,peerAvatarUrl}
       :{chatType:access.row.chat_type||access.row.kind,requestStatus:'accepted',peerUserId,peerName,peerAvatarUrl};
+    const chatInfo={...chatInfoBase,e2eeStatus:String(access.row.e2ee_status||'off'),e2eeRequestedBy:Number(access.row.e2ee_requested_by||0),e2eeIsParticipant:isE2EEParticipant,e2eeParticipants};
     return sendJson(res,200,{messages,locked:false,chat:chatInfo,storageBytes:Number(access.row.storage_bytes),storageLimit:10*1024*1024,order:access.order?{id:access.order.id,status:access.order.status,escrowStatus:access.order.escrowStatus,buyerConfirmed:Boolean(access.order.buyerConfirmed),sellerConfirmed:Boolean(access.order.sellerConfirmed),isBuyer:access.isBuyer,isSeller:access.isSeller,rubAmount:access.order.rubAmount}:null});
   }
   if(chatMessagesMatch&&method==='POST'){
@@ -5012,10 +5178,27 @@ async function routeApi(req, res, url) {
       if(Number(access.row.requester_user_id)!==Number(user.id)||existingCount>0)return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
     }
     if(access.row.kind==='order'&&access.order?.escrowStatus!=='funded')return sendJson(res,423,{error:'Эскроу уже завершён или пока не оплачен.'});
-    const body=await readBody(req,14*1024*1024),messageText=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000),rawFiles=Array.isArray(body.attachments)?body.attachments:[];
-    if(!messageText&&!rawFiles.length)return sendJson(res,400,{error:'Напишите сообщение или прикрепите файл.'});if(rawFiles.length>8)return sendJson(res,400,{error:'За одно сообщение можно отправить не более 8 файлов.'});
-    const files=rawFiles.map(validateChatAttachment);
-    for (const file of files) await scanBufferIfConfigured(file.buffer);
+    const body=await readBody(req,14*1024*1024),rawFiles=Array.isArray(body.attachments)?body.attachments:[];
+    const e2eeActive=isChatE2EEActive(access.row);
+    let messageText='',encryptedMessage=0,files=[];
+    if(e2eeActive){
+      const packet=body.encryptedPayload,participantIds=getChatE2EEParticipantIds(access);
+      if(!participantIds.includes(Number(user.id)))return sendJson(res,403,{error:'Отправлять E2EE-сообщения могут только два участника этого диалога.'});
+      if(body.text||rawFiles.length||!packet)return sendJson(res,400,{error:'Этот чат работает в режиме E2EE. Отправьте зашифрованное текстовое сообщение; открытый текст и обычные вложения запрещены.'});
+      let safePacket;
+      try{safePacket=verifyChatE2EEMessagePacket(packet,user.id,participantIds);}
+      catch(error){return sendJson(res,error.status||400,{error:error.message||'Не удалось проверить зашифрованное сообщение.'});}
+      messageText=JSON.stringify(safePacket);encryptedMessage=1;
+      if(Buffer.byteLength(messageText,'utf8')>9*1024*1024)return sendJson(res,413,{error:'Зашифрованное сообщение превышает лимит 9 МБ.'});
+    }else{
+      if(body.encryptedPayload)return sendJson(res,409,{error:'E2EE в этом чате ещё не включено. Обновите состояние чата.'});
+      const plainText=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000);
+      if(!plainText&&!rawFiles.length)return sendJson(res,400,{error:'Напишите сообщение или прикрепите файл.'});
+      if(rawFiles.length>8)return sendJson(res,400,{error:'За одно сообщение можно отправить не более 8 файлов.'});
+      messageText=plainText;
+      files=rawFiles.map(validateChatAttachment);
+      for (const file of files) await scanBufferIfConfigured(file.buffer);
+    }
     const textBytes=Buffer.byteLength(messageText,'utf8'),incomingBytes=textBytes+files.reduce((sum,f)=>sum+f.buffer.length,0);
     if(incomingBytes>9*1024*1024)return sendJson(res,413,{error:'Одно сообщение не должно превышать 9 МБ.'});
     db.exec('BEGIN IMMEDIATE');
@@ -5027,9 +5210,16 @@ async function routeApi(req, res, url) {
           return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
         }
       }
-      const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
+      const current=db.prepare('SELECT storage_bytes,e2ee_status FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
+      const currentE2EEActive=isChatE2EEActive(current);
+      if(currentE2EEActive!==Boolean(encryptedMessage)){
+        db.exec('ROLLBACK');
+        return sendJson(res,409,{error:currentE2EEActive
+          ?'В этом чате уже включено E2EE. Обновите переписку и отправьте сообщение повторно в зашифрованном режиме.'
+          :'Режим E2EE только что отключён. Обновите переписку и отправьте сообщение повторно.'});
+      }
       if(Number(current.storage_bytes)+incomingBytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ. История не будет удаляться автоматически.'});}
-      const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at) VALUES(?,?,?,?)').run(access.row.id,user.id,messageText,now);
+      const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at,encrypted) VALUES(?,?,?,?,?)').run(access.row.id,user.id,messageText,now,encryptedMessage);
       const messageId=Number(inserted.lastInsertRowid),addFile=db.prepare('INSERT INTO chat_attachments(id,chat_id,message_id,file_name,mime_type,data,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?)');
       for(const f of files)addFile.run('ATT-'+crypto.randomBytes(12).toString('hex').toUpperCase(),access.row.id,messageId,f.name,f.mime,f.buffer,f.buffer.length,now);
       db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?').run(incomingBytes,now,access.row.id);db.exec('COMMIT');
@@ -5051,11 +5241,12 @@ async function routeApi(req, res, url) {
     requireAuth(user);const access=getChatAccess(chatMessageActionMatch[1],user);if(!access)return sendJson(res,404,{error:'Чат не найден'});
     if(!access.canRead)return sendJson(res,423,{error:'Чат пока закрыт.'});
     const messageId=Number(chatMessageActionMatch[2]),forwardAction=chatMessageActionMatch[3]||'';
-    const message=db.prepare('SELECT id,chat_id,sender_user_id,body,created_at FROM chat_messages WHERE id=? AND chat_id=?').get(messageId,access.row.id);
+    const message=db.prepare('SELECT id,chat_id,sender_user_id,body,encrypted,created_at FROM chat_messages WHERE id=? AND chat_id=?').get(messageId,access.row.id);
     if(!message)return sendJson(res,404,{error:'Сообщение не найдено'});
     if(method==='PATCH'&&!forwardAction){
       if(Number(message.sender_user_id)!==Number(user.id))return sendJson(res,403,{error:'Изменять можно только свои сообщения.'});
       if(!access.canWrite)return sendJson(res,423,{error:'Чат доступен только для чтения.'});
+      if(isChatE2EEActive(access.row)||Boolean(message.encrypted))return sendJson(res,423,{error:'Редактирование зашифрованных сообщений пока отключено. Отправьте новое сообщение.'});
       const body=await readBody(req,16000),text=String(body.text||'').replace(/\u0000/g,'').trim().slice(0,10000);
       const hasFiles=Number(db.prepare('SELECT COUNT(*) AS count FROM chat_attachments WHERE message_id=?').get(messageId).count)>0;
       if(!text&&!hasFiles)return sendJson(res,400,{error:'Сообщение не может быть пустым.'});
@@ -5080,6 +5271,7 @@ async function routeApi(req, res, url) {
       const body=await readBody(req,4000),targetId=String(body.targetChatId||'').trim(),target=getChatAccess(targetId,user);
       if(!target||!target.canRead||!target.canWrite)return sendJson(res,404,{error:'Чат для пересылки не найден или недоступен.'});
       if(target.row.id===access.row.id)return sendJson(res,400,{error:'Выберите другой чат.'});
+      if(Boolean(message.encrypted)||isChatE2EEActive(access.row)||isChatE2EEActive(target.row))return sendJson(res,423,{error:'Пересылка между обычными и E2EE-чатами запрещена. Скопируйте текст и отправьте его заново в нужном чате.'});
       const sourceFiles=db.prepare('SELECT file_name,mime_type,data,size_bytes FROM chat_attachments WHERE message_id=? ORDER BY created_at,id').all(messageId);
       const bytes=Buffer.byteLength(String(message.body||''),'utf8')+sourceFiles.reduce((sum,file)=>sum+Number(file.size_bytes||0),0);
       db.exec('BEGIN IMMEDIATE');try{
@@ -5447,7 +5639,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/chat-e2ee.js', '/chat-e2ee-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });

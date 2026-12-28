@@ -7,12 +7,14 @@ const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 test('server and browser application parse as JavaScript', () => {
-  for (const file of ['server.js','app.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
+  for (const file of ['server.js','app.js','chat-e2ee.js','chat-e2ee-ui.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
 });
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261228-review-identities-chat-requests-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="chat-e2ee.js?v=20261228-chat-e2ee-v1"'), 'E2EE crypto module must load before the chat application');
+  assert.ok(html.includes('src="app.js?v=20261228-chat-e2ee-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="chat-e2ee-ui.js?v=20261228-chat-e2ee-v1"'), 'per-chat E2EE controls must load after the chat application');
   assert.ok(html.includes('href="style.css'));
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -81,7 +83,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261228-review-identities-chat-requests-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261228-chat-e2ee-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -352,7 +354,9 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
-  assert.ok(html.includes('app.js?v=20261228-review-identities-chat-requests-v1'));
+  assert.ok(html.includes('app.js?v=20261228-chat-e2ee-v1'));
+  assert.ok(html.includes('chat-e2ee.js?v=20261228-chat-e2ee-v1'));
+  assert.ok(html.includes('chat-e2ee-ui.js?v=20261228-chat-e2ee-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
@@ -450,13 +454,32 @@ test('passive ZAP baseline is scheduled, manually runnable and does not perform 
   assert.match(workflow, /fail_action: false/);
 });
 
-test('E2EE crypto tests run but production chat UI is not switched on prematurely', () => {
+test('per-chat E2EE is optional, requires mutual consent, and refuses plaintext while enabled', () => {
   const pkg = JSON.parse(read('package.json'));
   const html = read('index.html');
+  const server = read('server.js');
+  const ui = read('chat-e2ee-ui.js');
   const roadmap = read('E2EE_ROLLOUT_RU.md');
   assert.ok(pkg.scripts.test.includes('chat-e2ee.test.js'));
-  assert.doesNotMatch(html, /chat-e2ee\.js/);
-  assert.match(roadmap, /чаты пока НЕ зашифрованы E2EE/);
-  assert.match(roadmap, /recovery-файл/);
-  assert.match(roadmap, /ClamAV не может просканировать зашифрованное вложение/);
+  assert.ok(pkg.scripts.test.includes('node --check chat-e2ee-ui.js'));
+  assert.ok(html.indexOf('chat-e2ee.js') < html.indexOf('app.js'));
+  assert.ok(html.indexOf('app.js') < html.indexOf('chat-e2ee-ui.js'));
+  assert.match(server, /e2ee_status TEXT NOT NULL DEFAULT 'off'/);
+  assert.match(server, /request-enable/);
+  assert.match(server, /accept-enable/);
+  assert.match(server, /request-disable/);
+  assert.match(server, /accept-disable/);
+  assert.match(server, /verifyChatE2EEMessagePacket/);
+  assert.match(server, /participantIds\.includes\(Number\(user\.id\)\)/, 'only one of the two E2EE participants may send encrypted messages');
+  assert.match(server, /currentE2EEActive=isChatE2EEActive\(current\)/, 'message send must re-check E2EE status inside the SQLite transaction');
+  assert.match(server, /currentE2EEActive!==Boolean\(encryptedMessage\)/, 'a stale plaintext request must not race the E2EE enable transition');
+  assert.match(server, /Этот чат работает в режиме E2EE/);
+  assert.match(server, /m\.encrypted/);
+  assert.match(ui, /indexedDB\.open/);
+  assert.match(ui, /Сверьте этот отпечаток/);
+  assert.match(ui, /data-e2ee-action="accept-enable"/);
+  assert.match(ui, /data-e2ee-action="accept-disable"/);
+  assert.match(roadmap, /согласия второго участника/);
+  assert.match(roadmap, /Новые вложения и голосовые сообщения временно отключаются/);
+  assert.match(roadmap, /независимого криптографического аудита/);
 });
