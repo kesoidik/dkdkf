@@ -69,6 +69,17 @@ function redactSensitiveText(value, maxLength = 1800) {
     .slice(0, Number.isFinite(Number(maxLength)) ? Math.max(0, Number(maxLength)) : 1800);
 }
 
+
+function normalizePakResponse(value, { continuing = false, userMessage = '' } = {}) {
+  let answer = String(value || '').trim();
+  const userText = String(userMessage || '').trim().replace(/^@пак\b[\s,.:;!?—-]*/iu, '');
+  const userStartsWithGreeting = /^(?:привет(?:ствую)?|здравствуй(?:те)?|доброе утро|добрый день|добрый вечер|хай|салют)(?:[!,.?\s]|$)/iu.test(userText);
+  if (continuing && !userStartsWithGreeting) {
+    answer = answer.replace(/^\s*(?:привет(?:ствую)?|здравствуйте|здравствуй|доброе утро|добрый день|добрый вечер|хай|салют)(?:\s*[,!—-]\s*(?:[A-ZА-ЯЁ][\w-]{1,30})\s*[!,—-]?)?\s*/iu, '').trimStart();
+  }
+  return answer;
+}
+
 function getPakDisplayName(user) {
   const raw = user?.display_name || (Number(user?.id) === 1 ? 'Major' : '');
   return String(raw).normalize('NFC').replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 32);
@@ -813,7 +824,10 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       return true;
     }
 
-    const answer = result.answer;
+    const answer = normalizePakResponse(result.answer, {
+      continuing: isPakChat && messages.length > 1,
+      userMessage: source.body
+    });
     const bytes = Buffer.byteLength(answer, 'utf8');
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -851,6 +865,7 @@ module.exports.extractPakMention = extractPakMention;
 module.exports.redactSensitiveText = redactSensitiveText;
 module.exports.safeCatalogContext = safeCatalogContext;
 module.exports.getPakDisplayName = getPakDisplayName;
+module.exports.normalizePakResponse = normalizePakResponse;
 module.exports.extractPakAttachmentText = extractPakAttachmentText;
 module.exports.transcribePakAudio = transcribePakAudio;
 module.exports.PAK_PERSONA_RULES = PAK_PERSONA_RULES;
