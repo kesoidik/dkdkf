@@ -8,6 +8,7 @@ const {
   safeCatalogContext,
   getPakDisplayName,
   PAK_PERSONA_RULES,
+  extractPakAttachmentText,
   createProviderRoutes,
   buildProviderRequest,
   extractResponseText,
@@ -33,6 +34,35 @@ test('Pak persona continues the conversation without repetitive greetings', () =
   assert.match(prompt, /Обращайся к пользователю по переданному нику/);
   assert.match(prompt, /вопрос не о маркете/);
   assert.match(prompt, /не выдавай устаревшие сведения за актуальные/);
+  assert.match(prompt, /Ты не продавец и не рекламный бот/);
+  assert.match(prompt, /не добавляй рекламный хвост/);
+});
+
+
+test('extracts readable text from common text attachments', () => {
+  const text = extractPakAttachmentText({
+    file_name: 'notes.txt',
+    mime_type: 'text/plain',
+    data: Buffer.from('Hello Pak\nThis is a test.')
+  });
+  assert.match(text, /Hello Pak/);
+  assert.match(text, /This is a test/);
+  const html = extractPakAttachmentText({
+    file_name: 'page.html',
+    mime_type: 'text/html',
+    data: Buffer.from('<h1>Title</h1><script>do not include</script><p>Body</p>')
+  });
+  assert.match(html, /Title/);
+  assert.match(html, /Body/);
+  assert.doesNotMatch(html, /do not include/);
+});
+
+test('rejects unsupported binary documents without pretending to parse them', () => {
+  assert.equal(extractPakAttachmentText({
+    file_name: 'scan.pdf',
+    mime_type: 'application/pdf',
+    data: Buffer.from('%PDF-1.7')
+  }), '');
 });
 
 test('detects the Pak inline mention and removes it from the prompt', () => {
