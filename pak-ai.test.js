@@ -34,16 +34,40 @@ test('redacts passwords, bearer tokens and six-digit codes', () => {
   assert.doesNotMatch(safe, /sword123|abcdef123456/);
 });
 
-test('catalog context contains matching active listings only and no seller identifiers', () => {
+test('catalog context keeps the exact active count separate from matching products', () => {
   const products = [
     { id: 1, title: 'ChatGPT Plus', category: 'ai', price: 500, active: true, description: 'Подписка' },
     { id: 2, title: 'Steam key', category: 'games', price: 100, active: true },
     { id: 3, title: 'ChatGPT account hidden', category: 'ai', price: 1, active: false, sellerId: 99 }
   ];
   const context = safeCatalogContext('Нужен ChatGPT', () => products);
-  assert.equal(context.length, 1);
-  assert.equal(context[0].title, 'ChatGPT Plus');
-  assert.equal(Object.hasOwn(context[0], 'sellerId'), false);
+  assert.equal(context.activeProductCount, 2);
+  assert.equal(context.products.length, 1);
+  assert.equal(context.products[0].title, 'ChatGPT Plus');
+  assert.equal(context.productsAreQueryMatches, true);
+  assert.equal(context.productsAreComplete, false);
+  assert.equal(Object.hasOwn(context.products[0], 'sellerId'), false);
+});
+
+test('catalog count remains available when the question has no product-name matches', () => {
+  const products = [
+    { id: 1, title: 'CS2 Prime account', category: 'accounts', active: true },
+    { id: 2, title: 'Steam gift', category: 'games', active: true },
+    { id: 3, title: 'Hidden product', category: 'other', active: false }
+  ];
+  const context = safeCatalogContext('Сколько сейчас всего товаров в маркете?', () => products);
+  assert.equal(context.activeProductCount, 2);
+  assert.equal(context.productsAreQueryMatches, false);
+  assert.equal(context.productsAreComplete, true);
+  assert.deepEqual(context.products.map((item) => item.title), ['CS2 Prime account', 'Steam gift']);
+});
+
+test('catalog lookup failures are marked unavailable rather than an empty catalog', () => {
+  const context = safeCatalogContext('Сколько товаров?', () => {
+    throw new Error('database unavailable');
+  });
+  assert.equal(context.activeProductCount, null);
+  assert.deepEqual(context.products, []);
 });
 
 test('builds only the providers for which secret credentials exist', () => {
