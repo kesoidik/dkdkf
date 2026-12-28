@@ -51,8 +51,6 @@ const GROQ_FREE_MODELS = [
   { id: 'openai/gpt-oss-20b', routeId: 'groq-gpt-oss-20b' }
 ];
 
-// NVIDIA NIM API Catalog trial endpoints. They are evaluation-only unless a
-// separate production entitlement/subscription is configured for the account.
 // Alibaba Model Studio (Singapore) free-quota text models.
 // Each listed model has its own limited-time quota; activate Free Quota Only
 // for every model in the Alibaba console before enabling the provider here.
