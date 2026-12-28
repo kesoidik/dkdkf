@@ -55,14 +55,14 @@ function safeCatalogContext(prompt, listProducts) {
 
   const activeProducts = products.filter((product) => product && product.active !== false);
   const tokens = String(prompt || '').toLocaleLowerCase('ru').match(/[a-zа-яё0-9]{3,}/giu) || [];
-  const ranked = activeProducts
-    .map((product) => {
-      const title = String(product.title || product.name || '').slice(0, 120);
-      const description = String(product.description || '').slice(0, 240);
-      const searchable = (title + ' ' + description + ' ' + String(product.category || '') + ' ' + String(product.aiModel || '')).toLocaleLowerCase('ru');
-      const matches = tokens.reduce((score, token) => score + (searchable.includes(token) ? 1 : 0), 0);
-      return { product, title, description, matches };
-    })
+  const prepared = activeProducts.map((product) => {
+    const title = String(product.title || product.name || '').slice(0, 120);
+    const description = String(product.description || '').slice(0, 240);
+    const searchable = (title + ' ' + description + ' ' + String(product.category || '') + ' ' + String(product.aiModel || '')).toLocaleLowerCase('ru');
+    const matches = tokens.reduce((score, token) => score + (searchable.includes(token) ? 1 : 0), 0);
+    return { product, title, description, matches };
+  });
+  const ranked = prepared
     .filter((item) => item.title && item.matches > 0)
     .sort((a, b) => b.matches - a.matches);
 
@@ -70,7 +70,7 @@ function safeCatalogContext(prompt, listProducts) {
   // When there are no lexical matches (for example, "how many products?"),
   // provide a small catalog preview instead of an empty array that could be
   // mistaken for an empty marketplace.
-  const selected = (hasMatches ? ranked : activeProducts.slice(0, 8)).slice(0, 8);
+  const selected = (hasMatches ? ranked : prepared.filter((item) => item.title)).slice(0, 8);
   return {
     activeProductCount: activeProducts.length,
     products: selected.map(({ product, title, description }) => ({
