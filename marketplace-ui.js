@@ -12,8 +12,8 @@
   const date = n => n ? new Date(Number(n)).toLocaleDateString('ru-RU') : '—';
   let meCache = null, meAt = 0, searchTimer = null, searchSequence = 0, favoriteIds = new Set(), compareIds = new Set();
   let activeDisputeId = '', activeSearch = false, productsCache = [], ordersCache = [];
-  const comparisonKey = 'bm_marketplace_compare_v1';
-  try { compareIds = new Set(JSON.parse(sessionStorage.getItem(comparisonKey) || '[]').map(Number).filter(n => n > 0).slice(0,4)); } catch {}
+  const comparisonStorageSlot = 'bm_marketplace_compare_v1';
+  try { compareIds = new Set(JSON.parse(sessionStorage.getItem(comparisonStorageSlot) || '[]').map(Number).filter(n => n > 0).slice(0,4)); } catch {}
   async function me(force = false) {
     if (!force && meCache && Date.now() - meAt < 20000) return meCache;
     try { const r = await api('/api/auth/me'); meCache = r.user || null; meAt = Date.now(); return meCache; }
@@ -42,7 +42,7 @@
     return Boolean(String($('#searchInput')?.value || '').trim() || f.minPrice || f.maxPrice || f.minRating || f.minSales || f.category || f.tariff || f.sort !== 'newest');
   }
   function saveCompareState() {
-    try { sessionStorage.setItem(comparisonKey, JSON.stringify(Array.from(compareIds))); } catch {}
+    try { sessionStorage.setItem(comparisonStorageSlot, JSON.stringify(Array.from(compareIds))); } catch {}
     const bar = $('#mpCompareBar');
     if (bar) { bar.hidden = compareIds.size === 0; $('#mpCompareCount').textContent = 'Выбрано ' + compareIds.size + ' из 4 товаров'; }
   }
