@@ -6083,7 +6083,7 @@ async function bmSendChatMessage(textValue,files){
           stopThinking?.();stopThinking=null;
           if(bmEscrowChatState.activeId===chatIdValue)await openChatThread(chatIdValue,true);
           await loadChats(false);
-          if(files?.length)showToast('Пак изучил вложения вместе с твоим сообщением.','success');
+          if(files?.length)showToast('Пак получил вложения вместе с твоим сообщением.','success');
         }catch(error){
           stopThinking?.();stopThinking=null;
           showToast(error.message||'Пак пока не смог обработать сообщение. Попробуй ещё раз чуть позже.','error');
