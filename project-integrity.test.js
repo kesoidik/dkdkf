@@ -475,3 +475,35 @@ test('Berserk Communities are loaded as a separate authenticated feature', () =>
   assert.ok(communityServer.includes('community_polls') && communityServer.includes('community_audit'));
   assert.ok(communityUi.includes('data-community-scope') && communityUi.includes('data-community-member-edit'));
 });
+
+
+test('sendJson ignores duplicate response attempts after headers are sent', () => {
+  const server = read('server.js');
+  const start = server.indexOf('function sendJson(res, status, payload, headers = {}) {');
+  const end = server.indexOf('\\nfunction readBody(', start);
+  assert.ok(start >= 0 && end > start, 'sendJson helper must remain independently testable');
+  const sendJson = vm.runInNewContext('(' + server.slice(start, end) + ')');
+  const res = {
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    __bmSetCookies: [],
+    writeCount: 0,
+    endCount: 0,
+    writeHead(status, headers) { this.writeCount++; this.statusCode = status; this.responseHeaders = headers; this.headersSent = true; },
+    end(body) { this.endCount++; this.body = body; this.writableEnded = true; }
+  };
+  assert.equal(sendJson(res, 200, { ok: true }), true);
+  assert.equal(sendJson(res, 500, { error: 'duplicate' }), false);
+  assert.equal(res.writeCount, 1, 'only one response may write headers');
+  assert.equal(res.endCount, 1, 'only one response body may be completed');
+  assert.equal(res.statusCode, 200);
+});
+
+test('theme.js is included in the strict public static-file allow-list', () => {
+  const server = read('server.js');
+  const start = server.indexOf('const isPublicRootFile = [');
+  const end = server.indexOf('.includes(pathname)', start);
+  assert.ok(start >= 0 && end > start, 'static root-file allow-list must exist');
+  assert.ok(server.slice(start, end).includes("'/theme.js'"), 'the theme script used by index.html must be publicly served');
+});
