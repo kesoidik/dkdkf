@@ -111,10 +111,16 @@ function createCommunitiesApi(options) {
 
     const redeem=path.match(/^\/api\/communities\/invites\/([a-f0-9]{48})\/redeem$/i);
     if(redeem&&method==='POST'){
-      if(!auth(user,res))return true;const invite=db.prepare('SELECT i.*,c.* FROM community_invites i JOIN communities c ON c.id=i.community_id WHERE i.token_hash=? AND i.revoked_at IS NULL').get(hashToken(redeem[1].toLowerCase()));
-      if(!invite||(invite.expires_at&&invite.expires_at<=now())||(invite.max_uses&&invite.uses_count>=invite.max_uses))return sendJson(res,404,{error:'Приглашение недействительно или истекло.'});
-      const space=getSpace(invite.community_id);const result=join(space,user,true);if(result.error)return sendJson(res,result.status,{error:result.error});if(result.joined&&!result.alreadyMember)db.prepare('UPDATE community_invites SET uses_count=uses_count+1 WHERE id=?').run(invite.id);
-      return sendJson(res,200,{...result,community:serialize(space,user,true)});
+      if(!auth(user,res))return true;
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        const invite=db.prepare('SELECT id,community_id,expires_at,max_uses,uses_count FROM community_invites WHERE token_hash=? AND revoked_at IS NULL').get(hashToken(redeem[1].toLowerCase()));
+        if(!invite||(invite.expires_at&&invite.expires_at<=now())||(invite.max_uses&&invite.uses_count>=invite.max_uses)){db.exec('ROLLBACK');return sendJson(res,404,{error:'Приглашение недействительно или истекло.'});}
+        const space=getSpace(invite.community_id);if(!space){db.exec('ROLLBACK');return sendJson(res,404,{error:'Сообщество не найдено.'});}
+        const result=join(space,user,true);if(result.error){db.exec('ROLLBACK');return sendJson(res,result.status,{error:result.error});}
+        if(result.joined&&!result.alreadyMember){const claimed=db.prepare('UPDATE community_invites SET uses_count=uses_count+1 WHERE id=? AND revoked_at IS NULL AND (max_uses=0 OR uses_count<max_uses) AND (expires_at IS NULL OR expires_at>?)').run(invite.id,now());if(claimed.changes!==1){db.exec('ROLLBACK');return sendJson(res,409,{error:'Лимит приглашения уже исчерпан.'});}}
+        db.exec('COMMIT');return sendJson(res,200,{...result,community:serialize(space,user,true)});
+      }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
     }
     const attachment=path.match(/^\/api\/community-attachments\/(ATT-[A-F0-9]{24})$/i);
     if(attachment&&method==='GET'){
@@ -123,6 +129,12 @@ function createCommunitiesApi(options) {
       res.writeHead(200,{'Content-Type':file.mime_type,'Content-Length':file.data.length,'Content-Disposition':/^(image\/|video\/|audio\/)/.test(file.mime_type)?'inline; filename*=UTF-8\\'\\''+encodeURIComponent(file.file_name):'attachment; filename*=UTF-8\\'\\''+encodeURIComponent(file.file_name),'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});res.end(file.data);return true;
     }
 
+    const slugMatch=path.match(/^\/api\/communities\/by-slug\/([a-z0-9-]{3,40})$/i);
+    if(slugMatch&&method==='GET'){
+      if(!auth(user,res))return true;const space=db.prepare("SELECT * FROM communities WHERE slug=? AND visibility='public'").get(slugMatch[1].toLowerCase());
+      if(!space||banned(space.id,user.id))return sendJson(res,404,{error:'Сообщество не найдено.'});
+      return sendJson(res,200,{community:serialize(space,user,true)});
+    }
     const detail=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})$/i);
     if(detail&&method==='GET'){
       if(!auth(user,res))return true;const space=getSpace(detail[1].toUpperCase());if(!space||(space.visibility==='private'&&!getMember(space.id,user.id))||banned(space.id,user.id))return sendJson(res,404,{error:'Сообщество не найдено.'});
@@ -197,7 +209,7 @@ function createCommunitiesApi(options) {
       if(method==='DELETE'&&topics[2]){if(!permission(access.space,user,'manageTopics'))return sendJson(res,403,{error:'Недостаточно прав.'});if(Number(db.prepare('SELECT COUNT(*) AS n FROM community_topics WHERE community_id=?').get(access.space.id).n)<=1)return sendJson(res,409,{error:'В группе должна остаться хотя бы одна тема.'});db.prepare('DELETE FROM community_topics WHERE id=? AND community_id=?').run(Number(topics[2]),access.space.id);return sendJson(res,200,{ok:true});}
     }
 
-    const messages=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/messages(?:\/(\d+)(?:\/(pin|reactions))?)?$/i);
+    const messages=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/messages(?:\/(\d+)(?:\/(pin|reactions|report))?)?$/i);
     if(messages){
       if(!auth(user,res))return true;const access=requireSpace(messages[1].toUpperCase(),user,res);if(!access)return true;
       if(method==='GET'&&!messages[2]){
@@ -218,6 +230,13 @@ function createCommunitiesApi(options) {
       if(messages[2]&&method==='DELETE'&&!messages[3]){const msg=db.prepare('SELECT * FROM community_messages WHERE id=? AND community_id=?').get(Number(messages[2]),access.space.id);if(!msg)return sendJson(res,404,{error:'Сообщение не найдено.'});if(Number(msg.author_user_id)!==Number(user.id)&&!permission(access.space,user,'deleteMessages'))return sendJson(res,403,{error:'Недостаточно прав.'});const bytes=Number(db.prepare('SELECT COALESCE(SUM(size_bytes),0) AS n FROM community_attachments WHERE message_id=?').get(msg.id).n||0)+Buffer.byteLength(msg.body||'','utf8');db.prepare('DELETE FROM community_messages WHERE id=?').run(msg.id);db.prepare('UPDATE communities SET storage_bytes=MAX(0,storage_bytes-?),updated_at=? WHERE id=?').run(bytes,now(),access.space.id);return sendJson(res,200,{ok:true});}
       if(messages[2]&&messages[3]==='pin'&&method==='POST'){if(!permission(access.space,user,'pinMessages'))return sendJson(res,403,{error:'Недостаточно прав для закрепления.'});const msg=db.prepare('SELECT pinned_at FROM community_messages WHERE id=? AND community_id=?').get(Number(messages[2]),access.space.id);if(!msg)return sendJson(res,404,{error:'Сообщение не найдено.'});const pinned=msg.pinned_at?null:now();db.prepare('UPDATE community_messages SET pinned_at=? WHERE id=?').run(pinned,Number(messages[2]));audit(access.space.id,user.id,pinned?'message_pinned':'message_unpinned',null,{messageId:Number(messages[2])});return sendJson(res,200,{ok:true,pinned:Boolean(pinned)});}
       if(messages[2]&&messages[3]==='reactions'&&method==='POST'){if(!access.member)return sendJson(res,403,{error:'Вступите в сообщество.'});const body=await readBody(req,2000),emoji=String(body.reaction||'');if(!REACTIONS.has(emoji))return sendJson(res,400,{error:'Реакция не поддерживается.'});const msgId=Number(messages[2]);if(!db.prepare('SELECT id FROM community_messages WHERE id=? AND community_id=?').get(msgId,access.space.id))return sendJson(res,404,{error:'Сообщение не найдено.'});const exists=db.prepare('SELECT 1 FROM community_reactions WHERE message_id=? AND user_id=? AND reaction=?').get(msgId,user.id,emoji);if(exists)db.prepare('DELETE FROM community_reactions WHERE message_id=? AND user_id=? AND reaction=?').run(msgId,user.id,emoji);else db.prepare('INSERT INTO community_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?)').run(msgId,user.id,emoji,now());return sendJson(res,200,{ok:true,selected:!exists});}
+      if(messages[2]&&messages[3]==='report'&&method==='POST'){
+        const messageId=Number(messages[2]);if(!db.prepare('SELECT id FROM community_messages WHERE id=? AND community_id=?').get(messageId,access.space.id))return sendJson(res,404,{error:'Сообщение не найдено.'});
+        const body=await readBody(req,4000),reason=String(body.reason||'other');if(!['spam','scam','abuse','other'].includes(reason))return sendJson(res,400,{error:'Выберите причину жалобы.'});
+        try{db.prepare("INSERT INTO community_reports(community_id,message_id,reporter_user_id,reason,details,status,created_at,updated_at) VALUES(?,?,?,?,?,'open',?,?)").run(access.space.id,messageId,user.id,reason,clean(body.details,300),now(),now());}
+        catch(error){if(String(error.message||'').includes('UNIQUE'))return sendJson(res,409,{error:'Вы уже отправили жалобу на это сообщение.'});throw error;}
+        return sendJson(res,201,{ok:true});
+      }
     }
 
     const polls=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/polls(?:\/(\d+)\/vote)?$/i);
@@ -225,6 +244,21 @@ function createCommunitiesApi(options) {
       if(!auth(user,res))return true;const access=requireSpace(polls[1].toUpperCase(),user,res);if(!access)return true;if(!access.member)return sendJson(res,403,{error:'Вступите в сообщество.'});
       if(method==='POST'&&!polls[2]){if(!canPost(access.space,user,access.member))return sendJson(res,403,{error:'Нет права создавать опросы.'});const body=await readBody(req,10000),question=clean(body.question,240),opts=Array.isArray(body.options)?body.options.map(v=>clean(v,80)).filter(Boolean):[];if(question.length<4||opts.length<2||opts.length>10||new Set(opts.map(v=>v.toLowerCase())).size!==opts.length)return sendJson(res,400,{error:'Укажите вопрос и от 2 до 10 разных вариантов.'});const t=now(),msg=db.prepare('INSERT INTO community_messages(community_id,author_user_id,body,created_at) VALUES(?,?,?,?)').run(access.space.id,user.id,question,t),poll=db.prepare('INSERT INTO community_polls(message_id,community_id,question,options_json,multiple_answers,anonymous,closes_at,created_at) VALUES(?,?,?,?,?,?,?,?)').run(Number(msg.lastInsertRowid),access.space.id,question,JSON.stringify(opts),body.multipleAnswers===true?1:0,body.anonymous===true?1:0,Number(body.closesInHours)>0&&Number(body.closesInHours)<=8760?t+Number(body.closesInHours)*3600000:null,t);return sendJson(res,201,{ok:true,messageId:Number(msg.lastInsertRowid),pollId:Number(poll.lastInsertRowid)});}
       if(method==='POST'&&polls[2]){const poll=db.prepare('SELECT * FROM community_polls WHERE id=? AND community_id=?').get(Number(polls[2]),access.space.id);if(!poll)return sendJson(res,404,{error:'Опрос не найден.'});if(poll.closes_at&&poll.closes_at<=now())return sendJson(res,409,{error:'Опрос завершён.'});const body=await readBody(req,2000),option=Number(body.optionIndex),opts=JSON.parse(poll.options_json);if(!Number.isSafeInteger(option)||option<0||option>=opts.length)return sendJson(res,400,{error:'Выберите вариант.'});db.exec('BEGIN IMMEDIATE');try{if(!poll.multiple_answers)db.prepare('DELETE FROM community_poll_votes WHERE poll_id=? AND user_id=?').run(poll.id,user.id);const exists=db.prepare('SELECT 1 FROM community_poll_votes WHERE poll_id=? AND user_id=? AND option_index=?').get(poll.id,user.id,option);if(exists)db.prepare('DELETE FROM community_poll_votes WHERE poll_id=? AND user_id=? AND option_index=?').run(poll.id,user.id,option);else db.prepare('INSERT INTO community_poll_votes(poll_id,user_id,option_index,created_at) VALUES(?,?,?,?)').run(poll.id,user.id,option,now());db.exec('COMMIT');}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}return sendJson(res,200,{ok:true});}
+    }
+
+    const reportsMatch=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/reports(?:\/(\d+))?$/i);
+    if(reportsMatch){
+      if(!auth(user,res))return true;const access=requireSpace(reportsMatch[1].toUpperCase(),user,res);if(!access)return true;
+      if(!permission(access.space,user,'moderate')&&!permission(access.space,user,'manageMembers'))return sendJson(res,403,{error:'Недостаточно прав для просмотра жалоб.'});
+      if(method==='GET'&&!reportsMatch[2]){
+        const rows=db.prepare("SELECT r.id,r.message_id AS messageId,r.reporter_user_id AS reporterUserId,r.reason,r.details,r.status,r.created_at AS createdAt,m.body AS messageText,m.author_user_id AS messageAuthorId FROM community_reports r JOIN community_messages m ON m.id=r.message_id WHERE r.community_id=? ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100").all(access.space.id);
+        return sendJson(res,200,{reports:rows.map(row=>({...row,reporter:profile(row.reporterUserId),messageAuthor:profile(row.messageAuthorId)}))});
+      }
+      if(method==='PATCH'&&reportsMatch[2]){
+        const body=await readBody(req,2000),status=String(body.status||'');if(!['resolved','dismissed'].includes(status))return sendJson(res,400,{error:'Некорректный статус жалобы.'});
+        const result=db.prepare('UPDATE community_reports SET status=?,handled_by=?,updated_at=? WHERE id=? AND community_id=?').run(status,user.id,now(),Number(reportsMatch[2]),access.space.id);
+        if(result.changes!==1)return sendJson(res,404,{error:'Жалоба не найдена.'});audit(access.space.id,user.id,'report_'+status,null,{reportId:Number(reportsMatch[2])});return sendJson(res,200,{ok:true});
+      }
     }
 
     const auditMatch=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/audit$/i);
