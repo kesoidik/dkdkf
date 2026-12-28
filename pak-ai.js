@@ -61,6 +61,7 @@ const ALIBABA_FREE_QUOTA_MODELS = [
   { id: 'qwen4-35b-a3b', routeId: 'alibaba-qwen4-35b-a3b' },
   { id: 'qwen3.8-27b', routeId: 'alibaba-qwen3.8-27b' },
   { id: 'qwen3.8-flash', routeId: 'alibaba-qwen3.8-flash' },
+  { id: 'qwen3.6-flash', routeId: 'alibaba-qwen3.6-flash' },
   { id: 'qwen3.5-flash', routeId: 'alibaba-qwen3.5-flash' },
   { id: 'qwen3.5-flash-2026-02-23', routeId: 'alibaba-qwen3.5-flash-2026-02-23' },
   { id: 'qwen-flash', routeId: 'alibaba-qwen-flash' },
