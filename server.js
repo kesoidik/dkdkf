@@ -17,6 +17,7 @@ const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptT
 const createCommunitiesApi = require('./communities-server');
 const createMarketplaceApi = require('./marketplace-server');
 const createPakAiApi = require('./pak-ai');
+const { canAccessPrivateChat } = require('./chat-access');
 const PAK_AVATAR_URL = createPakAiApi.PAK_AVATAR_URL;
 
 // Tiny .env reader (no extra runtime dependencies required).
@@ -2704,12 +2705,12 @@ function getChatAccess(chatIdValue,user){
   const isDirect=row.chat_type==='direct';
   const isPakChat=row.chat_type==='pak';
   const isDirectParticipant=Boolean(isDirect&&(Number(row.participant_a_id)===Number(user.id)||Number(row.participant_b_id)===Number(user.id)));
-  const isSupportOwner=Boolean(!isDirect&&!isPakChat&&row.chat_type==='support'&&Number(row.owner_user_id)===Number(user.id));
+  const isSupportOwner=Boolean(row.chat_type==='support'&&Number(row.owner_user_id)===Number(user.id));
   const isPakOwner=Boolean(isPakChat&&Number(row.owner_user_id)===Number(user.id));
   const order=row.order_data?JSON.parse(row.order_data):null;
   const isBuyer=Boolean(user&&order&&Number(row.buyer_id)===Number(user.id));
   const isSeller=Boolean(user&&order&&Number(order.sellerId)===Number(user.id));
-  if(isPakChat?!isPakOwner:isDirect?!isDirectParticipant:!isOwner&&!isSupportOwner&&!isBuyer&&!isSeller)return null;
+  if(!canAccessPrivateChat(row,user,order))return null;
   const funded=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='funded');
   const released=Boolean(order&&order.type==='escrow'&&order.escrowStatus==='released');
   const canRead=isPakOwner||isDirect||row.chat_type==='support'||funded||released;
@@ -4930,7 +4931,7 @@ async function routeApi(req, res, url) {
     return sendJson(res,200,{ok:true,chatId:chat.id,requestStatus,requesterId:Number(chat.requester_user_id),hasMessages:messageCount>0});
   }
   if(pathname==='/api/chats'&&method==='GET'){
-    requireAuth(user);checkRateLimit(req,'chats-list',60,60000);if(user.role!=='admin')ensureSupportChat(user.id);ensurePakChat(user.id);
+    requireAuth(user);checkRateLimit(req,'chats-list',60,60000);ensureSupportChat(user.id);ensurePakChat(user.id);
     const selectSql=`SELECT c.*,o.data AS order_data,o.user_id AS buyer_id,
       COALESCE(NULLIF(u.display_name,''),'Пользователь #'||u.id) AS support_name,
       COALESCE(NULLIF(buyer.display_name,''),'Покупатель #'||o.user_id) AS buyer_name,
@@ -4949,14 +4950,8 @@ async function routeApi(req, res, url) {
       LEFT JOIN users participant_b ON participant_b.id=c.participant_b_id
       LEFT JOIN user_avatars participant_a_avatar ON participant_a_avatar.user_id=participant_a.id
       LEFT JOIN user_avatars participant_b_avatar ON participant_b_avatar.user_id=participant_b.id`;
-    let rows;
-    if(user.role==='admin'&&Number(user.id)===OWNER_USER_ID){
-      rows=db.prepare(selectSql+" WHERE (c.chat_type='pak' AND c.owner_user_id=?) OR (c.chat_type='direct' AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) OR c.chat_type='order' OR EXISTS (SELECT 1 FROM chat_messages support_message WHERE support_message.chat_id=c.id AND support_message.sender_user_id=c.owner_user_id) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC").all(user.id,user.id);
-      rows=rows.filter(row=>row.chat_type!=='direct'||Number(row.participant_a_id)===Number(user.id)||Number(row.participant_b_id)===Number(user.id));
-    }else{
-      rows=db.prepare(selectSql+" WHERE (c.chat_type='pak' AND c.owner_user_id=?) OR (c.chat_type='support' AND c.owner_user_id=?) OR (c.chat_type='order' AND (o.user_id=? OR json_extract(o.data,'$.sellerId')=?)) OR (c.chat_type='direct' AND (c.participant_a_id=? OR c.participant_b_id=?) AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC")
-        .all(user.id,user.id,user.id,user.id,user.id,user.id,user.id);
-    }
+    const rows=db.prepare(selectSql+" WHERE (c.chat_type='pak' AND c.owner_user_id=?) OR (c.chat_type='support' AND c.owner_user_id=?) OR (c.chat_type='order' AND (o.user_id=? OR json_extract(o.data,'$.sellerId')=?)) OR (c.chat_type='direct' AND (c.participant_a_id=? OR c.participant_b_id=?) AND (c.requester_user_id=? OR EXISTS (SELECT 1 FROM chat_messages request_message WHERE request_message.chat_id=c.id))) ORDER BY COALESCE(last_message_at,c.updated_at) DESC,c.id DESC")
+      .all(user.id,user.id,user.id,user.id,user.id,user.id,user.id);
     const chats=rows.map(row=>{
       const order=row.order_data?JSON.parse(row.order_data):null;
       const readAt=Number(db.prepare('SELECT last_read_at FROM chat_reads WHERE chat_id=? AND user_id=?').get(row.id,user.id)?.last_read_at||0);
@@ -4966,16 +4961,16 @@ async function routeApi(req, res, url) {
       const direct=row.chat_type==='direct';
       const peerIsA=Number(row.participant_a_id)===Number(user.id);
       const peerUserId=pak?null:direct?(peerIsA?Number(row.participant_b_id):Number(row.participant_a_id))
-        :row.chat_type==='support'?(user.role==='admin'?Number(row.owner_user_id):OWNER_USER_ID)
+        :row.chat_type==='support'?OWNER_USER_ID
         :(Number(row.buyer_id)===Number(user.id)?Number(order?.sellerId||0):Number(row.buyer_id||0));
       const peerName=pak?'Пак':direct?String((peerIsA?row.participant_b_name:row.participant_a_name)||'Пользователь')
-        :row.chat_type==='support'?(user.role==='admin'?row.support_name:'Поддержка')
+        :row.chat_type==='support'?'Поддержка'
         :(Number(row.buyer_id)===Number(user.id)?row.seller_name:row.buyer_name);
       const peerAvatarUpdatedAt=pak?null:direct?(peerIsA?row.participant_b_avatar_updated_at:row.participant_a_avatar_updated_at)
-        :row.chat_type==='support'?(user.role==='admin'?db.prepare('SELECT updated_at FROM user_avatars WHERE user_id=?').get(row.owner_user_id)?.updated_at:null)
+        :row.chat_type==='support'?null
         :(Number(row.buyer_id)===Number(user.id)?row.seller_avatar_updated_at:row.buyer_avatar_updated_at);
       const title=pak?'Пак':direct?String(peerName||'Пользователь')
-        :row.chat_type==='support'?(user.role==='admin'?'Обращение · '+String(peerName||'пользователь'):'Поддержка')
+        :row.chat_type==='support'?'Поддержка'
         :(String(row.custom_title||'').trim()||(order?.productTitle||'Заказ эскроу')+' · '+String(order?.id||'').replace(/^ORD-/,'#'));
       return {id:row.id,kind:row.kind,chatType:row.chat_type,orderId:row.order_id||'',title,unreadCount,lastMessage:String(row.last_message||'').slice(0,180),updatedAt:Number(row.last_message_at||row.updated_at),
         storageBytes:Number(row.storage_bytes||0),escrowStatus:order?.escrowStatus||'',orderStatus:order?.status||'',buyerConfirmed:Boolean(order?.buyerConfirmed),sellerConfirmed:Boolean(order?.sellerConfirmed),
