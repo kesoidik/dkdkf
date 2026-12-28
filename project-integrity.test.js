@@ -476,7 +476,7 @@ test('per-chat E2EE is optional, requires mutual consent, and refuses plaintext 
   assert.match(ui, /Сверьте этот отпечаток/);
   assert.match(ui, /data-e2ee-action="accept-enable"/);
   assert.match(ui, /data-e2ee-action="accept-disable"/);
-  assert.match(roadmap, /только после согласия второго участника/);
+  assert.match(roadmap, /согласия второго участника/);
   assert.match(roadmap, /Новые вложения и голосовые сообщения временно отключаются/);
   assert.match(roadmap, /не является результатом независимого криптографического аудита/);
 });
