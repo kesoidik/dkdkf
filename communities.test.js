@@ -125,3 +125,23 @@ test('public slug opens only public communities and message reports are single-s
   const reports=await call('/api/communities/'+id+'/reports','GET',users.owner);
   assert.equal(reports.payload.reports.length,1);
 });
+
+
+test('owners can revoke invitation links and delete a community with its discussion group',async()=>{
+  const {call,db,users}=fixture();
+  const channel=await call('/api/communities','POST',users.owner,{kind:'channel',title:'Channel to remove',visibility:'public'});
+  const id=channel.payload.community.id,discussionId=channel.payload.community.discussionGroupId;
+  const invite=await call('/api/communities/'+id+'/invites','POST',users.owner,{maxUses:2,expiresInHours:24});
+  assert.equal(invite.status,201);
+  const links=await call('/api/communities/'+id+'/invites','GET',users.owner);
+  assert.equal(links.payload.invites.length,1);
+  const revoke=await call('/api/communities/'+id+'/invites/'+links.payload.invites[0].id,'DELETE',users.owner,{});
+  assert.equal(revoke.payload.ok,true);
+  const token=invite.payload.token;
+  const redeemed=await call('/api/communities/invites/'+token+'/redeem','POST',users.two,{});
+  assert.equal(redeemed.status,404);
+  const deleted=await call('/api/communities/'+id,'DELETE',users.owner,{});
+  assert.equal(deleted.payload.deleted,true);
+  assert.equal(db.prepare('SELECT id FROM communities WHERE id=?').get(id),undefined);
+  assert.equal(db.prepare('SELECT id FROM communities WHERE id=?').get(discussionId),undefined);
+});
