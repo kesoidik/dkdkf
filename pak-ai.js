@@ -654,18 +654,19 @@ async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutM
     // Some NVIDIA NIM preview endpoints complete asynchronously (HTTP 202).
     // Poll their documented status URL until the result is ready or the request timeout fires.
     let pollCount = 0;
+    let pendingRequestId = '';
     while (route.provider === 'nvidia' && Number(response.status) === 202) {
-      const requestId = String(payload?.requestId || payload?.request_id || '').trim();
-      if (!requestId || pollCount >= 20) {
-        const failure = new Error(!requestId ? 'provider_async_missing_request_id' : 'provider_async_timeout');
+      pendingRequestId ||= String(payload?.requestId || payload?.request_id || '').trim();
+      if (!pendingRequestId || pollCount >= 20) {
+        const failure = new Error(!pendingRequestId ? 'provider_async_missing_request_id' : 'provider_async_timeout');
         failure.status = 503;
-        failure.code = !requestId ? 'async_missing_request_id' : 'async_timeout';
+        failure.code = !pendingRequestId ? 'async_missing_request_id' : 'async_timeout';
         failure.headers = response.headers;
         throw failure;
       }
       await new Promise((resolve) => setTimeout(resolve, 750));
       response = await fetchImpl(
-        'https://integrate.api.nvidia.com/v1/status/' + encodeURIComponent(requestId),
+        'https://integrate.api.nvidia.com/v1/status/' + encodeURIComponent(pendingRequestId),
         { method: 'GET', headers: request.headers, signal: controller.signal }
       );
       try { payload = await response.json(); } catch { payload = null; }
