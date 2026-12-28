@@ -38,6 +38,7 @@ test('Pak persona continues the conversation without repetitive greetings', () =
   assert.match(prompt, /не выдавай устаревшие сведения за актуальные/);
   assert.match(prompt, /Ты не продавец и не рекламный бот/);
   assert.match(prompt, /не добавляй рекламный хвост/);
+  assert.match(prompt, /сложные вопросы раскрывай достаточно подробно/);
 });
 
 
@@ -175,7 +176,16 @@ test('builds only the providers for which secret credentials exist', () => {
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
   assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 1);
+  assert.deepEqual(routes.slice(0, 3).map((route) => route.routeId), [
+    'groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'
+  ]);
+  assert.equal(routes[0].modelId, 'openai/gpt-oss-120b');
   assert.equal(routes.at(-1).modelId, 'openrouter/free');
+  const cloudflareOnly = createProviderRoutes({
+    CLOUDFLARE_ACCOUNT_ID: 'account-id',
+    CLOUDFLARE_API_TOKEN: 'cloudflare-secret'
+  });
+  assert.equal(cloudflareOnly[0].provider, 'cloudflare', 'Cloudflare remains first when no Groq key is configured');
   assert.equal(routes.find((route) => route.provider === 'cloudflare').quotaKey, 'cloudflare-workers-ai-daily');
 });
 
@@ -196,6 +206,9 @@ test('keeps the same full conversation context for every provider adapter', () =
     const request = buildProviderRequest(route, messages, 42);
     assert.deepEqual(request.body.messages, messages);
     assert.equal(request.body.user, '42');
+    assert.equal(request.body.temperature, 0.6);
+    if (route.provider === 'openrouter') assert.equal(request.body.max_tokens, 1800);
+    else assert.equal(request.body.max_completion_tokens, 1800);
   }
   const openRouterRequest = buildProviderRequest(routes.at(-1), messages, 42);
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });

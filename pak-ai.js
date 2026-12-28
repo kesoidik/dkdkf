@@ -8,10 +8,10 @@ const PAK_AVATAR_URL = 'https://s3.amazonaws.com/comicgeeks/characters/avatars/3
 const GLOBAL_DAILY_LIMIT = 2500;
 const USER_DAILY_LIMIT = 80;
 const MAX_PROMPT_CHARS = 3500;
-const PROVIDER_TIMEOUT_MS = 20000;
-const TOTAL_PROVIDER_TIMEOUT_MS = 65000;
-const MAX_COMPLETION_TOKENS = 1200;
-const MAX_RESPONSE_CHARS = 12000;
+const PROVIDER_TIMEOUT_MS = 25000;
+const TOTAL_PROVIDER_TIMEOUT_MS = 80000;
+const MAX_COMPLETION_TOKENS = 1800;
+const MAX_RESPONSE_CHARS = 16000;
 const MAX_ATTACHMENT_TEXT_CHARS = 12000;
 const MAX_PAK_IMAGES = 3;
 
@@ -26,7 +26,7 @@ const PAK_PERSONA_RULES = [
   'На тёплые слова отвечай тепло и коротко, например: «И я тебя ценю, бро! Рад быть рядом 💚». Не начинай такой ответ с приветствия и не перечисляй товары. Не повторяй имя пользователя без необходимости.',
   'Проверяй историю: если в текущем чате уже есть сообщения, считай разговор продолжающимся и не здоровайся заново. Приветствие уместно только в начале нового диалога или в ответ на приветствие пользователя.',
   'Используй историю текущего личного чата: помни недавние вопросы и ответы, не проси повторять уже сообщённое и не отвечай так, будто разговор начался заново. Обращайся к пользователю по переданному нику естественно и изредка, не в каждом сообщении.',
-  'Отвечай по-русски, кратко и понятно. Если пользователь пишет на другом языке — отвечай на нём. Предпочитай естественные абзацы; используй списки только когда они действительно улучшают ответ.',
+  'Отвечай по-русски ясно. На простые и эмоциональные реплики отвечай коротко и естественно; сложные вопросы раскрывай достаточно подробно, с логичной структурой. Не обрывай мысль и не превращай каждое сообщение в список. Если пользователь пишет на другом языке — отвечай на нём.',
   'Опирайся на переданный каталог и сведения о заказе. Не придумывай товары, цены, наличие, комиссии, сроки или статусы. Если точных сведений нет — прямо скажи, что их нужно проверить на сайте или у продавца.',
   'У тебя нет гарантированного доступа к данным в реальном времени. Для вопросов о текущем курсе валют, погоде, новостях, котировках, ценах и расписаниях не выдавай устаревшие сведения за актуальные и не подставляй старые даты как сегодняшние. Отвечай по текущим данным только если они явно переданы в контексте; иначе честно скажи, что не можешь проверить их прямо сейчас.',
   'Ты не можешь проводить оплату, менять статусы заказа, выдавать возвраты, подтверждать передачу или получение, разрешать споры, управлять аккаунтами либо выступать от имени администрации.',
@@ -323,7 +323,12 @@ function createProviderRoutes(env = process.env) {
       }
     });
   }
-  return routes;
+  // Prefer the strongest available text model first; if its quota or endpoint is unavailable,
+  // the existing cascade continues through Qwen, Cloudflare and OpenRouter with identical context.
+  const preferredRouteOrder = ['groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'];
+  const priorities = new Map(preferredRouteOrder.map((routeId, index) => [routeId, index]));
+  return routes.sort((a, b) => (priorities.get(a.routeId) ?? preferredRouteOrder.length) -
+    (priorities.get(b.routeId) ?? preferredRouteOrder.length));
 }
 
 function buildProviderRequest(route, messages, userId) {
@@ -332,7 +337,7 @@ function buildProviderRequest(route, messages, userId) {
       role: message.role,
       content: message.content
     })),
-    temperature: 0.35,
+    temperature: 0.6,
     user: String(userId)
   };
 
