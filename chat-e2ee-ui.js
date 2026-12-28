@@ -184,10 +184,10 @@
     const hasTwo = (config.e2eeParticipants || []).length === 2;
     const allKeys = hasTwo && config.e2eeParticipants.every(p => p.hasKey);
     const trusted = allPeerKeysTrusted(config);
-    const secureDescription = activeMode(status)
-      ? 'Содержимое новых сообщений шифруется в браузере до отправки. Сервер хранит только шифротекст и публичные ключи.'
-      : 'Пока E2EE выключено, обычные сообщения и вложения хранятся на сервере. Включение произойдёт только после подготовки ключей и согласия обоих участников.';
     const status = String(config.e2eeStatus || 'off');
+    const secureDescription = activeMode(status)
+      ? 'Содержимое новых текстовых сообщений шифруется в браузере до отправки. Сервер хранит шифротекст и метаданные диалога.'
+      : 'Пока E2EE выключено, обычные сообщения и вложения хранятся на сервере. Включение произойдёт только после подготовки ключей и согласия обоих участников.';
     const requester = Number(config.e2eeRequestedBy || 0);
     const statusText = status === 'on' ? 'Включено'
       : status === 'pending_on' ? 'Ожидает согласия собеседника'
