@@ -668,7 +668,6 @@ function renderAiProductModal(product, body) {
   const buyerOrders = getAiBuyerOrders(product);
   const { completed, pending } = getAiProductOrderState(buyerOrders);
   const isFree = tariff === 'FREE';
-  const canDownload = isSeller || isFree || Boolean(completed);
   const tierClass = 'ai-tier--' + tariff.toLowerCase();
   let actionHtml = '';
 
