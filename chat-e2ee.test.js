@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { webcrypto } = require('node:crypto');
+const nodeCrypto = require('node:crypto');
+const { webcrypto } = nodeCrypto;
 const E2EE = require('./chat-e2ee');
 
 test('ECDH-P256 identity keys encrypt and decrypt a message for both participants', async () => {
@@ -114,4 +115,42 @@ test('combined E2EE fingerprint binds both encryption and signing public keys', 
     signingKey: bundle.encryptionKey
   }, webcrypto));
   await assert.rejects(E2EE.fingerprintIdentityBundle({ encryptionKey: bundle.encryptionKey }, webcrypto), /открытый ключ/i);
+});
+
+
+test('Node server-side ECDSA verification matches Web Crypto E2EE signatures', async () => {
+  const alice = await E2EE.generateIdentityKeyPair(webcrypto);
+  const bob = await E2EE.generateIdentityKeyPair(webcrypto);
+  const bobPublic = await E2EE.exportPublicKeyJwk(bob.publicKey, webcrypto);
+  const bundle = await E2EE.exportIdentityPublicBundle(alice, webcrypto);
+  const encrypted = await E2EE.encryptMessage({
+    chatId: 'server-signature-check',
+    senderId: '1',
+    identity: alice,
+    recipients: [{ userId: '2', publicKey: bobPublic }],
+    payload: { text: 'server signature validation' }
+  }, webcrypto);
+  const signaturePayload = {
+    version: encrypted.version,
+    algorithm: encrypted.algorithm,
+    context: encrypted.context,
+    iv: encrypted.iv,
+    ciphertext: encrypted.ciphertext,
+    envelopes: Object.fromEntries(Object.keys(encrypted.envelopes).sort().map(id => [id, encrypted.envelopes[id]]))
+  };
+  const publicKey = nodeCrypto.createPublicKey({ key: bundle.signingKey, format: 'jwk' });
+  const signature = Buffer.from(encrypted.signature, 'base64url');
+  assert.equal(signature.length, 64);
+  assert.equal(nodeCrypto.verify(
+    'sha256',
+    Buffer.from(JSON.stringify(signaturePayload), 'utf8'),
+    { key: publicKey, dsaEncoding: 'ieee-p1363' },
+    signature
+  ), true);
+  assert.equal(nodeCrypto.verify(
+    'sha256',
+    Buffer.from(JSON.stringify({ ...signaturePayload, ciphertext: signaturePayload.ciphertext + 'A' }), 'utf8'),
+    { key: publicKey, dsaEncoding: 'ieee-p1363' },
+    signature
+  ), false);
 });
