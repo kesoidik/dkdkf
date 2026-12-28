@@ -341,7 +341,7 @@ db.exec(`
 
 const communitiesApi = createCommunitiesApi({ db, crypto, sendJson, readBody, checkRateLimit, scanBufferIfConfigured, validateChatAttachment });
 const marketplaceApi = createMarketplaceApi({ db, sendJson, readBody, requireAuth, requireAdmin, scanBufferIfConfigured, getProduct, listProducts, resolveProductSellerId, appendOrderEvent, createBalanceLedgerEntry, recordPlatformFinanceEntry, checkRateLimit });
-const pakAiApi = createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, getChatAccess, listProducts });
+const pakAiApi = createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, getChatAccess, listProducts, botUserId: OWNER_USER_ID });
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
 // to one-review-per-order. Keep review_media rows and all existing reviews intact.
