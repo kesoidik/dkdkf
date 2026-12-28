@@ -10,6 +10,6 @@ useDefault = true
 description = "False positive: marketplace comparison sessionStorage slot"
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^marketplace-ui\\.js$''']
+paths = ['''^marketplace-ui\.js$''']
 regexTarget = "line"
-regexes = ['''comparisonKey\\s*=\\s*["']bm_marketplace_compare_v1["']''']
+regexes = ['''comparisonKey\s*=\s*["']bm_marketplace_compare_v1["']''']
