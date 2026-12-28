@@ -154,3 +154,25 @@ test('owners can revoke invitation links and delete a community with its discuss
   assert.equal(db.prepare('SELECT id FROM communities WHERE id=?').get(id),undefined);
   assert.equal(db.prepare('SELECT id FROM communities WHERE id=?').get(discussionId),undefined);
 });
+
+
+test('community admin actions enforce each separately granted permission',async()=>{
+  const {call,users}=fixture();
+  const created=await call('/api/communities','POST',users.owner,{kind:'group',title:'Limited admin room',visibility:'public',createDiscussionGroup:false});
+  const id=created.payload.community.id;
+  await call('/api/communities/'+id+'/join','POST',users.two,{});
+  const permissions={manageInfo:false,manageMembers:true,deleteMessages:false,pinMessages:false,manageInvites:false,publish:false,manageAdmins:false,manageTopics:false,moderate:false};
+  const promoted=await call('/api/communities/'+id+'/members/2','PATCH',users.owner,{role:'admin',permissions});
+  assert.equal(promoted.status,200);
+  const post=await call('/api/communities/'+id+'/messages','POST',users.owner,{text:'Owner post'});
+  const pin=await call('/api/communities/'+id+'/messages/'+post.payload.messageId+'/pin','POST',users.two,{});
+  assert.equal(pin.status,403);
+  const edit=await call('/api/communities/'+id+'/messages/'+post.payload.messageId,'PATCH',users.two,{text:'Unauthorized edit'});
+  assert.equal(edit.status,403);
+  const topic=await call('/api/communities/'+id+'/topics','POST',users.two,{title:'Unauthorized topic'});
+  assert.equal(topic.status,403);
+  const detail=await call('/api/communities/'+id,'GET',users.two);
+  assert.equal(detail.payload.community.canPinMessages,false);
+  assert.equal(detail.payload.community.canDeleteMessages,false);
+  assert.equal(detail.payload.community.canManageTopics,false);
+});
