@@ -53,6 +53,7 @@
     const canJoin=!s.isMember&&s.visibility==='public'||(!s.isMember&&s.joinPolicy==='request');
     const actions='<div class="community-head-actions">'+
       (s.isMember&&s.canManageInvites?'<button type="button" class="btn btn-outline" data-community-invite>Пригласить</button>':'')+
+      (s.visibility==='public'&&s.slug?'<button type="button" class="btn btn-outline" data-community-share>Поделиться</button>':'')+
       (s.isMember&&s.canManageInfo?'<button type="button" class="btn btn-outline" data-community-edit>Настройки</button>':'')+
       (s.isMember&&s.canManageMembers?'<button type="button" class="btn btn-outline" data-community-join-requests>Заявки '+(s.pendingRequests?'('+s.pendingRequests+')':'')+'</button>':'')+
       (s.isMember&&s.role!=='owner'?'<button type="button" class="btn btn-outline" data-community-leave>Покинуть</button>':'')+
@@ -80,7 +81,7 @@
     if(!state.memberListVisible)return '<div class="community-empty"><strong>Список участников скрыт</strong><p>Владелец ограничил просмотр списка.</p></div>';
     return '<div class="community-members-toolbar"><strong>Участники · '+Number(s.memberCount||0)+'</strong><span>Владелец и администраторы отображаются согласно настройкам приватности.</span></div>'+
       (state.members.length?'<div class="community-member-list">'+state.members.map(member=>'<div class="community-member-row">'+avatar(member.avatarUrl,member.displayName,'community-avatar--small')+'<div class="community-member-copy"><strong>'+esc(member.displayName)+'</strong><small>'+(member.role==='owner'?'Владелец':member.role==='admin'?'Администратор':'Участник')+'</small></div><a href="#" data-bm-profile="'+Number(member.userId)+'">Профиль</a>'+
-        (s.canManageMembers&&member.role!=='owner'?'<button type="button" class="btn btn-outline" data-community-member-edit="'+Number(member.userId)+'">Права</button>':'')+'</div>').join('')+'</div>':'<p class="empty-state">Список участников недоступен.</p>');
+        (s.canManageMembers&&member.role!=='owner'&&(member.role!=='admin'||s.canManageAdmins)?'<button type="button" class="btn btn-outline" data-community-member-edit="'+Number(member.userId)+'">Права</button><button type="button" class="btn btn-outline" data-community-member-remove="'+Number(member.userId)+'">Удалить</button>':'')+'</div>').join('')+'</div>':'<p class="empty-state">Список участников недоступен.</p>');
   }
   function renderManagement(){
     const s=state.space;
@@ -90,6 +91,8 @@
       '<div class="community-setting-card"><strong>Модерация</strong><p>Выдавайте роли, ограничивайте участников, удаляйте сообщения и смотрите историю действий.</p><button class="btn btn-outline" data-community-audit>Журнал действий</button></div>'+
       (s.kind==='group'?'<div class="community-setting-card"><strong>Темы группы</strong><p>Разделите большую переписку на тематические разделы.</p><button class="btn btn-outline" data-community-topic-add>Добавить тему</button></div>':'')+
       (s.canManageMembers?'<div class="community-setting-card"><strong>Заявки на вступление</strong><p>Рассмотрите запросы пользователей на вступление.</p><button class="btn btn-outline" data-community-join-requests>Открыть заявки</button></div>':'')+
+      (s.kind==='channel'?'<div class="community-setting-card"><strong>Статистика канала</strong><p>Просмотры публикаций отображаются рядом с каждым сообщением.</p></div>':'')+
+      (s.canManageMembers?'<div class="community-setting-card"><strong>Жалобы</strong><p>Проверяйте сообщения, на которые пожаловались участники.</p><button class="btn btn-outline" data-community-reports>Открыть жалобы</button></div>':'')+
       (s.kind==='channel'&&s.discussionGroupId?'<div class="community-setting-card"><strong>Обсуждения публикаций</strong><p>Комментарии открываются в связанной группе.</p><button class="btn btn-outline" data-community-discussion="'+esc(s.discussionGroupId)+'">Открыть обсуждение</button></div>':'')+
       '<div class="community-setting-card"><strong>Передача владения</strong><p>Передать сообщество другому участнику. Действие необратимо без согласия нового владельца.</p><button class="btn btn-outline" data-community-transfer>Передать владельца</button></div></div>';
   }
@@ -105,9 +108,9 @@
       const canMod=s.canManageMembers||s.canManageInfo;
       const reply=message.replyToId?'<small class="community-reply-ref">Ответ на сообщение #'+message.replyToId+'</small>':'';
       return '<article class="community-message" data-community-message="'+Number(message.id)+'">'+
-        '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+'</div>'+
+        '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+(s.kind==='channel'?'<span class="community-view-count">◉ '+Number(message.viewCount||0)+'</span>':'')+'</div>'+
         (message.body?'<div class="community-message-text">'+esc(message.body).replace(/\n/g,'<br>')+'</div>':'')+reply+poll+media+files+
-        '<div class="community-message-footer">'+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button>':'')+
+        '<div class="community-message-footer">'+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button><button type="button" data-community-report="'+Number(message.id)+'">Пожаловаться</button>':'')+
         (canMod?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
         (Number(message.authorUserId)===Number((typeof currentUser !== 'undefined' ? currentUser : null)?.id)||s.canManageMembers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
         '</div></article>';
@@ -136,12 +139,12 @@
       $('#communityEditorVisibility').value=space.visibility;$('#communityEditorSlug').value=space.slug||'';
       $('#communityEditorJoinPolicy').value=space.joinPolicy||'open';$('#communityEditorHistory').checked=space.allowHistory;
       $('#communityEditorMemberSend').checked=space.membersCanSend;$('#communityEditorMembersVisibility').value=space.memberVisibility||'members';
-      $('#communityEditorAdminsVisibility').value=space.adminVisibility||'members';
+      $('#communityEditorAdminsVisibility').value=space.adminVisibility||'members';$('#communityEditorSlowMode').value=Number(space.slowModeSeconds||0);
       $('#communityEditorDiscussion').checked=Boolean(space.discussionGroupId);
     }else{
       $('#communityEditorKind').value='group';$('#communityEditorVisibility').value='public';$('#communityEditorJoinPolicy').value='open';
       $('#communityEditorHistory').checked=true;$('#communityEditorMemberSend').checked=true;
-      $('#communityEditorMembersVisibility').value='members';$('#communityEditorAdminsVisibility').value='members';$('#communityEditorDiscussion').checked=true;
+      $('#communityEditorMembersVisibility').value='members';$('#communityEditorAdminsVisibility').value='members';$('#communityEditorDiscussion').checked=true;$('#communityEditorSlowMode').value='0';
     }
     $('#communityEditorDiscussionWrap').hidden=$('#communityEditorKind').value!=='channel';
     modal.hidden=false;modal.classList.add('open');
@@ -151,7 +154,7 @@
   async function saveEditor(event){
     event.preventDefault();const button=$('#communityEditorSave');button.disabled=true;
     try{
-      const data={kind:$('#communityEditorKind').value,title:$('#communityEditorName').value,description:$('#communityEditorDescription').value,visibility:$('#communityEditorVisibility').value,slug:$('#communityEditorSlug').value,joinPolicy:$('#communityEditorJoinPolicy').value,allowHistory:$('#communityEditorHistory').checked,membersCanSend:$('#communityEditorMemberSend').checked,memberVisibility:$('#communityEditorMembersVisibility').value,adminVisibility:$('#communityEditorAdminsVisibility').value,createDiscussionGroup:$('#communityEditorDiscussion').checked};
+      const data={kind:$('#communityEditorKind').value,title:$('#communityEditorName').value,description:$('#communityEditorDescription').value,visibility:$('#communityEditorVisibility').value,slug:$('#communityEditorSlug').value,joinPolicy:$('#communityEditorJoinPolicy').value,allowHistory:$('#communityEditorHistory').checked,membersCanSend:$('#communityEditorMemberSend').checked,memberVisibility:$('#communityEditorMembersVisibility').value,adminVisibility:$('#communityEditorAdminsVisibility').value,slowModeSeconds:Number($('#communityEditorSlowMode').value||0),createDiscussionGroup:$('#communityEditorDiscussion').checked};
       const file=$('#communityEditorAvatar').files?.[0];if(file){if(file.size>1024*1024)throw new Error('Аватар должен быть не больше 1 МБ.');data.avatar=await fileData(file);}
       if(state.editorMode==='create'){
         const result=await api('/api/communities',{method:'POST',body:data});state.activeId=result.community.id;notify('Сообщество создано.','success');
@@ -205,10 +208,14 @@
     catch(error){notify(error.message||'Не удалось создать опрос.','error');}
   }
   async function redeemInvite(){
-    const params=new URLSearchParams(window.location.search),token=params.get('communityInvite');if(!token||!canUse())return;
-    params.delete('communityInvite');const query=params.toString();window.history.replaceState({},'',window.location.pathname+(query?'?'+query:'')+window.location.hash);
-    try{const result=await api('/api/communities/invites/'+encodeURIComponent(token)+'/redeem',{method:'POST',body:{}});state.activeId=result.community.id;state.scope='mine';navigateTo('communities');await loadList();await openSpace(state.activeId);notify('Вы вступили в сообщество.','success');}
-    catch(error){notify(error.message||'Приглашение не удалось использовать.','error');}
+    const params=new URLSearchParams(window.location.search),token=params.get('communityInvite'),slug=params.get('communitySlug');if((!token&&!slug)||!canUse())return;
+    params.delete('communityInvite');params.delete('communitySlug');const query=params.toString();window.history.replaceState({},'',window.location.pathname+(query?'?'+query:'')+window.location.hash);
+    try{const result=token?await api('/api/communities/invites/'+encodeURIComponent(token)+'/redeem',{method:'POST',body:{}}):await api('/api/communities/by-slug/'+encodeURIComponent(slug));state.activeId=result.community.id;state.scope='mine';navigateTo('communities');await loadList();await openSpace(state.activeId);notify(token?'Вы вступили в сообщество.':'Сообщество открыто.','success');}
+    catch(error){notify(error.message||'Не удалось открыть сообщество.','error');}
+  }
+  async function showReports(){
+    try{const result=await api(base(state.activeId)+'/reports'),rows=result.reports||[],modal=$('#communityRequestsModal');$('#communityRequestsHeading').textContent='Жалобы на сообщения';$('#communityRequestsList').innerHTML=rows.length?rows.map(r=>'<div class="community-report-row"><strong>#'+Number(r.id)+' · '+esc(({spam:'Спам',scam:'Мошенничество',abuse:'Оскорбления',other:'Другое'})[r.reason]||r.reason)+'</strong><p>'+esc(r.messageText||'Сообщение без текста')+'</p><small>Автор: '+esc(r.messageAuthor?.displayName||'Пользователь')+' · пожаловался: '+esc(r.reporter?.displayName||'Пользователь')+' · '+esc(r.status)+'</small>'+(r.status==='open'?'<div><button class="btn btn-primary" data-community-report-status="resolved" data-community-report-id="'+Number(r.id)+'">Решено</button><button class="btn btn-outline" data-community-report-status="dismissed" data-community-report-id="'+Number(r.id)+'">Отклонить</button></div>':'')+'</div>').join(''):'<p class="empty-state">Новых жалоб нет.</p>';modal.hidden=false;modal.classList.add('open');}
+    catch(error){notify(error.message||'Не удалось загрузить жалобы.','error');}
   }
   async function openAudit(){
     try{const result=await api(base(state.activeId)+'/audit');const text=result.events.map(e=>date(e.createdAt)+' · '+e.action).join('\n')||'Записей пока нет.';window.alert('Журнал действий\n\n'+text);}
@@ -226,6 +233,9 @@
     if(event.target.closest('[data-community-join]')){try{const result=await api(base(state.activeId)+'/join',{method:'POST',body:{}});notify(result.requested?'Заявка на вступление отправлена.':'Вы вступили в сообщество.', 'success');await loadList();await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось вступить.','error');}return;}
     if(event.target.closest('[data-community-leave]')){if(!confirm('Покинуть это сообщество?'))return;try{await api(base(state.activeId)+'/leave',{method:'POST',body:{}});state.scope='mine';await loadList();state.space=null;$('#communityWorkspace').innerHTML='<div class="community-empty"><strong>Вы покинули сообщество</strong></div>';notify('Вы покинули сообщество.','success');}catch(error){notify(error.message||'Не удалось покинуть сообщество.','error');}return;}
     if(event.target.closest('[data-community-invite]')){await createInvite();return;}
+    if(event.target.closest('[data-community-share]')){const link=window.location.origin+'/?communitySlug='+encodeURIComponent(state.space.slug);try{await navigator.clipboard.writeText(link);notify('Ссылка на сообщество скопирована.','success');}catch{window.prompt('Скопируйте публичную ссылку:',link);}return;}
+    if(event.target.closest('[data-community-reports]')){await showReports();return;}
+    const memberRemove=event.target.closest('[data-community-member-remove]');if(memberRemove){const userId=Number(memberRemove.dataset.communityMemberRemove),member=state.members.find(m=>Number(m.userId)===userId);if(!member)return;const ban=confirm('Заблокировать '+member.displayName+'? Нажмите «Отмена», чтобы просто удалить участника.');const confirmed=ban||confirm('Удалить '+member.displayName+' из сообщества?');if(!confirmed)return;try{await api(base(state.activeId)+'/members/'+userId,{method:'DELETE',body:{ban,reason:ban?'Модерация сообщества':''}});await openSpace(state.activeId,true);notify(ban?'Участник заблокирован.':'Участник удалён.','success');}catch(error){notify(error.message||'Не удалось удалить участника.','error');}return;}
     if(event.target.closest('[data-community-join-requests]')){await showJoinRequests();return;}
     if(event.target.closest('[data-community-requests-close]')){closeRequests();return;}
     if(event.target.closest('[data-community-member-edit]')){openMemberEditor(Number(event.target.closest('[data-community-member-edit]').dataset.communityMemberEdit));return;}
@@ -234,11 +244,13 @@
     if(event.target.closest('[data-community-discussion]')){await openSpace(event.target.closest('[data-community-discussion]').dataset.communityDiscussion);return;}
     if(event.target.closest('[data-community-audit]')){await openAudit();return;}
     if(event.target.closest('[data-community-transfer]')){const id=Number(prompt('ID участника, которому передать владение:'));if(!id)return;if(!confirm('Передать владение участнику #'+id+'?'))return;try{await api(base(state.activeId)+'/transfer-owner',{method:'POST',body:{userId:id}});await openSpace(state.activeId,true);notify('Владелец сообщества изменён.','success');}catch(error){notify(error.message||'Не удалось передать владение.','error');}return;}
+    const reportAction=event.target.closest('[data-community-report-status]');if(reportAction){try{await api(base(state.activeId)+'/reports/'+reportAction.dataset.communityReportId,{method:'PATCH',body:{status:reportAction.dataset.communityReportStatus}});await showReports();notify('Статус жалобы обновлён.','success');}catch(error){notify(error.message||'Не удалось обновить жалобу.','error');}return;}
     const approve=event.target.closest('[data-community-request-approve],[data-community-request-reject]');if(approve){const accept=approve.hasAttribute('data-community-request-approve'),id=approve.dataset.communityRequestApprove||approve.dataset.communityRequestReject;try{await api(base(state.activeId)+'/join-requests/'+id+'/'+(accept?'approve':'reject'),{method:'POST',body:{}});await showJoinRequests();await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось обработать заявку.','error');}return;}
     if(event.target.closest('[data-community-poll]')){await createPoll();return;}
     if(event.target.closest('[data-community-cancel-reply]')){state.replyToId='';renderWorkspace();return;}
     const reply=event.target.closest('[data-community-reply]');if(reply){state.replyToId=Number(reply.dataset.communityReply);renderWorkspace();$('#communityMessageText')?.focus();return;}
     const pin=event.target.closest('[data-community-pin]');if(pin){try{await api(base(state.activeId)+'/messages/'+pin.dataset.communityPin+'/pin',{method:'POST',body:{}});await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось закрепить сообщение.','error');}return;}
+    const report=event.target.closest('[data-community-report]');if(report){const reason=prompt('Причина: spam — спам, scam — мошенничество, abuse — оскорбления, other — другое','other');if(!reason)return;const details=prompt('Дополнительные сведения (необязательно):','')||'';try{await api(base(state.activeId)+'/messages/'+report.dataset.communityReport+'/report',{method:'POST',body:{reason:reason.trim().toLowerCase(),details}});notify('Жалоба отправлена модераторам.','success');}catch(error){notify(error.message||'Не удалось отправить жалобу.','error');}return;}
     const react=event.target.closest('[data-community-react]');if(react){try{await api(base(state.activeId)+'/messages/'+react.dataset.communityReact+'/reactions',{method:'POST',body:{reaction:react.dataset.reaction}});await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось поставить реакцию.','error');}return;}
     const edit=event.target.closest('[data-community-edit-message]');if(edit){const msg=state.messages.find(m=>m.id===Number(edit.dataset.communityEditMessage));const value=prompt('Изменить сообщение:',msg?.body||'');if(value===null)return;try{await api(base(state.activeId)+'/messages/'+edit.dataset.communityEditMessage,{method:'PATCH',body:{text:value}});await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось изменить сообщение.','error');}return;}
     const del=event.target.closest('[data-community-delete-message]');if(del){if(!confirm('Удалить сообщение?'))return;try{await api(base(state.activeId)+'/messages/'+del.dataset.communityDeleteMessage,{method:'DELETE',body:{}});await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось удалить сообщение.','error');}return;}
