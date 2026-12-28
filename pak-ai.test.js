@@ -232,7 +232,12 @@ test('keeps the same full conversation context for every provider adapter', () =
     CLOUDFLARE_ACCOUNT_ID: 'account-id',
     CLOUDFLARE_API_TOKEN: 'cloudflare-secret',
     GROQ_API_KEY: 'groq-secret',
-    OPENROUTER_API_KEY: 'openrouter-secret'
+    NVIDIA_API_KEY: 'nvidia-secret',
+    NVIDIA_NIM_PRODUCTION_ENTITLED: 'true',
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret',
+    OPENROUTER_ENABLED: 'true'
   });
   const messages = [
     { role: 'system', content: 'You are Pak.' },
@@ -248,7 +253,8 @@ test('keeps the same full conversation context for every provider adapter', () =
     if (['openrouter', 'nvidia', 'alibaba'].includes(route.provider)) assert.equal(request.body.max_tokens, 1800);
     else assert.equal(request.body.max_completion_tokens, 1800);
   }
-  const openRouterRequest = buildProviderRequest(routes.at(-1), messages, 42);
+  const openRouterRoute = routes.find((route) => route.provider === 'openrouter');
+  const openRouterRequest = buildProviderRequest(openRouterRoute, messages, 42);
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });
 });
 
