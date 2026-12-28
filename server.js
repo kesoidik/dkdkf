@@ -5183,6 +5183,7 @@ async function routeApi(req, res, url) {
     let messageText='',encryptedMessage=0,files=[];
     if(e2eeActive){
       const packet=body.encryptedPayload,participantIds=getChatE2EEParticipantIds(access);
+      if(!participantIds.includes(Number(user.id)))return sendJson(res,403,{error:'Отправлять E2EE-сообщения могут только два участника этого диалога.'});
       if(body.text||rawFiles.length||!packet)return sendJson(res,400,{error:'Этот чат работает в режиме E2EE. Отправьте зашифрованное текстовое сообщение; открытый текст и обычные вложения запрещены.'});
       let safePacket;
       try{safePacket=verifyChatE2EEMessagePacket(packet,user.id,participantIds);}
