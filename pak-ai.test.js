@@ -188,7 +188,7 @@ test('keeps OpenRouter passive and adds eleven Alibaba free-quota model routes',
     DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
     OPENROUTER_API_KEY: 'openrouter-secret'
   });
-  assert.equal(routes.length, 17);
+  assert.equal(routes.length, 18);
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
   assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 10);
