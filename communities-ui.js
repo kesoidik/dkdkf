@@ -39,7 +39,7 @@
       const result=await api(base(id));state.space=result.community;
       if(!keepTab)state.tab='messages';
       const [messageResult,memberResult,topicResult]=await Promise.all([
-        state.space.canRead?api(base(id)+'/messages').catch(()=>({messages:[]})):Promise.resolve({messages:[]}),
+        state.space.canRead?api(base(id)+'/messages'+(state.topicId?'?topicId='+encodeURIComponent(state.topicId):'')).catch(()=>({messages:[]})):Promise.resolve({messages:[]}),
         api(base(id)+'/members').catch(()=>({members:[],visible:false})),
         state.space.isMember&&state.space.kind==='group'?api(base(id)+'/topics').catch(()=>({topics:[]})):Promise.resolve({topics:[]})
       ]);
@@ -107,10 +107,11 @@
       const reactions=(message.reactions||[]).map(reaction=>'<button type="button" class="community-reaction '+(reaction.mine?'selected':'')+'" data-community-react="'+Number(message.id)+'" data-reaction="'+esc(reaction.reaction)+'">'+esc(reaction.reaction)+' '+reaction.count+'</button>').join('');
       const canMod=s.canManageMembers||s.canManageInfo;
       const reply=message.replyToId?'<small class="community-reply-ref">Ответ на сообщение #'+message.replyToId+'</small>':'';
+      const discussionButton=s.kind==='channel'&&s.discussionGroupId&&message.discussionTopicId?'<button type="button" class="community-post-comments" data-community-discussion-topic="'+Number(message.discussionTopicId)+'" data-community-discussion-group="'+esc(s.discussionGroupId)+'">Комментарии · '+Number(message.discussionCount||0)+'</button>':'';
       return '<article class="community-message" data-community-message="'+Number(message.id)+'">'+
         '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+(s.kind==='channel'?'<span class="community-view-count">◉ '+Number(message.viewCount||0)+'</span>':'')+'</div>'+
         (message.body?'<div class="community-message-text">'+esc(message.body).replace(/\n/g,'<br>')+'</div>':'')+reply+poll+media+files+
-        '<div class="community-message-footer">'+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button><button type="button" data-community-report="'+Number(message.id)+'">Пожаловаться</button>':'')+
+        '<div class="community-message-footer">'+discussionButton+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button><button type="button" data-community-report="'+Number(message.id)+'">Пожаловаться</button>':'')+
         (canMod?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
         (Number(message.authorUserId)===Number((typeof currentUser !== 'undefined' ? currentUser : null)?.id)||s.canManageMembers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
         '</div></article>';
@@ -226,7 +227,7 @@
     catch(error){notify(error.message||'Не удалось загрузить журнал.','error');}
   }
   async function handleClick(event){
-    const open=event.target.closest('[data-community-open]');if(open){await openSpace(open.dataset.communityOpen);return;}
+    const open=event.target.closest('[data-community-open]');if(open){state.topicId='';await openSpace(open.dataset.communityOpen);return;}
     const filter=event.target.closest('[data-community-scope]');if(filter){state.scope=filter.dataset.communityScope;document.querySelectorAll('[data-community-scope]').forEach(b=>b.classList.toggle('active',b===filter));await loadList();return;}
     const kind=event.target.closest('[data-community-kind]');if(kind){state.kind=kind.dataset.communityKind;document.querySelectorAll('[data-community-kind]').forEach(b=>b.classList.toggle('active',b===kind));await loadList();return;}
     const tab=event.target.closest('[data-community-tab]');if(tab){state.tab=tab.dataset.communityTab;renderWorkspace();return;}
@@ -248,7 +249,8 @@
     if(event.target.closest('[data-community-member-edit]')){openMemberEditor(Number(event.target.closest('[data-community-member-edit]').dataset.communityMemberEdit));return;}
     if(event.target.closest('[data-community-member-close]')){$('#communityMemberModal').hidden=true;$('#communityMemberModal').classList.remove('open');return;}
     if(event.target.closest('[data-community-topic-add]')){const title=prompt('Название новой темы:');if(!title)return;try{await api(base(state.activeId)+'/topics',{method:'POST',body:{title}});await openSpace(state.activeId,true);notify('Тема добавлена.','success');}catch(error){notify(error.message||'Не удалось создать тему.','error');}return;}
-    if(event.target.closest('[data-community-discussion]')){await openSpace(event.target.closest('[data-community-discussion]').dataset.communityDiscussion);return;}
+    if(event.target.closest('[data-community-discussion]')){state.topicId='';await openSpace(event.target.closest('[data-community-discussion]').dataset.communityDiscussion);return;}
+    const postComments=event.target.closest('[data-community-discussion-topic]');if(postComments){state.topicId=String(postComments.dataset.communityDiscussionTopic||'');await openSpace(postComments.dataset.communityDiscussionGroup);return;}
     if(event.target.closest('[data-community-audit]')){await openAudit();return;}
     if(event.target.closest('[data-community-transfer]')){const id=Number(prompt('ID участника, которому передать владение:'));if(!id)return;if(!confirm('Передать владение участнику #'+id+'?'))return;try{await api(base(state.activeId)+'/transfer-owner',{method:'POST',body:{userId:id}});await openSpace(state.activeId,true);notify('Владелец сообщества изменён.','success');}catch(error){notify(error.message||'Не удалось передать владение.','error');}return;}
     const reportAction=event.target.closest('[data-community-report-status]');if(reportAction){try{await api(base(state.activeId)+'/reports/'+reportAction.dataset.communityReportId,{method:'PATCH',body:{status:reportAction.dataset.communityReportStatus}});await showReports();notify('Статус жалобы обновлён.','success');}catch(error){notify(error.message||'Не удалось обновить жалобу.','error');}return;}
