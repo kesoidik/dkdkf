@@ -45,6 +45,11 @@ test('AI product purchases support repeat purchases after both service and escro
     'repeat purchases with a TON price must use the escrow flow');
 });
 
+test('repeat AI purchase checkout retains promo-code support', () => {
+  const ui = read('marketplace-ui.js');
+  assert.match(ui, /#aiProductBuyAgainBtn/);
+});
+
 test('checkboxes and radio controls use circular accessible styling', () => {
   const css = read('style.css');
   assert.match(css, /input\[type="checkbox"\][\s\S]*?border-radius:\s*50%/);
@@ -115,7 +120,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261229-pak-multimodal-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261229-repeat-ai-purchase-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -386,7 +391,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
-  assert.ok(html.includes('app.js?v=20261229-pak-multimodal-v1'));
+  assert.ok(html.includes('app.js?v=20261229-repeat-ai-purchase-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
