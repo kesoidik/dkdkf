@@ -191,7 +191,7 @@ test('keeps OpenRouter passive and adds eleven Alibaba free-quota model routes',
   assert.equal(routes.length, 18);
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
-  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 10);
+  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 11);
   assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 0);
   assert.deepEqual(routes.filter((route) => route.provider === 'alibaba').map((route) => route.modelId), [
     'qwen4-max',
