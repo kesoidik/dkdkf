@@ -77,7 +77,7 @@ test('five-stage timeline applies role checks and completes a normal service ord
  for(const step of ['accept','waiting','delivered'])assert.equal((await call(path+'step','POST',users.seller,{step})).status,200);
  const done=await call(path+'step','POST',users.buyer,{step:'confirm'});assert.equal(done.status,200);assert.equal(done.payload.timeline.stage,'completed');
  assert.equal(JSON.parse(db.prepare("SELECT data FROM orders WHERE id='ORD-TIMELINE'").get().data).status,'completed');assert.equal(events.length,4);
- assert.equal((await call('/api/marketplace/orders/ORD-ESCROW/timeline','GET',users.buyer)).payload.timeline.stage,'accepted');});
+ assert.equal((await call('/api/marketplace/orders/ORD-ESCROW/timeline','GET',users.buyer)).payload.timeline.stage,'created');});
 
 test('promo code reservation and separate paid promotion accounting',async()=>{const{call,api,users,db,finance,ledger}=fixture();
  const created=await call('/api/seller/promo-codes','POST',users.seller,{code:'SAVE10',discountType:'percent',discountValue:10,maxUses:2});assert.equal(created.status,201);

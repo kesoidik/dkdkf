@@ -24,7 +24,7 @@ function createMarketplaceApi(o) {
   const num=v=>Number.isFinite(Number(v))?Number(v):0, money=v=>Math.round(num(v)*100)/100;
   const parse=v=>{try{return JSON.parse(String(v||'{}'));}catch{return {};}};
   const makeId=p=>p+'-'+crypto.randomBytes(10).toString('hex').toUpperCase();
-  const isAdmin=u=>Boolean(u&&u.role==='admin');
+  const isAdmin=u=>{if(!u)return false;try{requireAdmin(u);return true;}catch{return false;}};
   const notify=(uid,type,title,message,details={})=>{if(uid)db.prepare("INSERT INTO user_notifications(user_id,notification_type,title,message,details,created_at) VALUES(?,?,?,?,?,?)").run(Number(uid),type,title,message,JSON.stringify(details),now());};
   const getP=id=>{const p=getProduct(Number(id));if(!p)throw fail(404,'Объявление не найдено.');return p;};
   const sid=p=>Number(resolveProductSellerId(p.sellerId));
@@ -177,7 +177,7 @@ function createMarketplaceApi(o) {
       if(path==='/api/admin/disputes'&&method==='GET'){requireAdmin(user);const status=txt(url.searchParams.get('status'),30),rows=status?db.prepare('SELECT id,order_id orderId,status,reason,created_at createdAt,updated_at updatedAt FROM mp_disputes WHERE status=? ORDER BY updated_at DESC LIMIT 300').all(status):db.prepare("SELECT id,order_id orderId,status,reason,created_at createdAt,updated_at updatedAt FROM mp_disputes ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END,updated_at DESC LIMIT 300").all();return send(200,{disputes:rows.map(r=>({...r,createdAt:Number(r.createdAt),updatedAt:Number(r.updatedAt)}))});}
       const timeline=path.match(/^\/api\/marketplace\/orders\/([A-Z0-9-]+)\/(timeline|step)$/i);
       if(timeline){requireAuth(user);const ord=orderFor(timeline[1]);if(!canSee(user,ord))return send(403,{error:'Нет доступа к заказу.'});if(db.prepare("SELECT id FROM mp_disputes WHERE order_id=? AND status IN ('open','under_review')").get(ord.id))return send(409,{error:'По заказу открыт спор.'});
-        let row=db.prepare('SELECT * FROM mp_fulfillment WHERE order_id=?').get(ord.id);if(!row){let stage='created';if(['paid','completed','usdt_sent'].includes(ord.data.status)||ord.data.escrowStatus==='funded')stage='accepted';if(ord.data.status==='completed'||ord.data.escrowStatus==='released')stage='completed';db.prepare('INSERT OR IGNORE INTO mp_fulfillment(order_id,stage,updated_at) VALUES(?,?,?)').run(ord.id,stage,now());row=db.prepare('SELECT * FROM mp_fulfillment WHERE order_id=?').get(ord.id);}
+        let row=db.prepare('SELECT * FROM mp_fulfillment WHERE order_id=?').get(ord.id);if(!row){let stage='created';if(ord.data.status==='completed'||ord.data.escrowStatus==='released')stage='completed';db.prepare('INSERT OR IGNORE INTO mp_fulfillment(order_id,stage,updated_at) VALUES(?,?,?)').run(ord.id,stage,now());row=db.prepare('SELECT * FROM mp_fulfillment WHERE order_id=?').get(ord.id);}
         const steps=[['created','Заказ создан','created_at'],['accepted','Продавец принял заказ','accepted_at'],['waiting_item','Ожидание товара','waiting_at'],['buyer_review','Покупатель проверяет','delivered_at'],['completed','Сделка завершена','completed_at']];
         const snapshot=()=>({stage:row.stage,steps:steps.map((s,i)=>({key:s[0],label:s[1],at:row[s[2]]?Number(row[s[2]]):null,done:steps.findIndex(x=>x[0]===row.stage)>=i&&row.stage!=='disputed'}))});
         if(method==='GET')return send(200,{timeline:snapshot()});
