@@ -89,7 +89,7 @@
       '<div class="community-setting-card"><strong>Основная информация</strong><p>Название, описание, аватарка, тип доступа и ссылки.</p><button class="btn btn-outline" data-community-edit>Изменить информацию</button></div>'+
       '<div class="community-setting-card"><strong>Приглашения</strong><p>Создавайте ссылки с ограничением срока и числа вступлений, отзывайте старые ссылки.</p><button class="btn btn-outline" data-community-invite>Создать ссылку</button><button class="btn btn-outline" data-community-invites>Управление ссылками</button></div>'+
       '<div class="community-setting-card"><strong>Модерация</strong><p>Выдавайте роли, ограничивайте участников, удаляйте сообщения и смотрите историю действий.</p><button class="btn btn-outline" data-community-audit>Журнал действий</button></div>'+
-      (s.kind==='group'?'<div class="community-setting-card"><strong>Темы группы</strong><p>Разделите большую переписку на тематические разделы.</p><button class="btn btn-outline" data-community-topic-add>Добавить тему</button></div>':'')+
+      (s.kind==='group'&&s.canManageTopics?'<div class="community-setting-card"><strong>Темы группы</strong><p>Разделите большую переписку на тематические разделы.</p><button class="btn btn-outline" data-community-topic-add>Добавить тему</button></div>':'')+
       (s.canManageMembers?'<div class="community-setting-card"><strong>Заявки на вступление</strong><p>Рассмотрите запросы пользователей на вступление.</p><button class="btn btn-outline" data-community-join-requests>Открыть заявки</button></div>':'')+
       (s.kind==='channel'?'<div class="community-setting-card"><strong>Статистика канала</strong><p>Просмотры публикаций отображаются рядом с каждым сообщением.</p></div>':'')+
       (s.canManageMembers||s.canModerate?'<div class="community-setting-card"><strong>Жалобы</strong><p>Проверяйте сообщения, на которые пожаловались участники.</p><button class="btn btn-outline" data-community-reports>Открыть жалобы</button></div>':'')+
@@ -105,15 +105,15 @@
       const files=(message.attachments||[]).map(file=>'<button type="button" class="community-file" data-community-download="'+esc(file.url)+'" data-community-name="'+esc(file.name)+'">⇩ '+esc(file.name)+' · '+formatBytes(file.sizeBytes)+'</button>').join('');
       const media=(message.attachments||[]).filter(file=>String(file.type).startsWith('image/')).map(file=>'<img class="community-message-image" alt="'+esc(file.name)+'" data-community-media="'+esc(file.url)+'">').join('');
       const reactions=(message.reactions||[]).map(reaction=>'<button type="button" class="community-reaction '+(reaction.mine?'selected':'')+'" data-community-react="'+Number(message.id)+'" data-reaction="'+esc(reaction.reaction)+'">'+esc(reaction.reaction)+' '+reaction.count+'</button>').join('');
-      const canMod=s.canManageMembers||s.canManageInfo;
+      const canPin=s.canPinMessages===true,canDeleteOthers=s.canDeleteMessages===true;
       const reply=message.replyToId?'<small class="community-reply-ref">Ответ на сообщение #'+message.replyToId+'</small>':'';
       const discussionButton=s.kind==='channel'&&s.discussionGroupId&&message.discussionTopicId?'<button type="button" class="community-post-comments" data-community-discussion-topic="'+Number(message.discussionTopicId)+'" data-community-discussion-group="'+esc(s.discussionGroupId)+'">Комментарии · '+Number(message.discussionCount||0)+'</button>':'';
       return '<article class="community-message" data-community-message="'+Number(message.id)+'">'+
         '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+(s.kind==='channel'?'<span class="community-view-count">◉ '+Number(message.viewCount||0)+'</span>':'')+'</div>'+
         (message.body?'<div class="community-message-text">'+esc(message.body).replace(/\n/g,'<br>')+'</div>':'')+reply+poll+media+files+
         '<div class="community-message-footer">'+discussionButton+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button><button type="button" data-community-report="'+Number(message.id)+'">Пожаловаться</button>':'')+
-        (canMod?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
-        (Number(message.authorUserId)===Number((typeof currentUser !== 'undefined' ? currentUser : null)?.id)||s.canManageMembers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
+        (canPin?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
+        (Number(message.authorUserId)===Number((typeof currentUser !== 'undefined' ? currentUser : null)?.id)||canDeleteOthers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
         '</div></article>';
     }).join('');
     const composer=s.canPost?'<form id="communityComposer" class="community-composer">'+
