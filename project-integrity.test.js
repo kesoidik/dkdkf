@@ -524,3 +524,11 @@ test('Gitleaks false-positive allowlist is scoped to the non-secret marketplace 
   assert.ok(config.includes('regexTarget = "line"'), 'the exception must match the single source line, not broad secrets');
   assert.ok(!config.includes('disabledRules'), 'no secret-detection rule may be disabled');
 });
+
+
+test('chat fraud keyword warnings and send interception are removed', () => {
+  const ui = read('marketplace-ui.js');
+  const css = read('style.css');
+  assert.doesNotMatch(ui, /fraudWarningForText|renderFraudWarning|wrapChatSend|mp-chat-warning/);
+  assert.doesNotMatch(css, /\.mp-chat-warning/);
+});
