@@ -10,7 +10,7 @@
   const date = value => new Date(Number(value)||Date.now()).toLocaleString('ru-RU',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
   const avatar = (url,name,size='') => url ? '<img class="community-avatar '+size+'" src="'+esc(url)+'" alt="" data-bm-hide-on-error>' : '<span class="community-avatar community-avatar--empty '+size+'" aria-hidden="true">👥</span>';
   const typeLabel = kind => kind==='channel'?'Канал':'Группа';
-  const canUse = () => Boolean(window.currentUser);
+  const canUse = () => typeof currentUser !== 'undefined' && Boolean(currentUser);
   function syncNav(){const nav=$('#communitiesNav');if(nav)nav.hidden=!canUse();}
   async function loadList(){
     if(!canUse())return;
@@ -109,11 +109,10 @@
         (message.body?'<div class="community-message-text">'+esc(message.body).replace(/\n/g,'<br>')+'</div>':'')+reply+poll+media+files+
         '<div class="community-message-footer">'+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button>':'')+
         (canMod?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
-        (Number(message.authorUserId)===Number(window.currentUser?.id)||s.canManageMembers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
+        (Number(message.authorUserId)===Number((typeof currentUser !== 'undefined' ? currentUser : null)?.id)||s.canManageMembers?'<button type="button" data-community-edit-message="'+Number(message.id)+'">Изменить</button><button type="button" data-community-delete-message="'+Number(message.id)+'">Удалить</button>':'')+
         '</div></article>';
     }).join('');
     const composer=s.canPost?'<form id="communityComposer" class="community-composer">'+
-      topicSelector+
       (state.replyToId?'<div class="community-replying">Ответ на сообщение #'+Number(state.replyToId)+' <button type="button" data-community-cancel-reply>Отмена</button></div>':'')+
       '<textarea id="communityMessageText" rows="2" maxlength="10000" placeholder="'+(s.kind==='channel'?'Новая публикация…':'Сообщение в группу…')+'"></textarea>'+
       '<div class="community-composer-toolbar"><label class="btn btn-outline community-attach">＋ Файлы<input id="communityFiles" type="file" multiple hidden></label><span id="communityFileNames"></span><div><button type="button" class="btn btn-outline" data-community-poll>Опрос</button><button type="submit" class="btn btn-primary">Опубликовать</button></div></div></form>':
@@ -220,6 +219,7 @@
     const filter=event.target.closest('[data-community-scope]');if(filter){state.scope=filter.dataset.communityScope;document.querySelectorAll('[data-community-scope]').forEach(b=>b.classList.toggle('active',b===filter));await loadList();return;}
     const kind=event.target.closest('[data-community-kind]');if(kind){state.kind=kind.dataset.communityKind;document.querySelectorAll('[data-community-kind]').forEach(b=>b.classList.toggle('active',b===kind));await loadList();return;}
     const tab=event.target.closest('[data-community-tab]');if(tab){state.tab=tab.dataset.communityTab;renderWorkspace();return;}
+    if(event.target.closest('[data-community-search]')){state.query=$('#communitySearchInput').value.trim();state.scope='discover';document.querySelectorAll('[data-community-scope]').forEach(b=>b.classList.toggle('active',b.dataset.communityScope==='discover'));await loadList();return;}
     if(event.target.closest('[data-community-create]')){openEditor('create');return;}
     if(event.target.closest('[data-community-edit]')){openEditor('edit',state.space);return;}
     if(event.target.closest('[data-community-editor-close]')){closeEditor();return;}
@@ -250,14 +250,13 @@
     syncNav();
     $('#communityEditorForm')?.addEventListener('submit',saveEditor);
     $('#communityMemberForm')?.addEventListener('submit',saveMember);
-    $('#communityComposer')?.addEventListener('submit',sendMessage);
+    page().addEventListener('submit',event=>{if(event.target.id==='communityComposer')sendMessage(event);});
     page().addEventListener('click',handleClick);
+    page().addEventListener('change',async event=>{if(event.target.id==='communityTopicSelect'){state.topicId=event.target.value;await openSpace(state.activeId,true);}else if(event.target.id==='communityFiles'){$('#communityFileNames').textContent=Array.from(event.target.files||[]).map(f=>f.name).join(', ');}});
     $('#communitySearchInput')?.addEventListener('input',()=>{
       clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>{state.query=$('#communitySearchInput').value.trim();state.scope='discover';document.querySelectorAll('[data-community-scope]').forEach(b=>b.classList.toggle('active',b.dataset.communityScope==='discover'));loadList();},250);
     });
-    $('#communityFiles')?.addEventListener('change',event=>{$('#communityFileNames').textContent=Array.from(event.target.files||[]).map(f=>f.name).join(', ');});
     $('#communityEditorKind')?.addEventListener('change',event=>{$('#communityEditorDiscussionWrap').hidden=event.target.value!=='channel';});
-    $('#communityTopicSelect')?.addEventListener('change',async event=>{state.topicId=event.target.value;await openSpace(state.activeId,true);});
     if(typeof window.refreshAccountUI==='function'){
       const original=window.refreshAccountUI;
       window.refreshAccountUI=function(){const result=original.apply(this,arguments);syncNav();redeemInvite();return result;};
