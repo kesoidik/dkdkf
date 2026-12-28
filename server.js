@@ -5209,7 +5209,14 @@ async function routeApi(req, res, url) {
           return sendJson(res,423,{error:'Первое сообщение уже отправлено. Дождитесь, пока собеседник примет запрос.'});
         }
       }
-      const current=db.prepare('SELECT storage_bytes FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
+      const current=db.prepare('SELECT storage_bytes,e2ee_status FROM chats WHERE id=?').get(access.row.id);if(!current)throw Object.assign(new Error('Чат не найден'),{status:404});
+      const currentE2EEActive=isChatE2EEActive(current);
+      if(currentE2EEActive!==Boolean(encryptedMessage)){
+        db.exec('ROLLBACK');
+        return sendJson(res,409,{error:currentE2EEActive
+          ?'В этом чате уже включено E2EE. Обновите переписку и отправьте сообщение повторно в зашифрованном режиме.'
+          :'Режим E2EE только что отключён. Обновите переписку и отправьте сообщение повторно.'});
+      }
       if(Number(current.storage_bytes)+incomingBytes>10*1024*1024){db.exec('ROLLBACK');return sendJson(res,413,{error:'Лимит хранения этого чата — 10 МБ. История не будет удаляться автоматически.'});}
       const now=Date.now(),inserted=db.prepare('INSERT INTO chat_messages(chat_id,sender_user_id,body,created_at,encrypted) VALUES(?,?,?,?,?)').run(access.row.id,user.id,messageText,now,encryptedMessage);
       const messageId=Number(inserted.lastInsertRowid),addFile=db.prepare('INSERT INTO chat_attachments(id,chat_id,message_id,file_name,mime_type,data,size_bytes,created_at) VALUES(?,?,?,?,?,?,?,?)');
