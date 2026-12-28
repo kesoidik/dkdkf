@@ -264,6 +264,15 @@
     const vote=event.target.closest('[data-poll-vote]');if(vote){try{await api(base(state.activeId)+'/polls/'+vote.dataset.pollVote+'/vote',{method:'POST',body:{optionIndex:Number(vote.dataset.pollOption)}});await openSpace(state.activeId,true);}catch(error){notify(error.message||'Не удалось проголосовать.','error');}return;}
     const download=event.target.closest('[data-community-download]');if(download){try{const blob=await window.bmFetchPrivateBlob(download.dataset.communityDownload),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=download.dataset.communityName||'file';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}catch(error){notify(error.message||'Не удалось скачать файл.','error');}return;}
   }
+  const originalNavigateTo=navigateTo;
+  navigateTo=function(target){
+    const result=originalNavigateTo(target);
+    if(target==='communities'&&canUse()){
+      loadList();
+      if(state.activeId)openSpace(state.activeId,true);
+    }
+    return result;
+  };
   function init(){
     if(!page())return;
     syncNav();
