@@ -5827,7 +5827,7 @@ function bmUpdateChatPageLabels(){
   const listHeading=document.querySelector('#page-chats .chats-list-heading');
   if(navLabel)navLabel.textContent='Чаты';
   if(pageTitle)pageTitle.textContent='Чаты';
-  if(pageDescription)pageDescription.textContent=owner?'Диалоги по сделкам и входящие обращения пользователей.':'Переписка по заказам и связь с поддержкой.';
+  if(pageDescription)pageDescription.textContent=owner?'Диалоги по сделкам и обращения пользователей. Вызовите Пака через @Пак.':'Переписка по заказам и связь с поддержкой. Упомяните @Пак — он ответит прямо в переписке.';
   if(listHeading)listHeading.textContent='Диалоги';
 }
 function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КБ':(n/1024/1024).toFixed(2)+' МБ';}
@@ -5970,7 +5970,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
       readOnly?'<div class="chat-composer-locked">Сделка завершена. История чата доступна только для чтения.</div>':
       directBlocked?'<div class="chat-composer-locked">'+(directRecipient&&!messages.length?'Первое сообщение пока не отправлено.':'Дождитесь принятия запроса, чтобы продолжить переписку.')+'</div>':
       requestStatus==='declined'?'<div class="chat-composer-locked">Этот запрос на переписку отклонён.</div>':
-      '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Напишите сообщение…" aria-label="Сообщение"></textarea>'+
+      '<form class="chat-composer" id="chatComposer"><textarea id="chatMessageInput" rows="2" maxlength="10000" placeholder="Сообщение… · @Пак — вызвать помощника" aria-label="Сообщение"></textarea>'+
       '<div id="chatFilePreview" class="chat-file-preview" hidden></div><div class="chat-composer-toolbar"><div class="chat-attach-actions"><label class="chat-attach-label">＋ Файл<input id="chatFileInput" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.csv,.zip,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label>'+
       '<button type="button" id="chatVoiceBtn" class="btn btn-outline">Записать голосовое</button><span id="chatFileNames" class="chat-file-names"></span></div>'+
       '<button type="submit" class="btn btn-primary" id="chatSendBtn">Отправить</button></div><div id="chatStorageInfo" class="chat-storage-hint">Максимальный размер истории этого чата — 10 МБ.</div></form>');
