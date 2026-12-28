@@ -6039,6 +6039,19 @@ function bmRemoveChatDraftFile(index){
   try{const transfer=new DataTransfer();files.forEach(file=>transfer.items.add(file));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));}
   catch(error){showToast('Не удалось убрать вложение.','error');}
 }
+function bmShowPakThinking(){
+  const host=document.getElementById('chatMessages');
+  if(!host)return ()=>{};
+  host.querySelector('[data-pak-thinking]')?.remove();
+  const item=document.createElement('article');
+  item.className='chat-message chat-message--pak chat-message--typing';
+  item.setAttribute('data-pak-thinking','true');
+  item.setAttribute('aria-live','polite');
+  item.innerHTML='<div class="chat-message-sender"><span class="chat-message-author">Пак</span></div><div class="chat-message-body"><span>Пак подбирает ответ</span><span class="pak-thinking-dots" aria-hidden="true">···</span></div>';
+  host.appendChild(item);
+  host.scrollTop=host.scrollHeight;
+  return ()=>item.remove();
+}
 async function bmSendChatMessage(textValue,files){
   const chatIdValue=bmEscrowChatState.activeId;if(!chatIdValue)return;
   const send=document.getElementById('chatSendBtn'),text=String(textValue||'').trim();
@@ -6063,11 +6076,18 @@ async function bmSendChatMessage(textValue,files){
     if(askPak){
       if(!text){showToast('Сообщение отправлено. Пак пока отвечает только на текстовые вопросы.','info');}
       else{
+        let stopThinking=null;
         try{
+          if(bmEscrowChatState.activeId===chatIdValue)stopThinking=bmShowPakThinking();
           await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/pak',{method:'POST',body:JSON.stringify({messageId:result.messageId})});
-          await openChatThread(chatIdValue,true);await loadChats(false);
+          stopThinking?.();stopThinking=null;
+          if(bmEscrowChatState.activeId===chatIdValue)await openChatThread(chatIdValue,true);
+          await loadChats(false);
           if(files?.length)showToast('Пак ответил по тексту. Вложения пока не передаются модели.','info');
-        }catch(error){showToast('Сообщение отправлено, но Пак не ответил: '+(error.message||'ошибка ИИ-сервиса'),'info');}
+        }catch(error){
+          stopThinking?.();stopThinking=null;
+          showToast('Пак пока подбирает свободное подключение. Попробуйте ещё раз чуть позже.','info');
+        }finally{stopThinking?.();}
       }
     }
   }catch(error){showToast(error.message||'Сообщение не отправлено.','error');}
