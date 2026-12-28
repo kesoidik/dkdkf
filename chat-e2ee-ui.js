@@ -83,6 +83,16 @@
     if (result.fingerprint && result.fingerprint !== fingerprint) throw new Error('Отпечаток ключа не совпал с ответом сервера. Не включайте E2EE.');
     return { bundle, fingerprint };
   }
+  async function ensureLocalIdentityReady(config) {
+    const id = userId();
+    const mine = (config.e2eeParticipants || []).find(p => Number(p.userId) === id);
+    if (!mine || !mine.hasKey) throw new Error('Сначала подготовьте ключ E2EE и зарегистрируйте его.');
+    const identity = await getLocalIdentity(id);
+    if (!identity) throw new Error('На этом устройстве нет приватного ключа. Сначала восстановите его из файла, затем принимайте или запрашивайте включение E2EE.');
+    const fingerprint = await E2EE.fingerprintIdentityBundle(await publicBundle(identity));
+    if (fingerprint !== mine.fingerprint) throw new Error('Локальный ключ не совпадает с зарегистрированным. Восстановите правильный файл, не создавайте новый ключ.');
+    return identity;
+  }
   function downloadRecoveryPackage(recovery, id) {
     const blob = new Blob([JSON.stringify({ format: 'BERSERK-MARKET-E2EE-RECOVERY', ...recovery }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -186,7 +196,7 @@
     const trusted = allPeerKeysTrusted(config);
     const status = String(config.e2eeStatus || 'off');
     const secureDescription = activeMode(status)
-      ? 'Новые текстовые сообщения шифруются в браузере до отправки. Сервер хранит шифротекст и метаданные (участники, время, размер). Это первая версия без Double Ratchet и независимого аудита.'
+      ? 'Новые текстовые сообщения шифруются в браузере до отправки. Сервер хранит шифротекст и метаданные (участники, время, размер). Приватный ключ остаётся на устройстве: без recovery-файла и фразы потерянную историю восстановить нельзя. Это первая версия без Double Ratchet и независимого аудита.'
       : 'Пока E2EE выключено, обычные сообщения и вложения хранятся на сервере. Включение произойдёт только после подготовки ключей и согласия обоих участников.';
     const requester = Number(config.e2eeRequestedBy || 0);
     const statusText = status === 'on' ? 'Включено'
@@ -388,6 +398,7 @@
         await exportRecovery();
       } else {
         if (['request-enable','accept-enable'].includes(action)) {
+          await ensureLocalIdentityReady(config);
           if (!allPeerKeysTrusted(config)) throw new Error('Сначала сверьте и подтвердите отпечаток ключа собеседника.');
           for (const participant of (config.e2eeParticipants || []).filter(p => Number(p.userId) !== userId())) {
             if (await E2EE.fingerprintIdentityBundle(participant.bundle) !== participant.fingerprint) {
