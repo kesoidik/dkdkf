@@ -164,29 +164,67 @@ test('catalog lookup failures are marked unavailable rather than an empty catalo
   assert.deepEqual(context.products, []);
 });
 
-test('builds only the providers for which secret credentials exist', () => {
+test('keeps OpenRouter passive and adds ten guarded model routes', () => {
   assert.deepEqual(createProviderRoutes({}), []);
-  const routes = createProviderRoutes({
+
+  const existingProviders = {
     CLOUDFLARE_ACCOUNT_ID: 'account-id',
     CLOUDFLARE_API_TOKEN: 'cloudflare-secret',
-    GROQ_API_KEY: 'groq-secret',
+    GROQ_API_KEY: 'groq-secret'
+  };
+  const existingRoutes = createProviderRoutes({
+    ...existingProviders,
     OPENROUTER_API_KEY: 'openrouter-secret'
   });
-  assert.equal(routes.length, 8);
+  assert.equal(existingRoutes.length, 7);
+  assert.equal(existingRoutes.filter((route) => route.provider === 'cloudflare').length, 4);
+  assert.equal(existingRoutes.filter((route) => route.provider === 'groq').length, 3);
+  assert.equal(existingRoutes.some((route) => route.provider === 'openrouter'), false,
+    'OpenRouter must remain passive even when a key is present unless explicitly enabled');
+
+  const routes = createProviderRoutes({
+    ...existingProviders,
+    NVIDIA_API_KEY: 'nvidia-secret',
+    NVIDIA_NIM_PRODUCTION_ENTITLED: 'true',
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret',
+    OPENROUTER_ENABLED: 'true'
+  });
+  assert.equal(routes.length, 18);
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
+  assert.equal(routes.filter((route) => route.provider === 'nvidia').length, 7);
+  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 3);
   assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 1);
-  assert.deepEqual(routes.slice(0, 3).map((route) => route.routeId), [
-    'groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'
+  assert.deepEqual(routes.filter((route) => route.provider === 'nvidia').map((route) => route.modelId), [
+    'stepfun-ai/step-5-preview',
+    'minimaxai/minimax-m3.1-flash',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    'z-ai/glm-5.3-flash',
+    'poolside/laguna-xs-2.1',
+    'thinkingmachines/inkling-2-small',
+    'nvidia/nemotron-3.5-bolt-e4b'
   ]);
-  assert.equal(routes[0].modelId, 'openai/gpt-oss-120b');
-  assert.equal(routes.at(-1).modelId, 'openrouter/free');
-  const cloudflareOnly = createProviderRoutes({
-    CLOUDFLARE_ACCOUNT_ID: 'account-id',
-    CLOUDFLARE_API_TOKEN: 'cloudflare-secret'
-  });
-  assert.equal(cloudflareOnly[0].provider, 'cloudflare', 'Cloudflare remains first when no Groq key is configured');
+  assert.deepEqual(routes.filter((route) => route.provider === 'alibaba').map((route) => route.modelId), [
+    'qwen3.8-2.4t-a95b', 'qwen3.8-27b', 'qwen3.8-flash'
+  ]);
+  assert.deepEqual(routes.slice(0, 3).map((route) => route.routeId), [
+    'groq-gptoss-120b', 'alibaba-qwen3.8-2.4t-a95b', 'nvidia-step-5-preview'
+  ]);
   assert.equal(routes.find((route) => route.provider === 'cloudflare').quotaKey, 'cloudflare-workers-ai-daily');
+
+  const nvidiaWithoutProductionEntitlement = createProviderRoutes({
+    NVIDIA_API_KEY: 'nvidia-secret',
+    NODE_ENV: 'production',
+    NVIDIA_NIM_EVALUATION_ENABLED: 'true'
+  });
+  assert.equal(nvidiaWithoutProductionEntitlement.some((route) => route.provider === 'nvidia'), false);
+
+  const alibabaWithoutFreeQuotaSafeguard = createProviderRoutes({
+    DASHSCOPE_API_KEY: 'dashscope-secret'
+  });
+  assert.equal(alibabaWithoutFreeQuotaSafeguard.some((route) => route.provider === 'alibaba'), false);
 });
 
 test('keeps the same full conversation context for every provider adapter', () => {
@@ -207,7 +245,7 @@ test('keeps the same full conversation context for every provider adapter', () =
     assert.deepEqual(request.body.messages, messages);
     assert.equal(request.body.user, '42');
     assert.equal(request.body.temperature, 0.6);
-    if (route.provider === 'openrouter') assert.equal(request.body.max_tokens, 1800);
+    if (['openrouter', 'nvidia', 'alibaba'].includes(route.provider)) assert.equal(request.body.max_tokens, 1800);
     else assert.equal(request.body.max_completion_tokens, 1800);
   }
   const openRouterRequest = buildProviderRequest(routes.at(-1), messages, 42);
