@@ -358,41 +358,6 @@
     } catch(error){toast(error.message||'Не удалось скачать файл.','error');}
   }
 
-  async function fraudWarningForText(text) {
-    const value=String(text||''),reasons=[];
-    if(/(?:парол\w*|password|2fa|totp|двухфактор\w*|одноразов\w*\s+код|код\s*(?:из|для)\s*(?:смс|sms|аутентификатор|authenticator)|резервн\w*\s+код)/i.test(value)&&/(?:пришл\w*|отправ\w*|сообщ\w*|назов\w*|введ\w*|перешл\w*|скин\w*|share|send|tell|enter)/i.test(value))reasons.push('Собеседник просит пароль или секретный код.');
-    const urls=value.match(/https?:\/\/[^\s<>"']+/ig)||[];
-    if(urls.length){
-      for(const item of urls){
-        try {
-          const u=new URL(item),host=u.hostname.toLowerCase();
-          if(['bit.ly','tinyurl.com','t.co','is.gd','cutt.ly','rb.gy','cutt.us','goo.su'].includes(host)||host.startsWith('xn--')||/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host))reasons.push('В сообщении есть сокращённая или необычная ссылка.');
-          else if(u.protocol!=='https:')reasons.push('Ссылка использует небезопасное соединение.');
-          else if(!/(?:berserk|telegram|discord|steam|google|microsoft|apple|github)\./i.test(host))reasons.push('Ссылка ведёт на внешний сайт — проверьте домен вручную.');
-        } catch { reasons.push('Обнаружена некорректная ссылка.'); }
-      }
-    }
-    return Array.from(new Set(reasons));
-  }
-  function renderFraudWarning(body) {
-    $$$('.chat-message',body||document).forEach(message=>{
-      if($('.mp-chat-warning',message))return;
-      const text=$('.chat-message-body',message)?.textContent||'';
-      fraudWarningForText(text).then(reasons=>{
-        if(!reasons.length||!message.isConnected||$('.mp-chat-warning',message))return;
-        const warning=document.createElement('div');warning.className='mp-chat-warning';
-        warning.innerHTML='<strong>Осторожно: возможный риск мошенничества</strong><span>'+reasons.map(esc).join(' ')+' Никогда не сообщайте пароль, код 2FA или резервные коды. Не открывайте неожиданные ссылки.</span>';
-        message.appendChild(warning);
-      });
-    });
-  }
-  function wrapChatSend() {
-    if(typeof window.bmSendChatMessage!=='function'||window.bmSendChatMessage.__mpWrapped)return;
-    const original=window.bmSendChatMessage;
-    const wrapped=async function(textValue,files){const reasons=await fraudWarningForText(textValue);if(reasons.length&&!window.confirm('ПРЕДУПРЕЖДЕНИЕ БЕЗОПАСНОСТИ\n\n'+reasons.join('\n')+'\n\nНе отправляйте пароль, код 2FA или резервный код. Продолжить отправку сообщения?'))return;return original.apply(this,arguments);};
-    wrapped.__mpWrapped=true;window.bmSendChatMessage=wrapped;
-  }
-
   function bindEvents() {
     $('#mpApplyFilters')?.addEventListener('click',runAdvancedSearch);
     $('#mpResetFilters')?.addEventListener('click',()=>{
@@ -459,13 +424,12 @@
   }
 
   function init() {
-    bindEvents();wrapProductModal();wrapPublicProfile();wrapChatSend();wrapCheckoutPromo();
+    bindEvents();wrapProductModal();wrapPublicProfile();wrapCheckoutPromo();
     loadFavorites();loadSavedSearches();saveCompareState();
     const grid=$('#productsGrid');
-    if(grid)new MutationObserver(()=>{if(!activeSearch)decorateProductCards();renderFraudWarning(document);}).observe(grid,{childList:true});
+    if(grid)new MutationObserver(()=>{if(!activeSearch)decorateProductCards();}).observe(grid,{childList:true});
     const myOrders=$('#myOrdersList'),sellerOrders=$('#sellerOrdersList');
     [myOrders,sellerOrders].filter(Boolean).forEach(node=>new MutationObserver(()=>window.setTimeout(decorateOrders,80)).observe(node,{childList:true,subtree:true}));
-    const chat=$('#chatMessages');if(chat)new MutationObserver(()=>renderFraudWarning(chat)).observe(chat,{childList:true,subtree:true});
     window.addEventListener('focus',()=>{me(true).then(()=>{loadFavorites();});});
     window.setTimeout(()=>{if($('#page-account')?.classList.contains('active')){decorateOrders();}},800);
     window.setTimeout(()=>runAdvancedSearch(true),900);
