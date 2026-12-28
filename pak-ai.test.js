@@ -164,7 +164,7 @@ test('catalog lookup failures are marked unavailable rather than an empty catalo
   assert.deepEqual(context.products, []);
 });
 
-test('keeps OpenRouter passive and adds ten guarded model routes', () => {
+test('keeps OpenRouter passive and adds ten Alibaba free-quota model routes', () => {
   assert.deepEqual(createProviderRoutes({}), []);
 
   const existingProviders = {
@@ -184,56 +184,50 @@ test('keeps OpenRouter passive and adds ten guarded model routes', () => {
 
   const routes = createProviderRoutes({
     ...existingProviders,
-    NVIDIA_API_KEY: 'nvidia-secret',
-    NVIDIA_NIM_PRODUCTION_ENTITLED: 'true',
     DASHSCOPE_API_KEY: 'dashscope-secret',
     DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
-    OPENROUTER_API_KEY: 'openrouter-secret',
-    OPENROUTER_ENABLED: 'true'
+    OPENROUTER_API_KEY: 'openrouter-secret'
   });
-  assert.equal(routes.length, 18);
+  assert.equal(routes.length, 17);
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
-  assert.equal(routes.filter((route) => route.provider === 'nvidia').length, 7);
-  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 3);
-  assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 1);
-  assert.deepEqual(routes.filter((route) => route.provider === 'nvidia').map((route) => route.modelId), [
-    'stepfun-ai/step-5-preview',
-    'minimaxai/minimax-m3.1-flash',
-    'z-ai/glm-5.3-flash',
-    'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    'poolside/laguna-xs-2.1',
-    'thinkingmachines/inkling-2-small',
-    'nvidia/nemotron-3.5-bolt-e4b'
-  ]);
+  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 10);
+  assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 0);
   assert.deepEqual(routes.filter((route) => route.provider === 'alibaba').map((route) => route.modelId), [
-    'qwen3.8-2.4t-a95b', 'qwen3.8-27b', 'qwen3.8-flash'
+    'qwen4-max',
+    'qwen3.8-max',
+    'qwen3.8-2.4t-a95b',
+    'qwen4-35b-a3b',
+    'qwen3.8-27b',
+    'qwen3.8-flash',
+    'qwen3.5-flash',
+    'qwen3.5-flash-2026-02-23',
+    'qwen-flash',
+    'qwen-flash-2025-07-28'
   ]);
-  assert.deepEqual(routes.slice(0, 3).map((route) => route.routeId), [
-    'groq-gptoss-120b', 'alibaba-qwen3.8-2.4t-a95b', 'nvidia-step-5-preview'
-  ]);
+  assert.equal(routes[0].routeId, 'groq-gptoss-120b');
   assert.equal(routes.find((route) => route.provider === 'cloudflare').quotaKey, 'cloudflare-workers-ai-daily');
-
-  const nvidiaWithoutProductionEntitlement = createProviderRoutes({
-    NVIDIA_API_KEY: 'nvidia-secret',
-    NODE_ENV: 'production',
-    NVIDIA_NIM_EVALUATION_ENABLED: 'true'
-  });
-  assert.equal(nvidiaWithoutProductionEntitlement.some((route) => route.provider === 'nvidia'), false);
 
   const alibabaWithoutFreeQuotaSafeguard = createProviderRoutes({
     DASHSCOPE_API_KEY: 'dashscope-secret'
   });
   assert.equal(alibabaWithoutFreeQuotaSafeguard.some((route) => route.provider === 'alibaba'), false);
-});
 
+  const withOpenRouterEnabled = createProviderRoutes({
+    ...existingProviders,
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret',
+    OPENROUTER_ENABLED: 'true'
+  });
+  assert.equal(withOpenRouterEnabled.length, 18);
+  assert.equal(withOpenRouterEnabled.filter((route) => route.provider === 'openrouter').length, 1);
+});
 test('keeps the same full conversation context for every provider adapter', () => {
   const routes = createProviderRoutes({
     CLOUDFLARE_ACCOUNT_ID: 'account-id',
     CLOUDFLARE_API_TOKEN: 'cloudflare-secret',
     GROQ_API_KEY: 'groq-secret',
-    NVIDIA_API_KEY: 'nvidia-secret',
-    NVIDIA_NIM_PRODUCTION_ENTITLED: 'true',
     DASHSCOPE_API_KEY: 'dashscope-secret',
     DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
     OPENROUTER_API_KEY: 'openrouter-secret',
@@ -250,65 +244,12 @@ test('keeps the same full conversation context for every provider adapter', () =
     assert.deepEqual(request.body.messages, messages);
     assert.equal(request.body.user, '42');
     assert.equal(request.body.temperature, 0.6);
-    if (['openrouter', 'nvidia', 'alibaba'].includes(route.provider)) assert.equal(request.body.max_tokens, 1800);
+    if (['openrouter', 'alibaba'].includes(route.provider)) assert.equal(request.body.max_tokens, 1800);
     else assert.equal(request.body.max_completion_tokens, 1800);
   }
   const openRouterRoute = routes.find((route) => route.provider === 'openrouter');
   const openRouterRequest = buildProviderRequest(openRouterRoute, messages, 42);
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });
-});
-
-test('polls asynchronous NVIDIA NIM requests until the chat completion is ready', async () => {
-  const db = {
-    exec() {},
-    prepare(sql) {
-      return {
-        get() {
-          if (sql.includes('SELECT COALESCE(MAX(cooldown_until)')) return { until: 0 };
-          if (sql.includes('SELECT failure_count FROM pak_ai_provider_state')) return { failure_count: 0 };
-          return null;
-        },
-        run() { return { changes: 1 }; }
-      };
-    }
-  };
-  const headers = { get: () => null };
-  const makeResponse = (status, payload) => ({
-    ok: status >= 200 && status < 300,
-    status,
-    headers,
-    json: async () => payload
-  });
-  const calls = [];
-  const requestId = '123e4567-e89b-12d3-a456-426614174000';
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, method: options.method });
-    if (options.method === 'POST') return makeResponse(202, { requestId });
-    if (calls.filter((call) => call.method === 'GET').length === 1) {
-      return makeResponse(202, { requestId });
-    }
-    return makeResponse(200, {
-      choices: [{ message: { content: 'NVIDIA job completed.' } }]
-    });
-  };
-  const result = await runProviderCascade({
-    db,
-    routes: [{
-      routeId: 'nvidia-async-test',
-      quotaKey: 'nvidia-async-test',
-      provider: 'nvidia',
-      modelId: 'stepfun-ai/step-5-preview',
-      url: 'https://integrate.api.nvidia.com/v1/chat/completions',
-      headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' }
-    }],
-    messages: [{ role: 'user', content: 'Test' }],
-    userId: 7,
-    fetchImpl
-  });
-  assert.equal(result.answer, 'NVIDIA job completed.');
-  assert.equal(result.provider, 'nvidia');
-  assert.equal(calls.length, 3);
-  assert.ok(calls[1].url.endsWith('/v1/status/' + requestId));
 });
 
 test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
