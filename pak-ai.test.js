@@ -6,6 +6,8 @@ const {
   extractPakMention,
   redactSensitiveText,
   safeCatalogContext,
+  getPakDisplayName,
+  PAK_PERSONA_RULES,
   createProviderRoutes,
   buildProviderRequest,
   extractResponseText,
@@ -15,6 +17,22 @@ const {
   calculateCooldownUntil,
   runProviderCascade
 } = require('./pak-ai');
+
+test('Pak receives the current user nickname without exposing account details', () => {
+  assert.equal(getPakDisplayName({ id: 2, display_name: 'Major' }), 'Major');
+  assert.equal(getPakDisplayName({ id: 1, display_name: '' }), 'Major');
+  assert.equal(getPakDisplayName({ id: 4, display_name: ' Алекс\\n' }), 'Алекс');
+  assert.equal(getPakDisplayName({ id: 5, display_name: '' }), '');
+});
+
+test('Pak persona continues the conversation without repetitive greetings', () => {
+  const prompt = PAK_PERSONA_RULES.join('\\n');
+  assert.match(prompt, /Не начинай каждый ответ с «Привет»/);
+  assert.match(prompt, /Используй историю текущего личного чата/);
+  assert.match(prompt, /Обращайся к пользователю по переданному нику/);
+  assert.match(prompt, /вопрос не о маркете/);
+  assert.match(prompt, /не выдавай устаревшие сведения за актуальные/);
+});
 
 test('detects the Pak inline mention and removes it from the prompt', () => {
   const result = extractPakMention('Подскажи, @Пак, как купить этот товар?');
