@@ -92,7 +92,7 @@ test('transcribes voice attachments through Groq Whisper and returns recognized 
       return { ok: true, json: async () => ({ text: 'Привет, Пак!' }) };
     });
     assert.equal(transcript, 'Привет, Пак!');
-    assert.match(requestUrl, /audio\\/transcriptions$/);
+    assert.match(requestUrl, /audio\/transcriptions$/);
     assert.equal(requestOptions.headers.Authorization, 'Bearer test-groq-key');
     assert.ok(requestOptions.body instanceof FormData);
   } finally {
