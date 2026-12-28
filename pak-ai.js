@@ -66,7 +66,7 @@ function redactSensitiveText(value, maxLength = 1800) {
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu, 'Bearer [скрыто]')
     .replace(/\b(?:sk|ghp|gho|github_pat|cf)_[A-Za-z0-9_-]{12,}\b/giu, '[скрытый токен]')
     .replace(/\b\d{6}\b/g, '[шестизначный код скрыт]')
-    .slice(0, Math.max(0, Number(maxLength) || 1800));
+    .slice(0, Number.isFinite(Number(maxLength)) ? Math.max(0, Number(maxLength)) : 1800);
 }
 
 function getPakDisplayName(user) {
@@ -677,7 +677,7 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
       sendJson(res, 400, { error: 'Чтобы вызвать помощника, напишите @Пак в сообщении.' });
       return true;
     }
-    const prompt = redactSensitiveText(isPakChat ? source.body : extracted.prompt).slice(0, MAX_PROMPT_CHARS);
+    const prompt = redactSensitiveText(isPakChat ? source.body : extracted.prompt, MAX_PROMPT_CHARS).slice(0, MAX_PROMPT_CHARS);
 
     const existing = db.prepare(
       "SELECT id FROM chat_messages WHERE reply_to_message_id=? AND sender_type='pak'"
