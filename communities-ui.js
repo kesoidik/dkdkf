@@ -30,7 +30,7 @@
     host.innerHTML=state.items.map(item=>'<button type="button" class="community-list-item'+(state.activeId===item.id?' active':'')+'" data-community-open="'+esc(item.id)+'">'+
       avatar(item.avatarUrl,item.title)+
       '<span class="community-list-copy"><strong>'+esc(item.title)+'</strong><small>'+esc(typeLabel(item.kind))+' · '+esc(item.memberCount)+' участников</small><span>'+esc(item.description|| (item.visibility==='private'?'Приватное сообщество':'Публичное сообщество'))+'</span></span>'+
-      '<span class="community-visibility" title="'+(item.visibility==='private'?'Приватное':'Публичное')+'">'+(item.visibility==='private'?'🔒':'🌐')+'</span></button>').join('');
+      '<span class="community-visibility" title="'+(item.visibility==='private'?'Приватное':'Публичное')+'">'+(item.unreadCount?'<span class="chat-unread-pill">'+(Number(item.unreadCount)>99?'99+':Number(item.unreadCount))+'</span>':'')+(item.visibility==='private'?'🔒':'🌐')+'</span></button>').join('');
   }
   async function openSpace(id,keepTab=false){
     state.activeId=id;state.replyToId='';
@@ -92,9 +92,9 @@
       (s.kind==='group'?'<div class="community-setting-card"><strong>Темы группы</strong><p>Разделите большую переписку на тематические разделы.</p><button class="btn btn-outline" data-community-topic-add>Добавить тему</button></div>':'')+
       (s.canManageMembers?'<div class="community-setting-card"><strong>Заявки на вступление</strong><p>Рассмотрите запросы пользователей на вступление.</p><button class="btn btn-outline" data-community-join-requests>Открыть заявки</button></div>':'')+
       (s.kind==='channel'?'<div class="community-setting-card"><strong>Статистика канала</strong><p>Просмотры публикаций отображаются рядом с каждым сообщением.</p></div>':'')+
-      (s.canManageMembers?'<div class="community-setting-card"><strong>Жалобы</strong><p>Проверяйте сообщения, на которые пожаловались участники.</p><button class="btn btn-outline" data-community-reports>Открыть жалобы</button></div>':'')+
+      (s.canManageMembers||s.canModerate?'<div class="community-setting-card"><strong>Жалобы</strong><p>Проверяйте сообщения, на которые пожаловались участники.</p><button class="btn btn-outline" data-community-reports>Открыть жалобы</button></div>':'')+
       (s.kind==='channel'&&s.discussionGroupId?'<div class="community-setting-card"><strong>Обсуждения публикаций</strong><p>Комментарии открываются в связанной группе.</p><button class="btn btn-outline" data-community-discussion="'+esc(s.discussionGroupId)+'">Открыть обсуждение</button></div>':'')+
-      '<div class="community-setting-card"><strong>Передача владения</strong><p>Передать сообщество другому участнику. Действие необратимо без согласия нового владельца.</p><button class="btn btn-outline" data-community-transfer>Передать владельца</button></div></div>';
+      (s.role==='owner'?'<div class="community-setting-card"><strong>Передача владения</strong><p>Передать управление другому участнику. После подтверждения действие сразу изменит владельца.</p><button class="btn btn-outline" data-community-transfer>Передать владельца</button></div>':'')+'</div>';
   }
   function renderMessages(){
     const s=state.space;
