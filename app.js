@@ -5834,11 +5834,11 @@ function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<10
 function bmChatListItem(chat){
   const avatar=chat.peerAvatarUrl?'<img class="chat-list-avatar" src="'+escapeHtml(chat.peerAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-list-avatar chat-list-avatar--empty" aria-hidden="true">👤</span>';
   const peer=chat.peerUserId?'<a class="chat-list-profile" href="#" data-bm-profile="'+Number(chat.peerUserId)+'" title="Открыть профиль">'+avatar+'</a>':avatar;
-  const status=chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
+  const status=chat.chatType==='pak'?'Помощник Berserk Market':chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
     :chat.chatType==='support'?(isOwnerAccount()?'Обращение в поддержку':'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты';
   return '<div class="chat-list-row">'+peer+'<button type="button" class="chat-list-item'+(chat.id===bmEscrowChatState.activeId?' active':'')+'" data-chat-open="'+escapeHtml(chat.id)+'">'+
     '<span class="chat-list-item-top"><strong>'+escapeHtml(chat.title||'Чат')+'</strong>'+(chat.unreadCount?'<span class="chat-unread-pill">'+(chat.unreadCount>99?'99+':chat.unreadCount)+'</span>':'')+'</span>'+
-    '<span class="chat-list-preview">'+escapeHtml(chat.lastMessage|| (chat.locked?'Ожидает оплаты эскроу':chat.chatType==='direct'?'Начните переписку':'Откройте переписку'))+'</span>'+
+    '<span class="chat-list-preview">'+escapeHtml(chat.lastMessage|| (chat.locked?'Ожидает оплаты эскроу':chat.chatType==='pak'?'Спросите Пака о товарах и заказах':chat.chatType==='direct'?'Начните переписку':'Откройте переписку'))+'</span>'+
     '<span class="chat-list-meta">'+escapeHtml(status)+'</span></button></div>';
 }
 function renderChatList(){
@@ -5886,7 +5886,7 @@ function bmRenderChatMessages(messages,scrollState=null){
       (message.senderAvatarUrl?'<img src="'+escapeHtml(message.senderAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-message-author-avatar chat-message-author-avatar--empty">👤</span>')+
       '<span>'+escapeHtml(message.senderName||'Пользователь')+'</span></a>':'<span class="chat-message-author">'+
       (message.senderAvatarUrl?'<img src="'+escapeHtml(message.senderAvatarUrl)+'" alt="">':'')+escapeHtml(message.senderName||'Пользователь')+'</span>';
-    return '<article class="chat-message'+(mine?' chat-message--mine':'')+'" data-chat-message-id="'+escapeHtml(String(message.id))+'"><div class="chat-message-sender">'+author+'</div>'+
+    return '<article class="chat-message'+(mine?' chat-message--mine':'')+(message.senderType==='pak'?' chat-message--pak':'')+'" data-chat-message-id="'+escapeHtml(String(message.id))+'"><div class="chat-message-sender">'+author+'</div>'+
       (message.body?'<div class="chat-message-body">'+escapeHtml(message.body).replace(/\n/g,'<br>')+'</div>':'')+
       (media?'<div class="chat-message-attachments">'+media+'</div>':'')+
       (message.editedAt?'<div class="chat-message-edited">изменено</div>':'')+actions+
@@ -5962,7 +5962,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
       :directSenderStillNeedsFirst?'<div class="chat-request-banner"><strong>Новое сообщение</strong><p>Ваше первое сообщение будет отправлено сразу. После этого продолжить переписку собеседник сможет только после принятия запроса.</p></div>'
       :'<div class="chat-request-banner"><strong>Запрос отправлен</strong><p>Первое сообщение доставлено. Ожидайте, пока собеседник примет запрос на переписку.</p></div>'
     :requestStatus==='declined'?'<div class="chat-request-banner"><strong>Запрос на переписку отклонён</strong></div>':'';
-  const headerLabel=direct?'ЛИЧНАЯ ПЕРЕПИСКА':chatInfo.chatType==='support'?'ПОДДЕРЖКА':chat.kind==='support'?'ПОДДЕРЖКА':'СДЕЛКА С ЭСКРОУ';
+  const headerLabel=chatInfo.chatType==='pak'?'ПЕРСОНАЛЬНЫЙ ПОМОЩНИК':direct?'ЛИЧНАЯ ПЕРЕПИСКА':chatInfo.chatType==='support'?'ПОДДЕРЖКА':chat.kind==='support'?'ПОДДЕРЖКА':'СДЕЛКА С ЭСКРОУ';
   host.innerHTML='<div class="chat-workspace-header"><div><span class="right-sidebar-eyebrow">'+headerLabel+'</span><h3>'+escapeHtml(chat.title||peerName||'Чат')+'</h3>'+peerMarkup+'</div><div class="chat-workspace-actions">'+(chat.kind!=='support'&&!direct?'<button type="button" class="btn btn-outline chat-rename-btn" data-chat-rename>Изменить название</button>':'')+'<span class="chat-storage-caption">Хранилище '+storageText+'</span></div></div>'+
     orderHeader+confirmation+paymentInfo+requestNotice+
     '<div class="chat-messages" id="chatMessages"></div>'+
@@ -6042,6 +6042,8 @@ function bmRemoveChatDraftFile(index){
 async function bmSendChatMessage(textValue,files){
   const chatIdValue=bmEscrowChatState.activeId;if(!chatIdValue)return;
   const send=document.getElementById('chatSendBtn'),text=String(textValue||'').trim();
+  const activeChat=(bmEscrowChatState.chats||[]).find(item=>item.id===chatIdValue);
+  const askPak=activeChat?.chatType==='pak'||/@пак(?=$|[\s,.;:!?—-])/iu.test(text);
   if(!text&&(!files||!files.length))return;
   if(send)send.disabled=true;
   try{
@@ -6058,6 +6060,16 @@ async function bmSendChatMessage(textValue,files){
     const names=document.getElementById('chatFileNames');if(names)names.textContent='';
     const info=document.getElementById('chatStorageInfo');if(info)info.textContent='Занято '+bmChatBytes(result.storageBytes)+' из 10 МБ.';
     await openChatThread(chatIdValue,true);await loadChats(false);
+    if(askPak){
+      if(!text){showToast('Сообщение отправлено. Пак пока отвечает только на текстовые вопросы.','info');}
+      else{
+        try{
+          await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/pak',{method:'POST',body:JSON.stringify({messageId:result.messageId})});
+          await openChatThread(chatIdValue,true);await loadChats(false);
+          if(files?.length)showToast('Пак ответил по тексту. Вложения пока не передаются модели.','info');
+        }catch(error){showToast('Сообщение отправлено, но Пак не ответил: '+(error.message||'ошибка ИИ-сервиса'),'info');}
+      }
+    }
   }catch(error){showToast(error.message||'Сообщение не отправлено.','error');}
   finally{if(send&&document.getElementById('chatSendBtn'))document.getElementById('chatSendBtn').disabled=false;}
 }
@@ -6106,6 +6118,12 @@ async function bmToggleVoiceRecording(button){
 function setupChats(){
   if(bmEscrowChatInitialized)return;bmEscrowChatInitialized=true;
   document.getElementById('refreshChatsBtn')?.addEventListener('click',()=>loadChats(true));
+  document.getElementById('pakOpenChatBtn')?.addEventListener('click',async()=>{
+    await loadChats(false);
+    const pakChat=(bmEscrowChatState.chats||[]).find(item=>item.chatType==='pak');
+    if(pakChat)await openChatThread(pakChat.id,false);
+    else showToast('Не удалось открыть диалог с Паком. Обновите список чатов.','error');
+  });
   document.getElementById('chatList')?.addEventListener('click',event=>{
     const button=event.target.closest('[data-chat-open]');if(button)openChatThread(button.dataset.chatOpen,false);
   });
