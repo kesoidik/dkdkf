@@ -7,7 +7,10 @@ const {
   redactSensitiveText,
   safeCatalogContext,
   getPakDisplayName,
+  normalizePakResponse,
   PAK_PERSONA_RULES,
+  extractPakAttachmentText,
+  transcribePakAudio,
   createProviderRoutes,
   buildProviderRequest,
   extractResponseText,
@@ -33,6 +36,77 @@ test('Pak persona continues the conversation without repetitive greetings', () =
   assert.match(prompt, /Обращайся к пользователю по переданному нику/);
   assert.match(prompt, /вопрос не о маркете/);
   assert.match(prompt, /не выдавай устаревшие сведения за актуальные/);
+  assert.match(prompt, /Ты не продавец и не рекламный бот/);
+  assert.match(prompt, /не добавляй рекламный хвост/);
+});
+
+
+
+test('removes repetitive greetings only in an ongoing chat when the user did not greet', () => {
+  assert.equal(normalizePakResponse('Привет, Major! 😊 Рад тебя видеть.', {
+    continuing: true,
+    userMessage: 'Спасибо тебе, бро.'
+  }), '😊 Рад тебя видеть.');
+  assert.equal(normalizePakResponse('Привет! Как дела?', {
+    continuing: true,
+    userMessage: 'Привет, Пак!'
+  }), 'Привет! Как дела?');
+  assert.equal(normalizePakResponse('Привет! Чем помочь?', {
+    continuing: false,
+    userMessage: 'Привет!'
+  }), 'Привет! Чем помочь?');
+});
+
+test('extracts readable text from common text attachments', () => {
+  const text = extractPakAttachmentText({
+    file_name: 'notes.txt',
+    mime_type: 'text/plain',
+    data: Buffer.from('Hello Pak\nThis is a test.')
+  });
+  assert.match(text, /Hello Pak/);
+  assert.match(text, /This is a test/);
+  const html = extractPakAttachmentText({
+    file_name: 'page.html',
+    mime_type: 'text/html',
+    data: Buffer.from('<h1>Title</h1><script>do not include</script><p>Body</p>')
+  });
+  assert.match(html, /Title/);
+  assert.match(html, /Body/);
+  assert.doesNotMatch(html, /do not include/);
+});
+
+
+test('transcribes voice attachments through Groq Whisper and returns recognized text', async () => {
+  const previousKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  let requestUrl = '';
+  let requestOptions;
+  try {
+    const transcript = await transcribePakAudio({
+      file_name: 'voice.webm',
+      mime_type: 'audio/webm',
+      data: Buffer.from('fake-audio-data')
+    }, async (url, options) => {
+      requestUrl = url;
+      requestOptions = options;
+      return { ok: true, json: async () => ({ text: 'Привет, Пак!' }) };
+    });
+    assert.equal(transcript, 'Привет, Пак!');
+    assert.match(requestUrl, /audio\/transcriptions$/);
+    assert.equal(requestOptions.headers.Authorization, 'Bearer test-groq-key');
+    assert.ok(requestOptions.body instanceof FormData);
+  } finally {
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+  }
+});
+
+test('rejects unsupported binary documents without pretending to parse them', () => {
+  assert.equal(extractPakAttachmentText({
+    file_name: 'scan.pdf',
+    mime_type: 'application/pdf',
+    data: Buffer.from('%PDF-1.7')
+  }), '');
 });
 
 test('detects the Pak inline mention and removes it from the prompt', () => {

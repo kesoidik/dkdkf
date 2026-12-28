@@ -6074,7 +6074,7 @@ async function bmSendChatMessage(textValue,files){
     const info=document.getElementById('chatStorageInfo');if(info)info.textContent='Занято '+bmChatBytes(result.storageBytes)+' из 10 МБ.';
     await openChatThread(chatIdValue,true);await loadChats(false);
     if(askPak){
-      if(!text){showToast('Сообщение отправлено. Пак пока отвечает только на текстовые вопросы.','info');}
+      if(!text&&(!files||!files.length)){showToast('Добавь текст, файл, изображение или голосовое сообщение для Пака.','info');}
       else{
         let stopThinking=null;
         try{
@@ -6083,10 +6083,10 @@ async function bmSendChatMessage(textValue,files){
           stopThinking?.();stopThinking=null;
           if(bmEscrowChatState.activeId===chatIdValue)await openChatThread(chatIdValue,true);
           await loadChats(false);
-          if(files?.length)showToast('Пак ответил по тексту. Вложения пока не передаются модели.','info');
+          if(files?.length)showToast('Пак получил вложения вместе с твоим сообщением.','success');
         }catch(error){
           stopThinking?.();stopThinking=null;
-          showToast('Пак пока подбирает свободное подключение. Попробуйте ещё раз чуть позже.','info');
+          showToast(error.message||'Пак пока не смог обработать сообщение. Попробуй ещё раз чуть позже.','error');
         }finally{stopThinking?.();}
       }
     }
