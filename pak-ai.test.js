@@ -221,7 +221,7 @@ test('keeps OpenRouter passive and adds eleven Alibaba free-quota model routes',
     OPENROUTER_API_KEY: 'openrouter-secret',
     OPENROUTER_ENABLED: 'true'
   });
-  assert.equal(withOpenRouterEnabled.length, 18);
+  assert.equal(withOpenRouterEnabled.length, 19);
   assert.equal(withOpenRouterEnabled.filter((route) => route.provider === 'openrouter').length, 1);
 });
 test('keeps the same full conversation context for every provider adapter', () => {
