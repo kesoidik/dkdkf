@@ -480,7 +480,7 @@ test('Berserk Communities are loaded as a separate authenticated feature', () =>
 test('sendJson ignores duplicate response attempts after headers are sent', () => {
   const server = read('server.js');
   const start = server.indexOf('function sendJson(res, status, payload, headers = {}) {');
-  const end = server.indexOf('\\nfunction readBody(', start);
+  const end = server.indexOf('function readBody(', start);
   assert.ok(start >= 0 && end > start, 'sendJson helper must remain independently testable');
   const sendJson = vm.runInNewContext('(' + server.slice(start, end) + ')');
   const res = {
