@@ -200,3 +200,19 @@ test('scheduled channel posts stay private until publication time and then gain 
   const invalid=await call('/api/communities/'+channelId+'/messages','POST',users.owner,{text:'Too soon',scheduleAt:Date.now()+1000});
   assert.equal(invalid.status,400);
 });
+
+
+test('community message history search is case-insensitive and does not mark search results as read',async()=>{
+  const {call,db,users}=fixture();
+  const created=await call('/api/communities','POST',users.owner,{kind:'group',title:'Searchable room',visibility:'public',createDiscussionGroup:false});
+  const id=created.payload.community.id;
+  await call('/api/communities/'+id+'/join','POST',users.two,{});
+  await call('/api/communities/'+id+'/messages','POST',users.owner,{text:'The Purple Berserk Sword'});
+  await call('/api/communities/'+id+'/messages','POST',users.owner,{text:'Another unrelated note'});
+  const results=await call('/api/communities/'+id+'/messages?q=purple','GET',users.two);
+  assert.equal(results.payload.messages.length,1);
+  assert.equal(results.payload.messages[0].body,'The Purple Berserk Sword');
+  const none=await call('/api/communities/'+id+'/messages?q=missing','GET',users.two);
+  assert.equal(none.payload.messages.length,0);
+  assert.equal(db.prepare('SELECT community_id FROM community_reads WHERE community_id=? AND user_id=?').get(id,users.two.id),undefined);
+});
