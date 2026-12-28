@@ -9,6 +9,7 @@ const {
   getPakDisplayName,
   PAK_PERSONA_RULES,
   extractPakAttachmentText,
+  transcribePakAudio,
   createProviderRoutes,
   buildProviderRequest,
   extractResponseText,
@@ -55,6 +56,32 @@ test('extracts readable text from common text attachments', () => {
   assert.match(html, /Title/);
   assert.match(html, /Body/);
   assert.doesNotMatch(html, /do not include/);
+});
+
+
+test('transcribes voice attachments through Groq Whisper and returns recognized text', async () => {
+  const previousKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  let requestUrl = '';
+  let requestOptions;
+  try {
+    const transcript = await transcribePakAudio({
+      file_name: 'voice.webm',
+      mime_type: 'audio/webm',
+      data: Buffer.from('fake-audio-data')
+    }, async (url, options) => {
+      requestUrl = url;
+      requestOptions = options;
+      return { ok: true, json: async () => ({ text: 'Привет, Пак!' }) };
+    });
+    assert.equal(transcript, 'Привет, Пак!');
+    assert.match(requestUrl, /audio\\/transcriptions$/);
+    assert.equal(requestOptions.headers.Authorization, 'Bearer test-groq-key');
+    assert.ok(requestOptions.body instanceof FormData);
+  } finally {
+    if (previousKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = previousKey;
+  }
 });
 
 test('rejects unsupported binary documents without pretending to parse them', () => {
