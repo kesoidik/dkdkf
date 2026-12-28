@@ -2744,6 +2744,55 @@ function normalizeChatE2EEPublicBundle(value){
   const fingerprint=crypto.createHash('sha256').update(JSON.stringify(bundle),'utf8').digest('hex').match(/.{1,4}/g).join(' ');
   return {bundle,fingerprint};
 }
+function verifyChatE2EEMessagePacket(packet,senderId,participantIds){
+  const reject=message=>{throw Object.assign(new Error(message),{status:400});};
+  if(!packet||typeof packet!=='object'||Array.isArray(packet))reject('Некорректный зашифрованный пакет.');
+  const packetKeys=Object.keys(packet).sort(),expectedPacketKeys=['algorithm','ciphertext','context','envelopes','iv','signature','version'].sort();
+  if(JSON.stringify(packetKeys)!==JSON.stringify(expectedPacketKeys))reject('Зашифрованный пакет содержит отсутствующие или лишние поля.');
+  const base64url=value=>typeof value==='string'&&/^[A-Za-z0-9_-]+$/.test(value);
+  if(packet.version!==1||packet.algorithm!=='ECDH-P256-HKDF-SHA256-AES-256-GCM'||
+    !base64url(packet.context)||packet.context.length!==22||
+    !base64url(packet.iv)||packet.iv.length!==16||
+    !base64url(packet.ciphertext)||packet.ciphertext.length<22||packet.ciphertext.length>12*1024*1024||
+    !base64url(packet.signature)||packet.signature.length!==86)reject('Параметры зашифрованного сообщения имеют неверный формат.');
+  if(!packet.envelopes||typeof packet.envelopes!=='object'||Array.isArray(packet.envelopes))reject('Не найдены ключи участников зашифрованного сообщения.');
+  const envelopeIds=Object.keys(packet.envelopes).sort(),expectedIds=participantIds.map(String).sort();
+  if(participantIds.length!==2||envelopeIds.length!==expectedIds.length||envelopeIds.some((id,index)=>id!==expectedIds[index]))reject('Зашифрованное сообщение должно содержать ключи ровно двух участников этого чата.');
+  const safeEnvelopes={};
+  for(const id of envelopeIds){
+    const envelope=packet.envelopes[id];
+    if(!envelope||typeof envelope!=='object'||Array.isArray(envelope))reject('Некорректный конверт ключа участника.');
+    const keys=Object.keys(envelope).sort();
+    if(JSON.stringify(keys)!==JSON.stringify(['ephemeralPublicKey','iv','wrappedKey'].sort()))reject('Конверт ключа содержит лишние данные.');
+    const jwk=envelope.ephemeralPublicKey;
+    if(!jwk||typeof jwk!=='object'||Array.isArray(jwk)||jwk.kty!=='EC'||jwk.crv!=='P-256'||
+      !base64url(jwk.x)||jwk.x.length!==43||!base64url(jwk.y)||jwk.y.length!==43||
+      Object.prototype.hasOwnProperty.call(jwk,'d')||
+      Object.keys(jwk).some(key=>!['kty','crv','x','y','ext','key_ops','alg'].includes(key))||
+      (jwk.key_ops!==undefined&&(!Array.isArray(jwk.key_ops)||jwk.key_ops.length!==0))||
+      (jwk.ext!==undefined&&jwk.ext!==true))reject('Некорректный эфемерный открытый ключ ECDH.');
+    if(!base64url(envelope.iv)||envelope.iv.length!==16||
+      !base64url(envelope.wrappedKey)||envelope.wrappedKey.length!==64)reject('Некорректный зашифрованный ключ сообщения.');
+    safeEnvelopes[id]={ephemeralPublicKey:jwk,iv:envelope.iv,wrappedKey:envelope.wrappedKey};
+  }
+  const senderRecord=db.prepare('SELECT bundle_json FROM chat_e2ee_identities WHERE user_id=?').get(Number(senderId));
+  if(!senderRecord)reject('У отправителя не зарегистрирован публичный E2EE-ключ.');
+  let senderBundle;
+  try{senderBundle=JSON.parse(senderRecord.bundle_json);}catch{reject('Публичный ключ отправителя повреждён.');}
+  const signaturePayload={
+    version:packet.version,algorithm:packet.algorithm,context:packet.context,iv:packet.iv,
+    ciphertext:packet.ciphertext,
+    envelopes:Object.fromEntries(Object.keys(safeEnvelopes).sort().map(id=>[id,safeEnvelopes[id]]))
+  };
+  let signatureValid=false;
+  try{
+    const publicKey=crypto.createPublicKey({key:senderBundle.signingKey,format:'jwk'});
+    signatureValid=crypto.verify('sha256',Buffer.from(JSON.stringify(signaturePayload),'utf8'),
+      {key:publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(packet.signature,'base64url'));
+  }catch{reject('Не удалось проверить подпись E2EE-сообщения.');}
+  if(!signatureValid)reject('Подпись E2EE-сообщения не подтверждена.');
+  return {...signaturePayload,signature:packet.signature};
+}
 function createBalanceLedgerEntry(userId,asset,amountAtomic,entryType,referenceId){
   if(db.prepare('SELECT id FROM balance_ledger WHERE entry_type=? AND reference_id=?').get(entryType,referenceId))return false;
   const current=db.prepare('SELECT amount_atomic FROM account_balances WHERE user_id=? AND asset=?').get(userId,asset);
@@ -5134,18 +5183,11 @@ async function routeApi(req, res, url) {
     let messageText='',encryptedMessage=0,files=[];
     if(e2eeActive){
       const packet=body.encryptedPayload,participantIds=getChatE2EEParticipantIds(access);
-      if(body.text||rawFiles.length||!packet||typeof packet!=='object'||Array.isArray(packet)||
-        packet.version!==1||packet.algorithm!=='ECDH-P256-HKDF-SHA256-AES-256-GCM'||
-        typeof packet.context!=='string'||typeof packet.iv!=='string'||typeof packet.ciphertext!=='string'||
-        typeof packet.signature!=='string'||!packet.envelopes||typeof packet.envelopes!=='object'||Array.isArray(packet.envelopes)){
-        return sendJson(res,400,{error:'Этот чат работает в режиме E2EE. Отправьте зашифрованное текстовое сообщение; открытый текст и обычные вложения запрещены.'});
-      }
-      const envelopeIds=Object.keys(packet.envelopes).sort(),expectedIds=participantIds.map(String).sort();
-      if(participantIds.length!==2||envelopeIds.length!==expectedIds.length||envelopeIds.some((id,index)=>id!==expectedIds[index])||
-        envelopeIds.some(id=>!packet.envelopes[id]||typeof packet.envelopes[id].wrappedKey!=='string'||typeof packet.envelopes[id].iv!=='string'||!packet.envelopes[id].ephemeralPublicKey)){
-        return sendJson(res,400,{error:'В зашифрованном сообщении отсутствуют корректные ключи всех участников.'});
-      }
-      messageText=JSON.stringify(packet);encryptedMessage=1;
+      if(body.text||rawFiles.length||!packet)return sendJson(res,400,{error:'Этот чат работает в режиме E2EE. Отправьте зашифрованное текстовое сообщение; открытый текст и обычные вложения запрещены.'});
+      let safePacket;
+      try{safePacket=verifyChatE2EEMessagePacket(packet,user.id,participantIds);}
+      catch(error){return sendJson(res,error.status||400,{error:error.message||'Не удалось проверить зашифрованное сообщение.'});}
+      messageText=JSON.stringify(safePacket);encryptedMessage=1;
       if(Buffer.byteLength(messageText,'utf8')>9*1024*1024)return sendJson(res,413,{error:'Зашифрованное сообщение превышает лимит 9 МБ.'});
     }else{
       if(body.encryptedPayload)return sendJson(res,409,{error:'E2EE в этом чате ещё не включено. Обновите состояние чата.'});
