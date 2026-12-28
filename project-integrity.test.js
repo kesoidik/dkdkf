@@ -7,7 +7,7 @@ const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 test('server and browser application parse as JavaScript', () => {
-  for (const file of ['server.js','app.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
+  for (const file of ['server.js','app.js','chat-e2ee.js','chat-e2ee-ui.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
 });
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
