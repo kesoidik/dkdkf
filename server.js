@@ -14,6 +14,7 @@ const { normalizeInfoPagePayload } = require('./site-pages');
 const { resolveWebAuthnConfig, resolveClientIp, createPersistentRateLimiter, validateChatAttachment, scanBufferIfConfigured } = require('./security-helpers');
 const { calculateCommissionSplit, parseRubKopeks } = require('./platform-finance');
 const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptTotpSecretWithKey } = require('./totp-crypto');
+const createCommunitiesApi = require('./communities-server');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -330,6 +331,8 @@ db.exec(`
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE chat_type='support'");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_direct_pair ON chats(participant_a_id,participant_b_id) WHERE chat_type='direct'");
 }
+
+const communitiesApi = createCommunitiesApi({ db, crypto, sendJson, readBody, checkRateLimit, scanBufferIfConfigured, validateChatAttachment });
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
 // to one-review-per-order. Keep review_media rows and all existing reviews intact.
@@ -2849,13 +2852,15 @@ async function routeApi(req, res, url) {
     || /^\/api\/profiles(?:\/\d+)?$/.test(pathname)
     || /^\/api\/profiles\/\d+\/avatar$/.test(pathname)
     || /^\/api\/review-media\/\d+$/.test(pathname)
+    || /^\/api\/communities\/COM-[A-F0-9]{24}\/avatar$/i.test(pathname)
   );
   if (user && !deviceBindingBootstrapPaths.has(pathname) && !publicInfoRead) {
     const chatUploadRequest = pathname.startsWith('/api/chats/') && method === 'POST';
+    const communityUploadRequest = /^\/api\/communities\/COM-[A-F0-9]{24}\/messages$/i.test(pathname) && method === 'POST';
     const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
     const reviewMediaUpload = /^\/api\/products\/\d+\/reviews$/.test(pathname) && method === 'POST';
     const productImageUpload = (pathname === '/api/products' && method === 'POST') || (/^\/api\/products\/\d+$/.test(pathname) && method === 'PUT');
-    const rawBodyLimit = reviewMediaUpload ? 36_000_000 : chatUploadRequest ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
+    const rawBodyLimit = reviewMediaUpload ? 36_000_000 : (chatUploadRequest || communityUploadRequest) ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
     const rawRequestBody = await bmCaptureRawRequestBody(req, rawBodyLimit);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
@@ -5412,6 +5417,7 @@ async function routeApi(req, res, url) {
     }
   }
 
+  if (await communitiesApi.handle(req, res, url, user)) return;
   return sendJson(res, 404, { error: 'API маршрут не найден' });
 }
 
@@ -5447,7 +5453,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
