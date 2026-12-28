@@ -15,6 +15,7 @@ const { resolveWebAuthnConfig, resolveClientIp, createPersistentRateLimiter, val
 const { calculateCommissionSplit, parseRubKopeks } = require('./platform-finance');
 const { encryptTotpSecret: encryptTotpSecretWithKey, decryptTotpSecret: decryptTotpSecretWithKey } = require('./totp-crypto');
 const createCommunitiesApi = require('./communities-server');
+const createMarketplaceApi = require('./marketplace-server');
 
 // Tiny .env reader (no extra runtime dependencies required).
 const ENV_PATH = path.join(__dirname, '.env');
@@ -333,6 +334,7 @@ db.exec(`
 }
 
 const communitiesApi = createCommunitiesApi({ db, crypto, sendJson, readBody, checkRateLimit, scanBufferIfConfigured, validateChatAttachment });
+const marketplaceApi = createMarketplaceApi({ db, sendJson, readBody, requireAuth, requireAdmin, scanBufferIfConfigured, getProduct, listProducts, resolveProductSellerId, appendOrderEvent, createBalanceLedgerEntry, recordPlatformFinanceEntry, checkRateLimit });
 
 // BERSERK_REVIEW_PER_PURCHASE_V2: migrate legacy one-review-per-product uniqueness
 // to one-review-per-order. Keep review_media rows and all existing reviews intact.
@@ -2859,8 +2861,9 @@ async function routeApi(req, res, url) {
     const communityUploadRequest = /^\/api\/communities\/COM-[A-F0-9]{24}\/messages$/i.test(pathname) && method === 'POST';
     const withdrawalReceiptUpload = pathname.startsWith('/api/admin/withdrawals/') && pathname.endsWith('/complete') && method === 'POST';
     const reviewMediaUpload = /^\/api\/products\/\d+\/reviews$/.test(pathname) && method === 'POST';
+    const disputeUploadRequest = ((pathname === '/api/disputes' || /^\/api\/disputes\/DSP-[A-F0-9]{20}\/messages$/i.test(pathname)) && method === 'POST');
     const productImageUpload = (pathname === '/api/products' && method === 'POST') || (/^\/api\/products\/\d+$/.test(pathname) && method === 'PUT');
-    const rawBodyLimit = reviewMediaUpload ? 36_000_000 : (chatUploadRequest || communityUploadRequest) ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
+    const rawBodyLimit = disputeUploadRequest ? 38_000_000 : reviewMediaUpload ? 36_000_000 : (chatUploadRequest || communityUploadRequest) ? 14 * 1024 * 1024 : productImageUpload ? 12 * 1024 * 1024 : withdrawalReceiptUpload ? 6 * 1024 * 1024 : 4 * 1024 * 1024;
     const rawRequestBody = await bmCaptureRawRequestBody(req, rawBodyLimit);
     const actualBodyHash = crypto.createHash('sha256').update(rawRequestBody).digest('base64url');
     const actualContentType = String(req.headers['content-type'] || '').trim().toLowerCase();
@@ -4771,6 +4774,7 @@ async function routeApi(req, res, url) {
       db.exec('COMMIT');
     } catch (error) { db.exec('ROLLBACK'); throw error; }
     if (product.active) notifyProductFollowers(user.id, 'product_new', product);
+    marketplaceApi.notifyProductChange(null, product);
     return sendJson(res, 201, { product: presentProduct(product) });
   }
   if (pathname === '/api/products/import' && method === 'PUT') {
@@ -4831,6 +4835,7 @@ async function routeApi(req, res, url) {
       || Number(previousProduct.priceTon || 0) !== Number(product.priceTon || 0);
     if (product.active && previousProduct.active && priceChanged) notifyProductFollowers(previousSellerId, 'price_changed', product);
     else if (product.active && !previousProduct.active) notifyProductFollowers(previousSellerId, 'product_new', product);
+    marketplaceApi.notifyProductChange(previousProduct, product);
     return sendJson(res, 200, { product: presentProduct(product) });
   }
   if (productMatch && method === 'DELETE') {
@@ -5235,17 +5240,24 @@ async function routeApi(req, res, url) {
       const rubAmount=Number(product.price),tonAmount=Number(product.priceTon);
       if(!Number.isFinite(rubAmount)||rubAmount<=0)return sendJson(res,400,{error:'В объявлении не указана цена в рублях.'});
       if(!Number.isFinite(tonAmount)||tonAmount<=0)return sendJson(res,400,{error:'Продавец должен указать цену эскроу в TON в своём объявлении.'});
+      let promoQuote=null;
+      if(body.promoCode)promoQuote=marketplaceApi.quotePromo(user.id,product.id,body.promoCode,rubAmount);
+      const chargeRub=promoQuote?promoQuote.finalAmount:Math.round(rubAmount*100)/100;
+      const chargeTon=promoQuote?Math.round(tonAmount*(chargeRub/rubAmount)*100)/100:tonAmount;
+      if(chargeTon<=0)return sendJson(res,400,{error:'Скидка слишком велика для минимального платежа TON.'});
+      const commissionSplit=calculateCommissionSplit(chargeRub.toFixed(2),PLATFORM_COMMISSION_BPS);
       const tonAddress=getTonAddress();
       if(!validateWallet(tonAddress,'TON'))return sendJson(res,500,{error:'В настройках владельца указан некорректный TON-адрес.'});
       if(product.category==='ai'&&!db.prepare('SELECT product_id FROM ai_product_files WHERE product_id=?').get(product.id))return sendJson(res,409,{error:'Файл ИИ-продукта пока не загружен продавцом.'});
       const order={id:randomOrderId(),type:'escrow',productId:product.id,productTitle:product.title,sellerId,sellerLabel:sellerDisplayName(sellerId),buyerContact,
-        rubAmount:Math.round(rubAmount*100)/100,tonAmount,network:'TON',wallet:tonAddress,memo:randomMemo(),status:'awaiting_payment',escrowStatus:'awaiting_payment',
-        commissionRateBps:PLATFORM_COMMISSION_BPS,
-        commissionAmount:calculateCommissionSplit((Math.round(rubAmount*100)/100).toFixed(2),PLATFORM_COMMISSION_BPS).commissionRub,
-        sellerNetAmount:calculateCommissionSplit((Math.round(rubAmount*100)/100).toFixed(2),PLATFORM_COMMISSION_BPS).sellerNetRub,
+        rubAmount:chargeRub,originalRubAmount:promoQuote?promoQuote.originalAmount:chargeRub,promoCode:promoQuote?promoQuote.code:'',promoDiscountAmount:promoQuote?promoQuote.discountAmount:0,
+        tonAmount:chargeTon,network:'TON',wallet:tonAddress,memo:randomMemo(),status:'awaiting_payment',escrowStatus:'awaiting_payment',
+        commissionRateBps:PLATFORM_COMMISSION_BPS,commissionAmount:commissionSplit.commissionRub,sellerNetAmount:commissionSplit.sellerNetRub,
         buyerConfirmed:false,sellerConfirmed:false,createdAt:Date.now(),paidAt:null,fundedAt:null,txHash:null,note:'',
         aiProduct:product.category==='ai',aiTariff:product.aiTariff||'',aiModel:product.aiModel||'',aiFileName:product.aiFileName||''};
-      saveOrder(order,user.id);order.buyerUserId=user.id;
+      if(promoQuote)marketplaceApi.reservePromo(promoQuote,order.id,user.id);
+      try{saveOrder(order,user.id);}catch(error){if(promoQuote)marketplaceApi.finishPromo(order.id,false);throw error;}
+      order.buyerUserId=user.id;
       const chatIdValue=ensureOrderChat(order);
       return sendJson(res,201,{order:{...order,chatId:chatIdValue},tonAddress});
     }
@@ -5315,11 +5327,14 @@ async function routeApi(req, res, url) {
         const details = String(body.details || 'Покупатель просит связаться для оформления заказа').trim().slice(0, 1000);
         extra = { productId: product.id, productTitle: product.title, details, rubAmount: Number(product.price) || null, sellerId, sellerLabel };
       }
+      let servicePromo=null;
+      if(body.promoCode){requireAuth(user);if(!(Number(extra.rubAmount)>0))return sendJson(res,400,{error:'Промокод можно применить только к заказу с установленной ценой.'});servicePromo=marketplaceApi.quotePromo(user.id,product.id,body.promoCode,Number(extra.rubAmount));extra={...extra,rubAmount:servicePromo.finalAmount,originalRubAmount:servicePromo.originalAmount,promoCode:servicePromo.code,promoDiscountAmount:servicePromo.discountAmount};}
       const serviceOrder = {
         id: randomOrderId(), type: 'service', ...extra, buyerContact, network: '—', wallet: username ? `@${username}` : '—',
         tonAmount: null, memo: null, status: 'new', createdAt: Date.now(), paidAt: null, txHash: null, note: ''
       };
-      saveOrder(serviceOrder, user?.id || null, guestHash);
+      if(servicePromo)marketplaceApi.reservePromo(servicePromo,serviceOrder.id,user.id);
+      try{saveOrder(serviceOrder, user?.id || null, guestHash);}catch(error){if(servicePromo)marketplaceApi.finishPromo(serviceOrder.id,false);throw error;}
       return sendJson(res, 201, { order: { ...serviceOrder, buyerEmail: user?.email || '' } }, orderHeaders);
     } else {
       return sendJson(res, 400, { error: 'Этот тип заказа пока не поддерживается' });
@@ -5358,6 +5373,7 @@ async function routeApi(req, res, url) {
     }
     if(method==='POST'&&(action==='buyer-confirm'||action==='seller-confirm')){
       requireAuth(user);
+      if(db.prepare("SELECT id FROM mp_disputes WHERE order_id=? AND status IN ('open','under_review')").get(orderId))return sendJson(res,409,{error:'По заказу открыт спор. Подтверждение заморожено до решения администратора.'});
       if(order.type!=='escrow'||order.status!=='paid'||order.escrowStatus!=='funded')return sendJson(res,409,{error:'Подтверждение доступно только после заморозки средств.'});
       const isBuyer=action==='buyer-confirm',allowed=isBuyer?Number(order.buyerUserId)===Number(user.id):Number(order.sellerId)===Number(user.id);
       if(!allowed)return sendJson(res,403,{error:'Подтвердить сделку может только соответствующая сторона.'});
@@ -5378,7 +5394,7 @@ async function routeApi(req, res, url) {
         if(updated.changes!==1){db.exec('ROLLBACK');return sendJson(res,409,{error:'Статус заказа уже изменился.'});}
         appendOrderEvent(orderId,user.id,isBuyer?'buyer':'seller',action,'paid',next.status,{buyerConfirmed:next.buyerConfirmed,sellerConfirmed:next.sellerConfirmed},now);
         if(next.escrowStatus==='released')appendOrderEvent(orderId,null,'system','escrow_released','funded','released',{sellerUserId:next.sellerId,asset:'RUB',amount:next.rubAmount},now);
-        db.exec('COMMIT');return sendJson(res,200,{order:next,released:next.escrowStatus==='released'});
+        db.exec('COMMIT');if(next.escrowStatus==='released'){const completedAt=Date.now();db.prepare("INSERT INTO mp_fulfillment(order_id,stage,completed_at,updated_at) VALUES(?,'completed',?,?) ON CONFLICT(order_id) DO UPDATE SET stage='completed',completed_at=excluded.completed_at,updated_at=excluded.updated_at").run(orderId,completedAt,completedAt);marketplaceApi.finishPromo(orderId,true);}return sendJson(res,200,{order:next,released:next.escrowStatus==='released'});
       }catch(error){try{db.exec('ROLLBACK')}catch{};throw error;}
     }
     if (method === 'POST' && action === 'complete') {
@@ -5386,8 +5402,10 @@ async function routeApi(req, res, url) {
       const isOwner = user.role === 'admin' && Number(user.id) === OWNER_USER_ID;
       if (!isOwner && Number(order.sellerId) !== Number(user.id)) return sendJson(res, 403, { error: 'Завершить можно только заявку по собственному объявлению' });
       if (order.type !== 'service' || order.status !== 'new') return sendJson(res, 409, { error: 'Эту заявку нельзя завершить в текущем статусе' });
+      if (!order.aiProduct) return sendJson(res, 409, { error: 'Для обычного заказа используйте этапы сделки: принять, начать выполнение и передать товар покупателю.' });
       const completedOrder = transitionOrder(order, 'new', 'completed', 'fulfilledAt', user.id, isOwner ? 'admin' : 'seller');
       if (!completedOrder) return sendJson(res, 409, { error: 'Статус заявки уже изменился' });
+      marketplaceApi.finishPromo(orderId, true);
       return sendJson(res, 200, { order: completedOrder });
     }
     if (method === 'POST' && action === 'fulfill') {
@@ -5418,6 +5436,7 @@ async function routeApi(req, res, url) {
   }
 
   if (await communitiesApi.handle(req, res, url, user)) return;
+  if (await marketplaceApi.handle(req, res, url, user)) return;
   return sendJson(res, 404, { error: 'API маршрут не найден' });
 }
 
@@ -5453,7 +5472,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/style.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
