@@ -53,22 +53,20 @@ const GROQ_FREE_MODELS = [
 
 // NVIDIA NIM API Catalog trial endpoints. They are evaluation-only unless a
 // separate production entitlement/subscription is configured for the account.
-const NVIDIA_EVALUATION_MODELS = [
-  { id: 'stepfun-ai/step-5-preview', routeId: 'nvidia-step-5-preview' },
-  { id: 'minimaxai/minimax-m3.1-flash', routeId: 'nvidia-minimax-m3.1-flash' },
-  { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', routeId: 'nvidia-nemotron-3.5-super-vl-120b-a12b' },
-  { id: 'z-ai/glm-5.3-flash', routeId: 'nvidia-glm-5.3-flash' },
-  { id: 'poolside/laguna-xs-2.1', routeId: 'nvidia-laguna-xs-2-1' },
-  { id: 'thinkingmachines/inkling-2-small', routeId: 'nvidia-inkling-2-small' },
-  { id: 'nvidia/nemotron-3.5-bolt-e4b', routeId: 'nvidia-nemotron-3.5-bolt-e4b' }
-];
-
-// Alibaba Model Studio (Singapore) free-quota models. The account-level
-// Free Quota Only safeguard must be enabled before these routes are activated.
+// Alibaba Model Studio (Singapore) free-quota text models.
+// Each listed model has its own limited-time quota; activate Free Quota Only
+// for every model in the Alibaba console before enabling the provider here.
 const ALIBABA_FREE_QUOTA_MODELS = [
+  { id: 'qwen4-max', routeId: 'alibaba-qwen4-max' },
+  { id: 'qwen3.8-max', routeId: 'alibaba-qwen3.8-max' },
   { id: 'qwen3.8-2.4t-a95b', routeId: 'alibaba-qwen3.8-2.4t-a95b' },
+  { id: 'qwen4-35b-a3b', routeId: 'alibaba-qwen4-35b-a3b' },
   { id: 'qwen3.8-27b', routeId: 'alibaba-qwen3.8-27b' },
-  { id: 'qwen3.8-flash', routeId: 'alibaba-qwen3.8-flash' }
+  { id: 'qwen3.8-flash', routeId: 'alibaba-qwen3.8-flash' },
+  { id: 'qwen3.5-flash', routeId: 'alibaba-qwen3.5-flash' },
+  { id: 'qwen3.5-flash-2026-02-23', routeId: 'alibaba-qwen3.5-flash-2026-02-23' },
+  { id: 'qwen-flash', routeId: 'alibaba-qwen-flash' },
+  { id: 'qwen-flash-2025-07-28', routeId: 'alibaba-qwen-flash-2025-07-28' }
 ];
 
 function extractPakMention(value) {
@@ -327,27 +325,6 @@ function createProviderRoutes(env = process.env) {
     }
   }
 
-  const nvidiaKey = String(env.NVIDIA_API_KEY || '').trim();
-  const nvidiaProductionEntitled = String(env.NVIDIA_NIM_PRODUCTION_ENTITLED || '').trim().toLowerCase() === 'true';
-  const nvidiaEvaluationEnabled = String(env.NVIDIA_NIM_EVALUATION_ENABLED || '').trim().toLowerCase() === 'true' &&
-    String(env.NODE_ENV || '').trim().toLowerCase() !== 'production';
-  if (nvidiaKey && (nvidiaProductionEntitled || nvidiaEvaluationEnabled)) {
-    for (const model of NVIDIA_EVALUATION_MODELS) {
-      routes.push({
-        routeId: model.routeId,
-        quotaKey: model.routeId,
-        provider: 'nvidia',
-        modelId: model.id,
-        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
-        headers: {
-          Authorization: 'Bearer ' + nvidiaKey,
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        }
-      });
-    }
-  }
-
   const dashscopeKey = String(env.DASHSCOPE_API_KEY || '').trim();
   const freeQuotaOnlyConfirmed = String(env.DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED || '').trim().toLowerCase() === 'true';
   if (dashscopeKey && freeQuotaOnlyConfirmed) {
@@ -384,22 +361,22 @@ function createProviderRoutes(env = process.env) {
       }
     });
   }
-  // Strong Groq remains first. The remaining enabled routes are ordered by model strength
-  // and then fall back across independent providers with the exact same conversation context.
+  // Prefer Groq GPT-OSS-120B, then Qwen flagship/reasoning models, then
+  // smaller/flash models and the remaining fallback routes.
   const preferredRouteOrder = [
     'groq-gptoss-120b',
+    'alibaba-qwen4-max',
+    'alibaba-qwen3.8-max',
     'alibaba-qwen3.8-2.4t-a95b',
-    'nvidia-step-5-preview',
-    'nvidia-minimax-m3.1-flash',
-    'nvidia-glm-5.3-flash',
+    'alibaba-qwen4-35b-a3b',
     'groq-qwen-3.8-27b',
     'alibaba-qwen3.8-27b',
-    'nvidia-nemotron-3.5-super-vl-120b-a12b',
-    'nvidia-laguna-xs-2-1',
-    'nvidia-inkling-2-small',
-    'groq-gpt-oss-20b',
     'alibaba-qwen3.8-flash',
-    'nvidia-nemotron-3.5-bolt-e4b'
+    'alibaba-qwen3.5-flash',
+    'alibaba-qwen3.5-flash-2026-02-23',
+    'groq-gpt-oss-20b',
+    'alibaba-qwen-flash',
+    'alibaba-qwen-flash-2025-07-28'
   ];
   const priorities = new Map(preferredRouteOrder.map((routeId, index) => [routeId, index]));
   return routes.sort((a, b) => (priorities.get(a.routeId) ?? preferredRouteOrder.length) -
@@ -430,7 +407,7 @@ function buildProviderRequest(route, messages, userId) {
       body: { ...common, model: route.modelId, max_completion_tokens: MAX_COMPLETION_TOKENS }
     };
   }
-  if (route.provider === 'nvidia' || route.provider === 'alibaba') {
+  if (route.provider === 'alibaba') {
     return {
       url: route.url,
       headers: route.headers,
@@ -638,10 +615,8 @@ function recordProviderFailure(db, route, error, now = Date.now()) {
 async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutMs = PROVIDER_TIMEOUT_MS) {
   const request = buildProviderRequest(route, messages, userId);
   const controller = new AbortController();
-  const requestTimeoutMs = Math.max(1000, Math.min(PROVIDER_TIMEOUT_MS, timeoutMs));
-  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+  const timeout = setTimeout(() => controller.abort(), Math.max(1000, Math.min(PROVIDER_TIMEOUT_MS, timeoutMs)));
   let response;
-  let payload = null;
   try {
     response = await fetchImpl(request.url, {
       method: 'POST',
@@ -649,31 +624,7 @@ async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutM
       body: JSON.stringify(request.body),
       signal: controller.signal
     });
-    try { payload = await response.json(); } catch { payload = null; }
-
-    // Some NVIDIA NIM preview endpoints complete asynchronously (HTTP 202).
-    // Poll their documented status URL until the result is ready or the request timeout fires.
-    let pollCount = 0;
-    let pendingRequestId = '';
-    while (route.provider === 'nvidia' && Number(response.status) === 202) {
-      pendingRequestId ||= String(payload?.requestId || payload?.request_id || '').trim();
-      if (!pendingRequestId || pollCount >= 20) {
-        const failure = new Error(!pendingRequestId ? 'provider_async_missing_request_id' : 'provider_async_timeout');
-        failure.status = 503;
-        failure.code = !pendingRequestId ? 'async_missing_request_id' : 'async_timeout';
-        failure.headers = response.headers;
-        throw failure;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      response = await fetchImpl(
-        'https://integrate.api.nvidia.com/v1/status/' + encodeURIComponent(pendingRequestId),
-        { method: 'GET', headers: request.headers, signal: controller.signal }
-      );
-      try { payload = await response.json(); } catch { payload = null; }
-      pollCount += 1;
-    }
   } catch (error) {
-    if (error?.status && error?.code) throw error;
     const failure = new Error(error?.name === 'AbortError' ? 'provider_timeout' : 'provider_network_error');
     failure.code = error?.name === 'AbortError' ? 'timeout' : 'network';
     failure.status = 503;
@@ -682,6 +633,8 @@ async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutM
     clearTimeout(timeout);
   }
 
+  let payload = null;
+  try { payload = await response.json(); } catch { payload = null; }
   const providerMessage = getProviderErrorText(payload);
   const cloudflareFailure = route.provider === 'cloudflare' && payload?.success === false;
   const responseFailure = !response.ok || cloudflareFailure || Boolean(payload?.error);
@@ -704,7 +657,6 @@ async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutM
   }
   return { answer, response, payload };
 }
-
 async function runProviderCascade({ db, routes, messages, userId, fetchImpl = fetch, totalTimeoutMs = TOTAL_PROVIDER_TIMEOUT_MS }) {
   let availableRoutes = 0;
   const deadline = Date.now() + Math.max(1000, Number(totalTimeoutMs) || TOTAL_PROVIDER_TIMEOUT_MS);
