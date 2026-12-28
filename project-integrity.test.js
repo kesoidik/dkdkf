@@ -7,7 +7,7 @@ const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 test('server and browser application parse as JavaScript', () => {
-  for (const file of ['server.js','app.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
+  for (const file of ['server.js','app.js','communities-server.js','communities-ui.js','ton-raw-deposit-verifier.js']) assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }));
 });
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
@@ -459,4 +459,19 @@ test('E2EE crypto tests run but production chat UI is not switched on prematurel
   assert.match(roadmap, /чаты пока НЕ зашифрованы E2EE/);
   assert.match(roadmap, /recovery-файл/);
   assert.match(roadmap, /ClamAV не может просканировать зашифрованное вложение/);
+});
+
+
+test('Berserk Communities are loaded as a separate authenticated feature', () => {
+  const html = read('index.html');
+  const server = read('server.js');
+  const communityServer = read('communities-server.js');
+  const communityUi = read('communities-ui.js');
+  assert.ok(html.includes('id="communitiesNav"') && html.includes('id="page-communities"'));
+  assert.ok(html.includes('src="communities-ui.js?v=20261228-communities-v1"'));
+  assert.ok(server.includes("require('./communities-server')"));
+  assert.ok(server.includes('communitiesApi.handle(req, res, url, user)'));
+  assert.ok(communityServer.includes('community_members') && communityServer.includes('community_join_requests'));
+  assert.ok(communityServer.includes('community_polls') && communityServer.includes('community_audit'));
+  assert.ok(communityUi.includes('data-community-scope') && communityUi.includes('data-community-member-edit'));
 });
