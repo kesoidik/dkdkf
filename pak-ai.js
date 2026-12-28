@@ -371,6 +371,7 @@ function createProviderRoutes(env = process.env) {
     'groq-qwen-3.8-27b',
     'alibaba-qwen3.8-27b',
     'alibaba-qwen3.8-flash',
+    'alibaba-qwen3.6-flash',
     'alibaba-qwen3.5-flash',
     'alibaba-qwen3.5-flash-2026-02-23',
     'groq-gpt-oss-20b',
