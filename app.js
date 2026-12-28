@@ -640,6 +640,19 @@ async function downloadAiProductFile(product) {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500); showToast('Файл подготовлен к скачиванию.', 'success');
   } catch (error) { showToast(error.message || 'Не удалось скачать файл.', 'error'); }
 }
+function getAiProductOrderState(buyerOrders) {
+  const completed = buyerOrders.find(order =>
+    order.status === 'completed' || order.escrowStatus === 'released'
+  );
+  const pending = buyerOrders.find(order => {
+    if (order.type === 'escrow') {
+      return ['awaiting_payment', 'paid'].includes(String(order.status)) &&
+        order.escrowStatus !== 'released';
+    }
+    return order.type === 'service' && ['new', 'paid'].includes(String(order.status));
+  });
+  return { completed, pending };
+}
 function getAiBuyerOrders(product) {
   if (!currentUser) return [];
   return orders.filter(order =>
@@ -653,16 +666,7 @@ function renderAiProductModal(product, body) {
   const tariff = String(product.aiTariff || 'FREE').toUpperCase();
   const isSeller = Boolean(currentUser && Number(product.sellerId) === Number(currentUser.id));
   const buyerOrders = getAiBuyerOrders(product);
-  const completed = buyerOrders.find(order =>
-    order.status === 'completed' || order.escrowStatus === 'released'
-  );
-  const pending = buyerOrders.find(order => {
-    if (order.type === 'escrow') {
-      return ['awaiting_payment', 'paid'].includes(String(order.status)) &&
-        order.escrowStatus !== 'released';
-    }
-    return order.type === 'service' && ['new', 'paid'].includes(String(order.status));
-  });
+  const { completed, pending } = getAiProductOrderState(buyerOrders);
   const isFree = tariff === 'FREE';
   const canDownload = isSeller || isFree || Boolean(completed);
   const tierClass = 'ai-tier--' + tariff.toLowerCase();
