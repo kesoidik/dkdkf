@@ -640,20 +640,103 @@ async function downloadAiProductFile(product) {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500); showToast('Файл подготовлен к скачиванию.', 'success');
   } catch (error) { showToast(error.message || 'Не удалось скачать файл.', 'error'); }
 }
-function getAiBuyerOrders(product) { return orders.filter(order => order.type === 'service' && order.aiProduct && Number(order.productId) === Number(product.id) && (!currentUser || Number(order.sellerId) !== Number(currentUser.id))); }
+function getAiBuyerOrders(product) {
+  if (!currentUser) return [];
+  return orders.filter(order =>
+    order.aiProduct === true &&
+    Number(order.productId) === Number(product.id) &&
+    Number(order.sellerId) !== Number(currentUser.id) &&
+    (order.buyerUserId == null || Number(order.buyerUserId) === Number(currentUser.id))
+  );
+}
 function renderAiProductModal(product, body) {
-  const tariff = String(product.aiTariff || 'FREE').toUpperCase(), isSeller = Boolean(currentUser && Number(product.sellerId) === Number(currentUser.id)), buyerOrders = getAiBuyerOrders(product);
-  const completed = buyerOrders.find(order => order.status === 'completed'), pending = buyerOrders.find(order => order.status === 'new'), isFree = tariff === 'FREE', canDownload = isSeller || isFree || Boolean(completed), tierClass = 'ai-tier--' + tariff.toLowerCase();
+  const tariff = String(product.aiTariff || 'FREE').toUpperCase();
+  const isSeller = Boolean(currentUser && Number(product.sellerId) === Number(currentUser.id));
+  const buyerOrders = getAiBuyerOrders(product);
+  const completed = buyerOrders.find(order =>
+    order.status === 'completed' || order.escrowStatus === 'released'
+  );
+  const pending = buyerOrders.find(order => {
+    if (order.type === 'escrow') {
+      return ['awaiting_payment', 'paid'].includes(String(order.status)) &&
+        order.escrowStatus !== 'released';
+    }
+    return order.type === 'service' && ['new', 'paid'].includes(String(order.status));
+  });
+  const isFree = tariff === 'FREE';
+  const canDownload = isSeller || isFree || Boolean(completed);
+  const tierClass = 'ai-tier--' + tariff.toLowerCase();
   let actionHtml = '';
-  if (canDownload) actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' + (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
-  else if (pending) actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button><p class="ai-product-notice">Заявка отправлена. После получения оплаты продавец подтвердит заказ, и здесь появится скачивание.</p>';
-  else actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' + formatPrice(product.price) + ' ₽</button>';
-  body.innerHTML = '<div class="product-modal-service-visual">' + renderProductGallery(product) + '</div>' + '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' + '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' + '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) + '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') + (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' TON' : '') + '</strong></div>' + '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' + '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' + '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' + (!isFree && !isSeller ? '<p class="ai-product-notice">PRO/MAX оплачивается через эскроу на адрес владельца. После проверки TON-перевода откроется чат; файл станет доступен после подтверждения сделки обеими сторонами.</p>' : '') + actionHtml;
+
+  if (isFree || isSeller) {
+    actionHtml = '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn" style="width:100%;">' +
+      (isFree ? 'Скачать бесплатно' : 'Скачать файл') + '</button>';
+  } else if (completed) {
+    actionHtml = '<div class="ai-product-actions">' +
+      '<button type="button" class="btn btn-primary" id="aiProductDownloadBtn">Скачать файл</button>' +
+      (pending
+        ? '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn">Проверить заказ</button>'
+        : '<button type="button" class="btn btn-outline" id="aiProductBuyAgainBtn">Купить ещё раз</button>') +
+      '</div>' +
+      (pending ? '<p class="ai-product-notice">Новый заказ ещё обрабатывается. Предыдущий файл доступен.</p>' : '');
+  } else if (pending) {
+    actionHtml = '<button type="button" class="btn btn-outline" id="aiProductRefreshBtn" style="width:100%;">Проверить статус заказа</button>' +
+      '<p class="ai-product-notice">Заказ создан. После завершения сделки здесь появится скачивание.</p>';
+  } else {
+    actionHtml = '<button type="button" class="btn btn-primary" id="aiProductBuyBtn" style="width:100%;">Купить за ' +
+      formatPrice(product.price) + ' ₽</button>';
+  }
+
+  body.innerHTML =
+    '<div class="product-modal-service-visual">' + renderProductGallery(product) + '</div>' +
+    '<div class="product-category">ИИ-продукт · ' + escapeHtml(product.sellerLabel || 'Продавец') + '</div>' +
+    '<h2 class="product-modal-title">' + getProductTitleMarkup(product, product.title, 'modal') + '</h2>' +
+    '<div class="ai-product-modal-tier"><span class="ai-product-tier ' + tierClass + '">' + escapeHtml(tariff) +
+    '</span><strong>' + (isFree ? 'Бесплатно' : formatPrice(product.price) + ' ₽') +
+    (Number(product.priceTon) > 0 ? ' · ' + formatListingGram(product.priceTon) + ' TON' : '') + '</strong></div>' +
+    '<div class="ai-product-model-info">Модель: <strong>' + escapeHtml(product.aiModel || 'Не указана') + '</strong></div>' +
+    '<p>' + escapeHtml(product.description || 'Цифровой продукт для работы с ИИ.') + '</p>' +
+    '<div class="ai-product-file-info">Файл: <strong>' + escapeHtml(product.aiFileName || 'Текстовый файл продавца') + '</strong></div>' +
+    (!isFree && !isSeller ? '<p class="ai-product-notice">PRO/MAX: оплата через эскроу. Файл откроется после завершения сделки.</p>' : '') +
+    actionHtml;
+
   document.getElementById('productModal').classList.add('open');
   bindProductGallery(body, product);
   document.getElementById('aiProductDownloadBtn')?.addEventListener('click', () => downloadAiProductFile(product));
-  document.getElementById('aiProductRefreshBtn')?.addEventListener('click', async () => { const button = document.getElementById('aiProductRefreshBtn'); if (button) button.disabled = true; try { await loadOrders(); renderAiProductModal(product, body); } catch (error) { showToast(error.message || 'Не удалось обновить заказ.', 'error'); } });
-  document.getElementById('aiProductBuyBtn')?.addEventListener('click', async () => { const buyerContact = requestBuyerContact(); if (!buyerContact) return; const button = document.getElementById('aiProductBuyBtn'); if (button) button.disabled = true; try { await createServiceOrder({ product, buyerContact, details: 'Покупка ИИ-продукта, тариф ' + tariff + '. Продавец связывается для получения оплаты.' }); renderAiProductModal(product, body); showToast('Заявка отправлена продавцу. После оплаты он откроет скачивание.', 'success'); } catch (error) { showToast(error.message || 'Не удалось оформить покупку.', 'error'); if (button) button.disabled = false; } });
+  document.getElementById('aiProductRefreshBtn')?.addEventListener('click', async () => {
+    const button = document.getElementById('aiProductRefreshBtn');
+    if (button) button.disabled = true;
+    try {
+      await loadOrders();
+      renderAiProductModal(product, body);
+    } catch (error) {
+      showToast(error.message || 'Не удалось обновить заказ.', 'error');
+      if (button) button.disabled = false;
+    }
+  });
+
+  ['aiProductBuyBtn', 'aiProductBuyAgainBtn'].forEach(buttonId => {
+    document.getElementById(buttonId)?.addEventListener('click', async () => {
+      const buyerContact = requestBuyerContact();
+      if (!buyerContact) return;
+      const button = document.getElementById(buttonId);
+      if (button) button.disabled = true;
+      try {
+        await createServiceOrder({
+          product,
+          buyerContact,
+          details: buttonId === 'aiProductBuyAgainBtn'
+            ? 'Повторная покупка ИИ-продукта, тариф ' + tariff + '.'
+            : 'Покупка ИИ-продукта, тариф ' + tariff + '.'
+        });
+        renderAiProductModal(product, body);
+        showToast('Заказ создан. После завершения сделки файл будет доступен.', 'success');
+      } catch (error) {
+        showToast(error.message || 'Не удалось оформить покупку.', 'error');
+        if (button) button.disabled = false;
+      }
+    });
+  });
 }
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
@@ -6273,12 +6356,12 @@ function bmInstallEscrowProductActions(product){
   if(currentUser&&sellerId===Number(currentUser.id))return;
   if(product.category==='crypto'||['stars','premium','usdt'].includes(String(product.special||'')))return;
   const hasTon=Number(product.priceTon)>0&&Number(product.price)>0;
-  let button=document.getElementById('communitySellerContactBtn')||document.getElementById('aiProductBuyBtn')||document.getElementById('defaultBuyBtn');
+  let button=document.getElementById('communitySellerContactBtn')||document.getElementById('aiProductBuyAgainBtn')||document.getElementById('aiProductBuyBtn')||document.getElementById('defaultBuyBtn');
   if(!button)return;
   const replacement=button.cloneNode(true);
   button.replaceWith(replacement);
   replacement.disabled=!hasTon;
-  replacement.textContent=hasTon?'Купить через эскроу':'Эскроу недоступно: продавец не указал цену TON';
+  replacement.textContent=hasTon?(button.id==='aiProductBuyAgainBtn'?'Купить ещё раз · эскроу':'Купить через эскроу'):'Эскроу недоступно: продавец не указал цену TON';
   replacement.title=hasTon?'Оплата через кошелёк владельца с заморозкой до подтверждения сторон':'Попросите продавца указать цену TON для эскроу';
   replacement.addEventListener('click',()=>{if(!hasTon){showToast('Продавец ещё не настроил цену TON для эскроу.','error');return;}bmCreateEscrowOrder(product);});
 }
