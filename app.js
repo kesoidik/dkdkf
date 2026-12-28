@@ -5697,7 +5697,7 @@ async function removeAccountAvatar() {
 
 
 // BERSERK_ESCROW_UI_V1 — escrow checkout, conversations, seller balances and withdrawal moderation.
-let bmEscrowChatState={chats:[],activeId:'',messages:[],order:null,storageBytes:0,locked:false,loading:false};
+let bmEscrowChatState={chats:[],activeId:'',messages:[],order:null,chatInfo:null,storageBytes:0,locked:false,loading:false};
 let bmEscrowChatTimer=null;
 let bmEscrowChatInitialized=false;
 let bmEscrowRecording=null;
@@ -5936,7 +5936,7 @@ function renderChatWorkspace(chat,result,scrollState=null){
   const directRecipient=directPending&&requesterId!==Number(currentUser?.id);
   const directSenderStillNeedsFirst=directPending&&requesterId===Number(currentUser?.id)&&messages.length===0;
   const directBlocked=directPending&&!directSenderStillNeedsFirst;
-  bmEscrowChatState.messages=messages;bmEscrowChatState.order=order;bmEscrowChatState.locked=locked;
+  bmEscrowChatState.messages=messages;bmEscrowChatState.order=order;bmEscrowChatState.chatInfo=chatInfo;bmEscrowChatState.locked=locked;
   const commissionSummary=order&&order.type==='escrow'?'<div class="chat-escrow-summary"><div><span>Цена сделки</span><strong>'+formatPrice(order.rubAmount)+' ₽</strong></div><div><span>Комиссия продавца · 3%</span><strong>'+formatPrice(order.commissionAmount||0)+' ₽</strong></div><div><span>Продавцу после комиссии</span><strong>'+formatPrice(order.sellerNetAmount||0)+' ₽</strong></div><p style="grid-column:1/-1;margin:0;color:var(--text-muted);font-size:.78rem;">Комиссия удерживается из выплаты продавцу и не увеличивает цену для покупателя.</p></div>':'';
   const orderHeader=order?'<div class="chat-escrow-summary"><div><span>Заказ</span><strong>'+escapeHtml(order.id)+'</strong></div><div><span>Статус эскроу</span><strong>'+(order.escrowStatus==='funded'?'Средства заморожены':order.escrowStatus==='released'?'Завершён':'Ожидает оплаты')+'</strong></div></div>'+commissionSummary:'';
   let confirmation='';
@@ -5994,7 +5994,7 @@ async function openChatThread(chatIdValue,silent){
     const result=await apiRequest('/api/chats/'+encodeURIComponent(chatIdValue)+'/messages');
     const messagesHost=shouldPreserveScroll?document.getElementById('chatMessages'):null;
     const nextMessages=Array.isArray(result.messages)?result.messages:[];
-    const unchanged=messagesHost&&JSON.stringify(nextMessages)===JSON.stringify(bmEscrowChatState.messages||[])&&JSON.stringify(result.order||null)===JSON.stringify(bmEscrowChatState.order||null);
+    const unchanged=messagesHost&&JSON.stringify(nextMessages)===JSON.stringify(bmEscrowChatState.messages||[])&&JSON.stringify(result.order||null)===JSON.stringify(bmEscrowChatState.order||null)&&JSON.stringify(result.chat||null)===JSON.stringify(bmEscrowChatState.chatInfo||null);
     if(unchanged){
       const used=Number(result.storageBytes||chat.storageBytes||0),info=document.getElementById('chatStorageInfo');
       if(info)info.textContent='Занято '+bmChatBytes(used)+' из 10 МБ.';
