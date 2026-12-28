@@ -470,6 +470,7 @@ test('per-chat E2EE is optional, requires mutual consent, and refuses plaintext 
   assert.match(server, /request-disable/);
   assert.match(server, /accept-disable/);
   assert.match(server, /verifyChatE2EEMessagePacket/);
+  assert.match(server, /participantIds\.includes\(Number\(user\.id\)\)/, 'only one of the two E2EE participants may send encrypted messages');
   assert.match(server, /currentE2EEActive=isChatE2EEActive\(current\)/, 'message send must re-check E2EE status inside the SQLite transaction');
   assert.match(server, /currentE2EEActive!==Boolean\(encryptedMessage\)/, 'a stale plaintext request must not race the E2EE enable transition');
   assert.match(server, /Этот чат работает в режиме E2EE/);
