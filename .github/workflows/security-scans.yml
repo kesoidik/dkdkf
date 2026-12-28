@@ -57,7 +57,7 @@ jobs:
           docker run --rm \
             -v "${GITHUB_WORKSPACE}:/repo" \
             zricethezav/gitleaks:v8.30.1 \
-            git /repo --redact=100 --report-format json --report-path /repo/.gitleaks-report.json --no-banner --exit-code 1
+            git /repo --config /repo/.gitleaks.toml --redact=100 --report-format json --report-path /repo/.gitleaks-report.json --no-banner --exit-code 1
           scan_status=$?
           set -e
           if [ -f "${GITHUB_WORKSPACE}/.gitleaks-report.json" ]; then
