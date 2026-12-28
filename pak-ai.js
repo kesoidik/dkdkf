@@ -51,6 +51,26 @@ const GROQ_FREE_MODELS = [
   { id: 'openai/gpt-oss-20b', routeId: 'groq-gpt-oss-20b' }
 ];
 
+// NVIDIA NIM API Catalog trial endpoints. They are evaluation-only unless a
+// separate production entitlement/subscription is configured for the account.
+const NVIDIA_EVALUATION_MODELS = [
+  { id: 'stepfun-ai/step-5-preview', routeId: 'nvidia-step-5-preview' },
+  { id: 'minimaxai/minimax-m3.1-flash', routeId: 'nvidia-minimax-m3.1-flash' },
+  { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', routeId: 'nvidia-nemotron-3.5-super-vl-120b-a12b' },
+  { id: 'z-ai/glm-5.3-flash', routeId: 'nvidia-glm-5.3-flash' },
+  { id: 'poolside/laguna-xs-2.1', routeId: 'nvidia-laguna-xs-2-1' },
+  { id: 'thinkingmachines/inkling-2-small', routeId: 'nvidia-inkling-2-small' },
+  { id: 'nvidia/nemotron-3.5-bolt-e4b', routeId: 'nvidia-nemotron-3.5-bolt-e4b' }
+];
+
+// Alibaba Model Studio (Singapore) free-quota models. The account-level
+// Free Quota Only safeguard must be enabled before these routes are activated.
+const ALIBABA_FREE_QUOTA_MODELS = [
+  { id: 'qwen3.8-2.4t-a95b', routeId: 'alibaba-qwen3.8-2.4t-a95b' },
+  { id: 'qwen3.8-27b', routeId: 'alibaba-qwen3.8-27b' },
+  { id: 'qwen3.8-flash', routeId: 'alibaba-qwen3.8-flash' }
+];
+
 function extractPakMention(value) {
   const text = String(value || '');
   const mention = /@пак(?=$|[\s,.;:!?—-])/iu;
@@ -307,8 +327,49 @@ function createProviderRoutes(env = process.env) {
     }
   }
 
+  const nvidiaKey = String(env.NVIDIA_API_KEY || '').trim();
+  const nvidiaProductionEntitled = String(env.NVIDIA_NIM_PRODUCTION_ENTITLED || '').trim().toLowerCase() === 'true';
+  const nvidiaEvaluationEnabled = String(env.NVIDIA_NIM_EVALUATION_ENABLED || '').trim().toLowerCase() === 'true' &&
+    String(env.NODE_ENV || '').trim().toLowerCase() !== 'production';
+  if (nvidiaKey && (nvidiaProductionEntitled || nvidiaEvaluationEnabled)) {
+    for (const model of NVIDIA_EVALUATION_MODELS) {
+      routes.push({
+        routeId: model.routeId,
+        quotaKey: model.routeId,
+        provider: 'nvidia',
+        modelId: model.id,
+        url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+        headers: {
+          Authorization: 'Bearer ' + nvidiaKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        }
+      });
+    }
+  }
+
+  const dashscopeKey = String(env.DASHSCOPE_API_KEY || '').trim();
+  const freeQuotaOnlyConfirmed = String(env.DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED || '').trim().toLowerCase() === 'true';
+  if (dashscopeKey && freeQuotaOnlyConfirmed) {
+    for (const model of ALIBABA_FREE_QUOTA_MODELS) {
+      routes.push({
+        routeId: model.routeId,
+        quotaKey: model.routeId,
+        provider: 'alibaba',
+        modelId: model.id,
+        url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+        headers: {
+          Authorization: 'Bearer ' + dashscopeKey,
+          'Content-Type': 'application/json'
+        }
+      });
+    }
+  }
+
+  // OpenRouter remains installed but passive until an administrator explicitly enables it.
   const openRouterKey = String(env.OPENROUTER_API_KEY || '').trim();
-  if (openRouterKey) {
+  const openRouterEnabled = String(env.OPENROUTER_ENABLED || '').trim().toLowerCase() === 'true';
+  if (openRouterKey && openRouterEnabled) {
     routes.push({
       routeId: 'openrouter-free-router',
       quotaKey: 'openrouter-free-router',
@@ -323,9 +384,23 @@ function createProviderRoutes(env = process.env) {
       }
     });
   }
-  // Prefer the strongest available text model first; if its quota or endpoint is unavailable,
-  // the existing cascade continues through Qwen, Cloudflare and OpenRouter with identical context.
-  const preferredRouteOrder = ['groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'];
+  // Strong Groq remains first. The remaining enabled routes are ordered by model strength
+  // and then fall back across independent providers with the exact same conversation context.
+  const preferredRouteOrder = [
+    'groq-gptoss-120b',
+    'alibaba-qwen3.8-2.4t-a95b',
+    'nvidia-step-5-preview',
+    'nvidia-minimax-m3.1-flash',
+    'nvidia-glm-5.3-flash',
+    'groq-qwen-3.8-27b',
+    'alibaba-qwen3.8-27b',
+    'nvidia-nemotron-3.5-super-vl-120b-a12b',
+    'nvidia-laguna-xs-2-1',
+    'nvidia-inkling-2-small',
+    'groq-gpt-oss-20b',
+    'alibaba-qwen3.8-flash',
+    'nvidia-nemotron-3.5-bolt-e4b'
+  ];
   const priorities = new Map(preferredRouteOrder.map((routeId, index) => [routeId, index]));
   return routes.sort((a, b) => (priorities.get(a.routeId) ?? preferredRouteOrder.length) -
     (priorities.get(b.routeId) ?? preferredRouteOrder.length));
@@ -353,6 +428,13 @@ function buildProviderRequest(route, messages, userId) {
       url: route.url,
       headers: route.headers,
       body: { ...common, model: route.modelId, max_completion_tokens: MAX_COMPLETION_TOKENS }
+    };
+  }
+  if (route.provider === 'nvidia' || route.provider === 'alibaba') {
+    return {
+      url: route.url,
+      headers: route.headers,
+      body: { ...common, model: route.modelId, max_tokens: MAX_COMPLETION_TOKENS }
     };
   }
   if (route.provider === 'openrouter') {
