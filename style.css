@@ -3646,3 +3646,10 @@ select {
 .community-schedule-field input{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
 .community-schedule-field small{font-size:.65rem}
 .community-scheduled-label{margin-left:7px;color:var(--warning,#e5af56);font-size:.64rem;white-space:nowrap}
+
+.community-messages-toolbar{flex-wrap:wrap}
+.community-history-search{display:flex;align-items:center;gap:6px;min-width:min(100%,320px);margin-left:auto}
+.community-history-search input{flex:1;min-width:80px;width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:.72rem}
+.community-history-search input::placeholder{color:var(--text-muted)}
+.community-history-search .btn{padding:7px 9px;font-size:.68rem}
+@media(max-width:600px){.community-history-search{width:100%;margin-left:0}.community-topic-filter{width:100%}}
