@@ -190,7 +190,10 @@ function createCommunitiesApi(options) {
     if(memberList&&method==='GET'){
       if(!auth(user,res))return true;const access=requireSpace(memberList[1].toUpperCase(),user,res);if(!access)return true;
       const visible=access.space.member_visibility==='everyone'||Boolean(access.member),teamVisible=access.space.admin_visibility==='everyone'||(access.space.admin_visibility==='members'&&Boolean(access.member));if(!visible&&!teamVisible)return sendJson(res,403,{error:'Список участников скрыт настройками.'});
-      const roles=visible?['owner','admin','member']:['owner','admin'],list=db.prepare('SELECT user_id AS userId,role,joined_at AS joinedAt,permissions FROM community_members WHERE community_id=? AND role IN ('+roles.map(()=>'?').join(',')+') ORDER BY CASE role WHEN \\'owner\\' THEN 0 WHEN \\'admin\\' THEN 1 ELSE 2 END,joined_at').all(access.space.id,...roles).map(m=>({...profile(m.userId),role:m.role,joinedAt:Number(m.joinedAt),permissions:m.role==='admin'&&Boolean(access.member)?parsePerms(m.permissions):undefined}));
+      const roles=visible?['owner','admin','member']:['owner','admin'];
+      const list=db.prepare(`SELECT user_id AS userId,role,joined_at AS joinedAt,permissions FROM community_members WHERE community_id=? AND role IN (${roles.map(()=>'?').join(',')}) ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,joined_at`)
+        .all(access.space.id,...roles)
+        .map(m=>({...profile(m.userId),role:m.role,joinedAt:Number(m.joinedAt),permissions:m.role==='admin'&&Boolean(access.member)?parsePerms(m.permissions):undefined}));
       return sendJson(res,200,{members:list,visible,canManage:permission(access.space,user,'manageMembers')});
     }
     const memberAction=path.match(/^\/api\/communities\/(COM-[A-F0-9]{24})\/members\/(\d+)$/i);
