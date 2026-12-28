@@ -207,7 +207,8 @@ test('keeps the same full conversation context for every provider adapter', () =
     assert.deepEqual(request.body.messages, messages);
     assert.equal(request.body.user, '42');
     assert.equal(request.body.temperature, 0.6);
-    assert.equal(request.body.max_completion_tokens, 1800);
+    if (route.provider === 'openrouter') assert.equal(request.body.max_tokens, 1800);
+    else assert.equal(request.body.max_completion_tokens, 1800);
   }
   const openRouterRequest = buildProviderRequest(routes.at(-1), messages, 42);
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });
