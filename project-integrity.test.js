@@ -160,7 +160,7 @@ test('account dashboard is organized into accessible independent sections', () =
   const html = read('index.html');
   const app = read('app.js');
   const server = read('server.js');
-  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders','notifications'];
+  const expected = ['overview','deposits','balance','profile','security','sessions','activity','listings','orders','favorites','seller-tools','disputes','notifications'];
   const panels = [...html.matchAll(/data-account-panel="([^"]+)"/g)].map(match => match[1]);
   const nav = [...html.matchAll(/class="account-nav-button[^"]*" data-account-tab="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(panels, expected, 'account panels must remain in the agreed order');

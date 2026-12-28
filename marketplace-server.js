@@ -18,7 +18,7 @@ function createMarketplaceApi(o) {
     "CREATE TABLE IF NOT EXISTS mp_promocodes(id INTEGER PRIMARY KEY AUTOINCREMENT,seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,product_id INTEGER,code TEXT NOT NULL,discount_type TEXT NOT NULL,discount_value REAL NOT NULL,starts_at INTEGER,expires_at INTEGER,max_uses INTEGER NOT NULL DEFAULT 0,usage_count INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,UNIQUE(seller_id,code))",
     "CREATE TABLE IF NOT EXISTS mp_promo_uses(id INTEGER PRIMARY KEY AUTOINCREMENT,promo_id INTEGER NOT NULL REFERENCES mp_promocodes(id) ON DELETE CASCADE,order_id TEXT NOT NULL UNIQUE,buyer_id INTEGER REFERENCES users(id) ON DELETE SET NULL,discount_amount REAL NOT NULL,status TEXT NOT NULL DEFAULT 'reserved',created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS mp_promotions(id TEXT PRIMARY KEY,product_id INTEGER NOT NULL,seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',fee_rub REAL NOT NULL,starts_at INTEGER NOT NULL,ends_at INTEGER NOT NULL,created_at INTEGER NOT NULL)"
-  ].join("\n"));
+  ].join(";\n") + ";");
   const now=()=>Date.now(), fail=(status,message)=>Object.assign(new Error(message),{status});
   const txt=(v,n)=>String(v==null?'':v).replace(/\u0000/g,'').trim().slice(0,n);
   const num=v=>Number.isFinite(Number(v))?Number(v):0, money=v=>Math.round(num(v)*100)/100;
