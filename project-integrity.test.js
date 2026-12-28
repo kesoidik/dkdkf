@@ -15,6 +15,7 @@ test('HTML loads frontend assets and has unique static IDs', () => {
   assert.ok(html.includes('src="app.js?v=20261229-repeat-ai-purchase-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   assert.ok(html.includes('href="style.css?v=20261229-pak-multimodal-v1&chat-search-dark=1&round-controls=1"'), 'stylesheet cache version must match current release');
+  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-compact-marketplace-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
