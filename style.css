@@ -3638,3 +3638,6 @@ select {
 
 .community-setting-card--danger{border-color:rgba(220,70,80,.35)}
 .community-setting-card--danger strong{color:var(--danger,#dc4650)}
+
+.community-message-footer .community-post-comments{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));background:color-mix(in srgb,var(--accent) 10%,var(--surface));color:var(--text);font-weight:750}
+.community-message-footer .community-post-comments:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
