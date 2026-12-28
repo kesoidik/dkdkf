@@ -51,6 +51,23 @@ const GROQ_FREE_MODELS = [
   { id: 'openai/gpt-oss-20b', routeId: 'groq-gpt-oss-20b' }
 ];
 
+// Alibaba Model Studio (Singapore) free-quota text models.
+// Each listed model has its own limited-time quota; activate Free Quota Only
+// for every model in the Alibaba console before enabling the provider here.
+const ALIBABA_FREE_QUOTA_MODELS = [
+  { id: 'qwen4-max', routeId: 'alibaba-qwen4-max' },
+  { id: 'qwen3.8-max', routeId: 'alibaba-qwen3.8-max' },
+  { id: 'qwen3.8-2.4t-a95b', routeId: 'alibaba-qwen3.8-2.4t-a95b' },
+  { id: 'qwen4-35b-a3b', routeId: 'alibaba-qwen4-35b-a3b' },
+  { id: 'qwen3.8-27b', routeId: 'alibaba-qwen3.8-27b' },
+  { id: 'qwen3.8-flash', routeId: 'alibaba-qwen3.8-flash' },
+  { id: 'qwen3.6-flash', routeId: 'alibaba-qwen3.6-flash' },
+  { id: 'qwen3.5-flash', routeId: 'alibaba-qwen3.5-flash' },
+  { id: 'qwen3.5-flash-2026-02-23', routeId: 'alibaba-qwen3.5-flash-2026-02-23' },
+  { id: 'qwen-flash', routeId: 'alibaba-qwen-flash' },
+  { id: 'qwen-flash-2025-07-28', routeId: 'alibaba-qwen-flash-2025-07-28' }
+];
+
 function extractPakMention(value) {
   const text = String(value || '');
   const mention = /@пак(?=$|[\s,.;:!?—-])/iu;
@@ -307,8 +324,28 @@ function createProviderRoutes(env = process.env) {
     }
   }
 
+  const dashscopeKey = String(env.DASHSCOPE_API_KEY || '').trim();
+  const freeQuotaOnlyConfirmed = String(env.DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED || '').trim().toLowerCase() === 'true';
+  if (dashscopeKey && freeQuotaOnlyConfirmed) {
+    for (const model of ALIBABA_FREE_QUOTA_MODELS) {
+      routes.push({
+        routeId: model.routeId,
+        quotaKey: model.routeId,
+        provider: 'alibaba',
+        modelId: model.id,
+        url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions',
+        headers: {
+          Authorization: 'Bearer ' + dashscopeKey,
+          'Content-Type': 'application/json'
+        }
+      });
+    }
+  }
+
+  // OpenRouter remains installed but passive until an administrator explicitly enables it.
   const openRouterKey = String(env.OPENROUTER_API_KEY || '').trim();
-  if (openRouterKey) {
+  const openRouterEnabled = String(env.OPENROUTER_ENABLED || '').trim().toLowerCase() === 'true';
+  if (openRouterKey && openRouterEnabled) {
     routes.push({
       routeId: 'openrouter-free-router',
       quotaKey: 'openrouter-free-router',
@@ -323,9 +360,24 @@ function createProviderRoutes(env = process.env) {
       }
     });
   }
-  // Prefer the strongest available text model first; if its quota or endpoint is unavailable,
-  // the existing cascade continues through Qwen, Cloudflare and OpenRouter with identical context.
-  const preferredRouteOrder = ['groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'];
+  // Prefer Groq GPT-OSS-120B, then Qwen flagship/reasoning models, then
+  // smaller/flash models and the remaining fallback routes.
+  const preferredRouteOrder = [
+    'groq-gptoss-120b',
+    'alibaba-qwen4-max',
+    'alibaba-qwen3.8-max',
+    'alibaba-qwen3.8-2.4t-a95b',
+    'alibaba-qwen4-35b-a3b',
+    'groq-qwen-3.8-27b',
+    'alibaba-qwen3.8-27b',
+    'alibaba-qwen3.8-flash',
+    'alibaba-qwen3.6-flash',
+    'alibaba-qwen3.5-flash',
+    'alibaba-qwen3.5-flash-2026-02-23',
+    'groq-gpt-oss-20b',
+    'alibaba-qwen-flash',
+    'alibaba-qwen-flash-2025-07-28'
+  ];
   const priorities = new Map(preferredRouteOrder.map((routeId, index) => [routeId, index]));
   return routes.sort((a, b) => (priorities.get(a.routeId) ?? preferredRouteOrder.length) -
     (priorities.get(b.routeId) ?? preferredRouteOrder.length));
@@ -353,6 +405,13 @@ function buildProviderRequest(route, messages, userId) {
       url: route.url,
       headers: route.headers,
       body: { ...common, model: route.modelId, max_completion_tokens: MAX_COMPLETION_TOKENS }
+    };
+  }
+  if (route.provider === 'alibaba') {
+    return {
+      url: route.url,
+      headers: route.headers,
+      body: { ...common, model: route.modelId, max_tokens: MAX_COMPLETION_TOKENS }
     };
   }
   if (route.provider === 'openrouter') {
@@ -598,7 +657,6 @@ async function callProvider(route, messages, userId, fetchImpl = fetch, timeoutM
   }
   return { answer, response, payload };
 }
-
 async function runProviderCascade({ db, routes, messages, userId, fetchImpl = fetch, totalTimeoutMs = TOTAL_PROVIDER_TIMEOUT_MS }) {
   let availableRoutes = 0;
   const deadline = Date.now() + Math.max(1000, Number(totalTimeoutMs) || TOTAL_PROVIDER_TIMEOUT_MS);

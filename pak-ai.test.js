@@ -164,37 +164,75 @@ test('catalog lookup failures are marked unavailable rather than an empty catalo
   assert.deepEqual(context.products, []);
 });
 
-test('builds only the providers for which secret credentials exist', () => {
+test('keeps OpenRouter passive and adds eleven Alibaba free-quota model routes', () => {
   assert.deepEqual(createProviderRoutes({}), []);
-  const routes = createProviderRoutes({
+
+  const existingProviders = {
     CLOUDFLARE_ACCOUNT_ID: 'account-id',
     CLOUDFLARE_API_TOKEN: 'cloudflare-secret',
-    GROQ_API_KEY: 'groq-secret',
+    GROQ_API_KEY: 'groq-secret'
+  };
+  const existingRoutes = createProviderRoutes({
+    ...existingProviders,
     OPENROUTER_API_KEY: 'openrouter-secret'
   });
-  assert.equal(routes.length, 8);
+  assert.equal(existingRoutes.length, 7);
+  assert.equal(existingRoutes.filter((route) => route.provider === 'cloudflare').length, 4);
+  assert.equal(existingRoutes.filter((route) => route.provider === 'groq').length, 3);
+  assert.equal(existingRoutes.some((route) => route.provider === 'openrouter'), false,
+    'OpenRouter must remain passive even when a key is present unless explicitly enabled');
+
+  const routes = createProviderRoutes({
+    ...existingProviders,
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret'
+  });
+  assert.equal(routes.length, 18);
   assert.equal(routes.filter((route) => route.provider === 'cloudflare').length, 4);
   assert.equal(routes.filter((route) => route.provider === 'groq').length, 3);
-  assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 1);
-  assert.deepEqual(routes.slice(0, 3).map((route) => route.routeId), [
-    'groq-gptoss-120b', 'groq-qwen-3.8-27b', 'groq-gpt-oss-20b'
+  assert.equal(routes.filter((route) => route.provider === 'alibaba').length, 11);
+  assert.equal(routes.filter((route) => route.provider === 'openrouter').length, 0);
+  assert.deepEqual(routes.filter((route) => route.provider === 'alibaba').map((route) => route.modelId), [
+    'qwen4-max',
+    'qwen3.8-max',
+    'qwen3.8-2.4t-a95b',
+    'qwen4-35b-a3b',
+    'qwen3.8-27b',
+    'qwen3.8-flash',
+    'qwen3.6-flash',
+    'qwen3.5-flash',
+    'qwen3.5-flash-2026-02-23',
+    'qwen-flash',
+    'qwen-flash-2025-07-28'
   ]);
-  assert.equal(routes[0].modelId, 'openai/gpt-oss-120b');
-  assert.equal(routes.at(-1).modelId, 'openrouter/free');
-  const cloudflareOnly = createProviderRoutes({
-    CLOUDFLARE_ACCOUNT_ID: 'account-id',
-    CLOUDFLARE_API_TOKEN: 'cloudflare-secret'
-  });
-  assert.equal(cloudflareOnly[0].provider, 'cloudflare', 'Cloudflare remains first when no Groq key is configured');
+  assert.equal(routes[0].routeId, 'groq-gptoss-120b');
   assert.equal(routes.find((route) => route.provider === 'cloudflare').quotaKey, 'cloudflare-workers-ai-daily');
-});
 
+  const alibabaWithoutFreeQuotaSafeguard = createProviderRoutes({
+    DASHSCOPE_API_KEY: 'dashscope-secret'
+  });
+  assert.equal(alibabaWithoutFreeQuotaSafeguard.some((route) => route.provider === 'alibaba'), false);
+
+  const withOpenRouterEnabled = createProviderRoutes({
+    ...existingProviders,
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret',
+    OPENROUTER_ENABLED: 'true'
+  });
+  assert.equal(withOpenRouterEnabled.length, 19);
+  assert.equal(withOpenRouterEnabled.filter((route) => route.provider === 'openrouter').length, 1);
+});
 test('keeps the same full conversation context for every provider adapter', () => {
   const routes = createProviderRoutes({
     CLOUDFLARE_ACCOUNT_ID: 'account-id',
     CLOUDFLARE_API_TOKEN: 'cloudflare-secret',
     GROQ_API_KEY: 'groq-secret',
-    OPENROUTER_API_KEY: 'openrouter-secret'
+    DASHSCOPE_API_KEY: 'dashscope-secret',
+    DASHSCOPE_FREE_QUOTA_ONLY_CONFIRMED: 'true',
+    OPENROUTER_API_KEY: 'openrouter-secret',
+    OPENROUTER_ENABLED: 'true'
   });
   const messages = [
     { role: 'system', content: 'You are Pak.' },
@@ -207,11 +245,115 @@ test('keeps the same full conversation context for every provider adapter', () =
     assert.deepEqual(request.body.messages, messages);
     assert.equal(request.body.user, '42');
     assert.equal(request.body.temperature, 0.6);
-    if (route.provider === 'openrouter') assert.equal(request.body.max_tokens, 1800);
+    if (['openrouter', 'alibaba'].includes(route.provider)) assert.equal(request.body.max_tokens, 1800);
     else assert.equal(request.body.max_completion_tokens, 1800);
   }
-  const openRouterRequest = buildProviderRequest(routes.at(-1), messages, 42);
+  const openRouterRoute = routes.find((route) => route.provider === 'openrouter');
+  const openRouterRequest = buildProviderRequest(openRouterRoute, messages, 42);
   assert.deepEqual(openRouterRequest.body.provider, { data_collection: 'deny', zdr: true });
+});
+
+test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
+  assert.equal(extractResponseText({ result: { response: 'Ответ Cloudflare' } }), 'Ответ Cloudflare');
+  assert.equal(extractResponseText({ choices: [{ message: { content: 'Ответ Groq' } }] }), 'Ответ Groq');
+  assert.equal(extractResponseText({ result: { choices: [{ message: { content: 'Ответ модели' } }] } }), 'Ответ модели');
+  assert.equal(extractResponseText({ choices: [{ message: { content: [{ text: 'Часть 1' }, { text: 'Часть 2' }] } }] }), 'Часть 1\nЧасть 2');
+});
+
+test('parses retry durations returned by providers', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  assert.equal(parseDurationMs('2m30s'), 150000);
+  assert.equal(parseResetAt('12', now), now + 12000);
+  assert.equal(parseResetAt('2m30s', now), now + 150000);
+});
+
+test('pauses Cloudflare models together when the shared daily Neurons quota is exhausted', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const until = calculateCooldownUntil({
+    route: { provider: 'cloudflare' },
+    status: 429,
+    message: 'Daily Neurons quota exceeded',
+    now
+  });
+  assert.equal(until, nextUtcMidnight(now));
+});
+
+test('uses the provider retry-after header for temporary rate limits', () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const until = calculateCooldownUntil({
+    route: { provider: 'groq' },
+    status: 429,
+    message: 'Rate limit reached',
+    headers: { get: (name) => name === 'retry-after' ? '12' : null },
+    now
+  });
+  assert.equal(until, now + 12000);
+});
+
+test('falls back to Groq with the identical full conversation after Cloudflare daily quota exhaustion', async () => {
+  const db = {
+    exec() {},
+    prepare(sql) {
+      return {
+        get() {
+          if (sql.includes('SELECT COALESCE(MAX(cooldown_until)')) return { until: 0 };
+          return null;
+        },
+        run() { return { changes: 1 }; }
+      };
+    }
+  };
+  const routes = [
+    {
+      routeId: 'cloudflare-primary',
+      quotaKey: 'cloudflare-shared-daily-quota',
+      provider: 'cloudflare',
+      modelId: '@cf/zai-org/glm-4.7-flash',
+      url: 'https://api.cloudflare.com/client/v4/accounts/test/ai/run/test-model',
+      headers: { Authorization: 'Bearer test' }
+    },
+    {
+      routeId: 'groq-primary',
+      quotaKey: 'groq-primary',
+      provider: 'groq',
+      modelId: 'openai/gpt-oss-120b',
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      headers: { Authorization: 'Bearer test' }
+    }
+  ];
+  const messages = [
+    { role: 'system', content: 'Ты Пак. Отвечай в одном и том же стиле.' },
+    { role: 'user', content: 'Подбери товар до 500 рублей.' },
+    { role: 'assistant', content: 'Какой раздел каталога интересует?' },
+    { role: 'user', content: 'Подписки и игровые услуги. Каталог: [...]' }
+  ];
+  const calls = [];
+  const emptyHeaders = { get: () => null };
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    if (url.includes('api.cloudflare.com')) {
+      return {
+        ok: false,
+        status: 429,
+        headers: emptyHeaders,
+        json: async () => ({ success: false, errors: [{ message: 'Daily Neurons quota exceeded' }] })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: emptyHeaders,
+      json: async () => ({ choices: [{ message: { content: 'Нашёл подходящий товар.' } }] })
+    };
+  };
+
+  const result = await runProviderCascade({ db, routes, messages, userId: 7, fetchImpl });
+  assert.equal(result.answer, 'Нашёл подходящий товар.');
+  assert.equal(result.provider, 'groq');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].body.messages, messages);
+  assert.deepEqual(calls[1].body.messages, messages);
+  assert.equal(calls[1].body.model, 'openai/gpt-oss-120b');
 });
 
 test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
