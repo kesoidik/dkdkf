@@ -109,7 +109,7 @@
       const reply=message.replyToId?'<small class="community-reply-ref">Ответ на сообщение #'+message.replyToId+'</small>':'';
       const discussionButton=s.kind==='channel'&&s.discussionGroupId&&message.discussionTopicId?'<button type="button" class="community-post-comments" data-community-discussion-topic="'+Number(message.discussionTopicId)+'" data-community-discussion-group="'+esc(s.discussionGroupId)+'">Комментарии · '+Number(message.discussionCount||0)+'</button>':'';
       return '<article class="community-message" data-community-message="'+Number(message.id)+'">'+
-        '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+(s.kind==='channel'?'<span class="community-view-count">◉ '+Number(message.viewCount||0)+'</span>':'')+'</div>'+
+        '<div class="community-message-author">'+avatar(message.authorAvatarUrl,message.authorName,'community-avatar--tiny')+'<strong>'+esc(message.authorName)+'</strong><time>'+date(message.createdAt)+'</time>'+(message.pinnedAt?'<span class="community-pin-label">Закреплено</span>':'')+(message.isScheduled?'<span class="community-scheduled-label">Запланировано · '+date(message.publishAt)+'</span>':'')+(s.kind==='channel'?'<span class="community-view-count">◉ '+Number(message.viewCount||0)+'</span>':'')+'</div>'+
         (message.body?'<div class="community-message-text">'+esc(message.body).replace(/\n/g,'<br>')+'</div>':'')+reply+poll+media+files+
         '<div class="community-message-footer">'+discussionButton+reactions+(s.isMember?'<button type="button" data-community-reply="'+Number(message.id)+'">Ответить</button><button type="button" data-community-report="'+Number(message.id)+'">Пожаловаться</button>':'')+
         (canPin?'<button type="button" data-community-pin="'+Number(message.id)+'">'+(message.pinnedAt?'Открепить':'Закрепить')+'</button>':'')+
@@ -118,7 +118,7 @@
     }).join('');
     const composer=s.canPost?'<form id="communityComposer" class="community-composer">'+
       (state.replyToId?'<div class="community-replying">Ответ на сообщение #'+Number(state.replyToId)+' <button type="button" data-community-cancel-reply>Отмена</button></div>':'')+
-      '<textarea id="communityMessageText" rows="2" maxlength="10000" placeholder="'+(s.kind==='channel'?'Новая публикация…':'Сообщение в группу…')+'"></textarea>'+
+      '<textarea id="communityMessageText" rows="2" maxlength="10000" placeholder="'+(s.kind==='channel'?'Новая публикация…':'Сообщение в группу…')+'"></textarea>'+(s.kind==='channel'?'<label class="community-schedule-field">Отложенная публикация (необязательно)<input id="communityScheduleAt" type="datetime-local"><small>Можно запланировать на срок до 30 дней.</small></label>':'')+
       '<div class="community-composer-toolbar"><label class="btn btn-outline community-attach">＋ Файлы<input id="communityFiles" type="file" multiple hidden></label><span id="communityFileNames"></span><div><button type="button" class="btn btn-outline" data-community-poll>Опрос</button><button type="submit" class="btn btn-primary">Опубликовать</button></div></div></form>':
       (s.isMember?'<div class="community-readonly-note">Отправка сообщений для вас отключена настройками или правами администратора.</div>':'');
     const discussion=s.kind==='channel'&&s.discussionGroupId?'<div class="community-discussion-bar"><span>Обсуждения публикаций находятся в связанной группе.</span><button type="button" class="btn btn-outline" data-community-discussion="'+esc(s.discussionGroupId)+'">Открыть комментарии</button></div>':'';
@@ -196,8 +196,10 @@
     const button=$('#communityComposer button[type=submit]');button.disabled=true;
     try{const attachments=[];for(const file of files){if(file.size>8*1024*1024)throw new Error('Файл больше 8 МБ: '+file.name);attachments.push(await fileData(file));}
       const topicId=Number($('#communityTopicSelect')?.value||state.topicId||0)||null;
-      await api(base(state.activeId)+'/messages',{method:'POST',body:{text,attachments,topicId,replyToId:state.replyToId||null}});
-      state.replyToId='';await openSpace(state.activeId,true);
+      const scheduleValue=$('#communityScheduleAt')?.value||'',scheduleAt=scheduleValue?new Date(scheduleValue).getTime():null;
+      if(scheduleAt!==null&&(!Number.isFinite(scheduleAt)||scheduleAt<Date.now()+60000))throw new Error('Выберите время публикации минимум через минуту.');
+      await api(base(state.activeId)+'/messages',{method:'POST',body:{text,attachments,topicId,replyToId:state.replyToId||null,scheduleAt}});
+      state.replyToId='';await openSpace(state.activeId,true);notify(scheduleAt?'Публикация запланирована.':'Сообщение опубликовано.','success');
     }catch(error){notify(error.message||'Не удалось отправить сообщение.','error');}
     finally{if(button)button.disabled=false;}
   }
