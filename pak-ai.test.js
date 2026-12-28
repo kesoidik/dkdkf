@@ -21,12 +21,13 @@ const {
 test('Pak receives the current user nickname without exposing account details', () => {
   assert.equal(getPakDisplayName({ id: 2, display_name: 'Major' }), 'Major');
   assert.equal(getPakDisplayName({ id: 1, display_name: '' }), 'Major');
-  assert.equal(getPakDisplayName({ id: 4, display_name: ' Алекс\\n' }), 'Алекс');
+  assert.equal(getPakDisplayName({ id: 4, display_name: ' Алекс   ' }), 'Алекс');
+  assert.equal(getPakDisplayName({ id: 4, display_name: 'Алекс' + String.fromCharCode(10) }), 'Алекс');
   assert.equal(getPakDisplayName({ id: 5, display_name: '' }), '');
 });
 
 test('Pak persona continues the conversation without repetitive greetings', () => {
-  const prompt = PAK_PERSONA_RULES.join('\\n');
+  const prompt = PAK_PERSONA_RULES.join(' ');
   assert.match(prompt, /Не начинай каждый ответ с «Привет»/);
   assert.match(prompt, /Используй историю текущего личного чата/);
   assert.match(prompt, /Обращайся к пользователю по переданному нику/);
