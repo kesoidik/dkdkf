@@ -71,6 +71,8 @@ test('channels create a discussion group and only publishers can post',async()=>
   assert.equal(created.status,201);
   const id=created.payload.community.id;
   assert.match(created.payload.community.discussionGroupId,/^COM-[A-F0-9]{24}$/);
+  const discussionMember = await call('/api/communities/'+created.payload.community.discussionGroupId,'GET',users.owner);
+  assert.equal(discussionMember.payload.community.isMember,true);
   await call('/api/communities/'+id+'/join','POST',users.two,{});
   const denied=await call('/api/communities/'+id+'/messages','POST',users.two,{text:'I should not be able to publish'});
   assert.equal(denied.status,403);
