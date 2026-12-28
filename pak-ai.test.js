@@ -200,8 +200,8 @@ test('keeps OpenRouter passive and adds ten guarded model routes', () => {
   assert.deepEqual(routes.filter((route) => route.provider === 'nvidia').map((route) => route.modelId), [
     'stepfun-ai/step-5-preview',
     'minimaxai/minimax-m3.1-flash',
-    'nvidia/nemotron-3.5-super-vl-120b-a12b',
     'z-ai/glm-5.3-flash',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
     'poolside/laguna-xs-2.1',
     'thinkingmachines/inkling-2-small',
     'nvidia/nemotron-3.5-bolt-e4b'
