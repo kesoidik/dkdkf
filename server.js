@@ -336,6 +336,7 @@ db.exec(`
   db.exec('DROP INDEX IF EXISTS idx_chats_user_support');
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_support ON chats(owner_user_id) WHERE chat_type='support'");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_direct_pair ON chats(participant_a_id,participant_b_id) WHERE chat_type='direct'");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_user_pak ON chats(owner_user_id) WHERE chat_type='pak'");
 }
 
 const communitiesApi = createCommunitiesApi({ db, crypto, sendJson, readBody, checkRateLimit, scanBufferIfConfigured, validateChatAttachment });
