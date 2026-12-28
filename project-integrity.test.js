@@ -12,12 +12,44 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-pak-multimodal-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-repeat-ai-purchase-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
-  assert.ok(html.includes('href="style.css?v=20261229-pak-multimodal-v1&chat-search-dark=1"'), 'stylesheet cache version must match current release');
+  assert.ok(html.includes('href="style.css?v=20261229-pak-multimodal-v1&chat-search-dark=1&round-controls=1"'), 'stylesheet cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
+});
+
+test('AI product purchases support repeat purchases after both service and escrow completion', () => {
+  const app = read('app.js');
+  const start = app.indexOf('function getAiProductOrderState(buyerOrders) {');
+  const end = app.indexOf('function getAiBuyerOrders(product)', start);
+  assert.ok(start >= 0 && end > start, 'AI product order state helper must be present');
+  const helper = vm.runInNewContext('(() => {' + app.slice(start, end) + '; return getAiProductOrderState; })()');
+
+  const serviceCompleted = { type: 'service', status: 'completed' };
+  const escrowCompleted = { type: 'escrow', status: 'completed', escrowStatus: 'released' };
+  const servicePending = { type: 'service', status: 'new' };
+  const escrowPending = { type: 'escrow', status: 'paid', escrowStatus: 'funded' };
+  const cancelled = { type: 'escrow', status: 'cancelled', escrowStatus: 'cancelled' };
+
+  assert.equal(helper([serviceCompleted]).completed, serviceCompleted);
+  assert.equal(helper([escrowCompleted]).completed, escrowCompleted);
+  assert.equal(helper([servicePending]).pending, servicePending);
+  assert.equal(helper([escrowPending]).pending, escrowPending);
+  assert.equal(helper([cancelled]).pending, undefined);
+  assert.ok(app.includes('id="aiProductBuyAgainBtn"'), 'completed paid AI products must offer a new purchase');
+  assert.ok(app.includes('id="aiProductDownloadBtn"'), 'the previous purchase must remain downloadable');
+  assert.ok(app.includes("document.getElementById('aiProductBuyAgainBtn')"),
+    'repeat purchases with a TON price must use the escrow flow');
+});
+
+test('checkboxes and radio controls use circular accessible styling', () => {
+  const css = read('style.css');
+  assert.match(css, /input\[type="checkbox"\][\s\S]*?border-radius:\s*50%/);
+  assert.match(css, /input\[type="radio"\]:checked::after/);
+  assert.match(css, /input\[type="checkbox"\]:focus-visible/);
+  assert.match(css, /input\[type="radio"\]:focus-visible/);
 });
 
 test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
