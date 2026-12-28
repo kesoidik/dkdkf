@@ -267,9 +267,12 @@ function createPakAiApi({ db, sendJson, readBody, requireAuth, checkRateLimit, g
         "INSERT OR IGNORE INTO chat_messages(chat_id,sender_user_id,body,created_at,sender_type,reply_to_message_id) " +
         "VALUES(?,?,?,?,'pak',?)"
       ).run(access.row.id, user.id, answer, Date.now(), messageId);
-      const replyId = Number(inserted.lastInsertRowid || 0);
-      db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?')
-        .run(bytes, Date.now(), access.row.id);
+      const didInsert = Number(inserted.changes || 0) > 0;
+      const replyId = didInsert ? Number(inserted.lastInsertRowid) : Number(db.prepare("SELECT id FROM chat_messages WHERE reply_to_message_id=? AND sender_type='pak'").get(messageId)?.id || 0);
+      if (didInsert) {
+        db.prepare('UPDATE chats SET storage_bytes=storage_bytes+?,updated_at=? WHERE id=?')
+          .run(bytes, Date.now(), access.row.id);
+      }
       db.exec('COMMIT');
       sendJson(res, 201, { ok: true, messageId: replyId, model: MODEL_ID });
       return true;
