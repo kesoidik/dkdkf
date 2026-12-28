@@ -48,10 +48,19 @@
   }
   async function loadFavorites() {
     const user = await me();
-    if (!user) { favoriteIds = new Set(); return; }
+    if (!user) { favoriteIds = new Set(); renderFavoritesList([]); return; }
     try { const data = await api('/api/marketplace/favorites'); favoriteIds = new Set((data.favorites || []).map(x => Number(x.productId))); }
     catch (error) { favoriteIds = new Set(); }
-    decorateProductCards();
+    decorateProductCards(); loadFavoritesList();
+  }
+  function renderFavoritesList(products) {
+    const host=$('#mpFavoritesList');if(!host)return;
+    host.innerHTML=products.map(p=>'<article class="mp-favorite-card" data-mp-favorite-product="'+Number(p.id)+'"><strong>'+esc(p.serviceTitle||p.title||'Объявление')+'</strong><span>'+(Number(p.price)>0?money(p.price):'Цена по запросу')+'</span><span>Продавец: '+esc(p.sellerLabel||'Продавец')+'</span><button type="button" class="mp-remove-link" data-mp-favorite-remove="'+Number(p.id)+'">Убрать из избранного</button></article>').join('')||'<p class="empty-state">В избранном пока нет объявлений.</p>';
+  }
+  async function loadFavoritesList() {
+    const host=$('#mpFavoritesList');if(!host)return;
+    try {const [favorites,products]=await Promise.all([api('/api/marketplace/favorites'),api('/api/products')]);favoriteIds=new Set((favorites.favorites||[]).map(x=>Number(x.productId)));renderFavoritesList((products.products||[]).filter(p=>favoriteIds.has(Number(p.id))));}
+    catch(error){host.innerHTML='<p class="empty-state">'+esc(error.message||'Не удалось загрузить избранное.')+'</p>';}
   }
   function favoriteButton(id) {
     const selected = favoriteIds.has(Number(id));
@@ -70,6 +79,8 @@
       controls.innerHTML = favoriteButton(id)+compareButton(id);
       card.appendChild(controls);
     });
+    $$('[data-mp-favorite]',grid).forEach(button=>{const on=favoriteIds.has(Number(button.dataset.mpFavorite));button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));button.textContent=on?'♥':'♡';});
+    $$('[data-mp-compare]',grid).forEach(button=>{const on=compareIds.has(Number(button.dataset.mpCompare));button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));button.textContent='⇄';});
     saveCompareState();
   }
   function renderSearchResults(products) {
@@ -92,9 +103,9 @@
     saveCompareState();
     loadSellerTrustForCards();
   }
-  async function runAdvancedSearch() {
+  async function runAdvancedSearch(force = false) {
     const request=++searchSequence, input=$('#searchInput'), status=$('#mpSearchStatus');
-    if (!hasAdvancedSearch()) { activeSearch=false; if(status)status.textContent=''; return; }
+    if (!force && !hasAdvancedSearch()) { activeSearch=false; if(status)status.textContent=''; return; }
     const switcher=$('#catalogSearchModeSwitch');
     if (switcher && $('[data-search-mode="profiles"]',switcher)?.classList.contains('active')) return;
     activeSearch=true; if(status)status.textContent='Ищем…';
@@ -133,7 +144,8 @@
         const sid=Number(card.querySelector('[data-open-public-profile]')?.getAttribute('data-open-public-profile')||productsCache.find(p=>Number(p.id)===Number(card.dataset.id))?.sellerId||0),trust=data.trust&&data.trust[sid];
         if(!trust||$('.mp-trust-mini',card))return;
         const host=$('.product-body',card)||card,el=document.createElement('div');el.className='mp-trust-mini';
-        el.textContent=(trust.successPercent==null?'Новая статистика':trust.successPercent+'% успешных сделок')+' · '+trust.salesCount+' продаж';
+        const response=trust.averageResponseMinutes==null?'ответ —':trust.averageResponseMinutes<60?Math.round(trust.averageResponseMinutes)+' мин ответ':(trust.averageResponseMinutes/60).toFixed(1)+' ч ответ';
+        el.innerHTML='<span>'+(trust.successPercent==null?'Новая статистика':esc(trust.successPercent+'% успешных сделок'))+' · '+trust.salesCount+' продаж · '+esc(response)+'</span><span>Отзывы: +'+trust.positiveReviews+' / −'+trust.negativeReviews+' · с '+esc(date(trust.registeredAt))+' · '+esc(trust.verificationLabel)+'</span>';
         host.appendChild(el);
       });
     } catch {}
@@ -152,17 +164,19 @@
   async function toggleFavorite(id) {
     const user=await me();if(!user){toast('Войдите в аккаунт, чтобы добавить товар в избранное.','error');return;}
     id=Number(id);const add=!favoriteIds.has(id);
-    try {await api('/api/marketplace/favorites/'+id,{method:add?'POST':'DELETE',body:'{}'});if(add)favoriteIds.add(id);else favoriteIds.delete(id);decorateProductCards();toast(add?'Добавлено в избранное.':'Удалено из избранного.','success');}
+    try {await api('/api/marketplace/favorites/'+id,{method:add?'POST':'DELETE',body:'{}'});if(add)favoriteIds.add(id);else favoriteIds.delete(id);decorateProductCards();loadFavoritesList();toast(add?'Добавлено в избранное.':'Удалено из избранного.','success');}
     catch(error){toast(error.message||'Не удалось изменить избранное.','error');}
   }
   async function openCompare() {
     if(compareIds.size<2){toast('Выберите минимум два объявления для сравнения.','error');return;}
     try {
       const data=await api('/api/products'),selected=(data.products||[]).filter(p=>compareIds.has(Number(p.id)));
+      const trustEntries=await Promise.all(selected.map(async p=>{try{const result=await api('/api/marketplace/trust?id='+Number(p.sellerId));return [Number(p.sellerId),result.trust];}catch{return [Number(p.sellerId),null];}}));
+      const trustBySeller=Object.fromEntries(trustEntries);
       const modal=$('#mpCompareModal')||document.createElement('div');
       modal.id='mpCompareModal';modal.className='mp-compare-modal';
       modal.innerHTML='<div class="mp-compare-dialog"><div class="mp-compare-head"><h3>Сравнение объявлений</h3><button type="button" data-mp-compare-close>×</button></div><div class="mp-compare-table-wrap"><table class="mp-compare-table"><thead><tr><th>Параметр</th>'+selected.map(p=>'<th>'+esc(p.serviceTitle||p.title||'Объявление')+'</th>').join('')+'</tr></thead><tbody>'+
-        [['Цена',p=>Number(p.price)>0?money(p.price):'По запросу'],['Категория',p=>p.category||'—'],['ИИ-тариф',p=>p.category==='ai'?String(p.aiTariff||'—'):'—'],['Модель',p=>p.aiModel||'—'],['Описание',p=>p.description||'—'],['Продавец',p=>p.sellerLabel||('ID '+p.sellerId)],['Условия поставки',p=>p.deliveryTerms||p.delivery||'Уточнить у продавца']].map(([label,fn])=>'<tr><th>'+label+'</th>'+selected.map(p=>'<td>'+esc(fn(p))+'</td>').join('')+'</tr>').join('')+
+        [['Цена',p=>Number(p.price)>0?money(p.price):'По запросу'],['Категория',p=>p.category||'—'],['ИИ-тариф',p=>p.category==='ai'?String(p.aiTariff||'—'):'—'],['Модель',p=>p.aiModel||'—'],['Описание',p=>p.description||'—'],['Продавец',p=>p.sellerLabel||('ID '+p.sellerId)],['Рейтинг продавца',p=>trustBySeller[p.sellerId]?.averageRating==null?'Нет оценок':trustBySeller[p.sellerId].averageRating+' / 5'],['Успешные сделки',p=>trustBySeller[p.sellerId]?.successPercent==null?'Нет данных':trustBySeller[p.sellerId].successPercent+'%'],['Продаж',p=>trustBySeller[p.sellerId]?.salesCount??'—'],['Положительные / отрицательные отзывы',p=>(trustBySeller[p.sellerId]?.positiveReviews??0)+' / '+(trustBySeller[p.sellerId]?.negativeReviews??0)],['Условия поставки',p=>p.deliveryTerms||p.delivery||'Уточнить у продавца']].map(([label,fn])=>'<tr><th>'+label+'</th>'+selected.map(p=>'<td>'+esc(fn(p))+'</td>').join('')+'</tr>').join('')+
         '</tbody></table></div></div>';
       if(!modal.isConnected)document.body.appendChild(modal);modal.hidden=false;modal.classList.add('is-open');
       modal.querySelector('[data-mp-compare-close]').addEventListener('click',()=>{modal.classList.remove('is-open');modal.hidden=true;});
@@ -175,7 +189,8 @@
     host.innerHTML='<h3>Вопросы и ответы</h3><p class="mp-muted">Загружаем вопросы…</p>';
     try {
       const [data,user]=await Promise.all([api('/api/marketplace/products/'+Number(productId)+'/questions'),me()]);
-      const product=(productsCache||[]).find(p=>Number(p.id)===Number(productId));
+      let product=(productsCache||[]).find(p=>Number(p.id)===Number(productId));
+      if(!product){try{const all=await api('/api/products');product=(all.products||[]).find(p=>Number(p.id)===Number(productId));if(product)productsCache.push(product);}catch{}}
       const isSeller=Boolean(user&&product&&Number(product.sellerId)===Number(user.id));
       const questions=(data.questions||[]).map(q=>'<article class="mp-question"><div class="mp-question-meta"><strong>'+esc(q.displayName||'Пользователь')+'</strong><time>'+date(q.createdAt)+'</time></div><p>'+esc(q.body)+'</p>'+(q.answer?'<div class="mp-question-answer"><strong>Ответ продавца</strong><p>'+esc(q.answer)+'</p></div>':(isSeller?'<form class="mp-answer-form" data-mp-answer-form="'+Number(q.id)+'"><input name="answer" maxlength="1800" placeholder="Ответить на вопрос" required><button type="submit" class="btn btn-outline">Ответить</button></form>':'<span class="mp-muted">Ожидает ответа продавца</span>'))+'</article>').join('');
       host.innerHTML='<h3>Вопросы и ответы</h3><div class="mp-questions-list">'+(questions||'<p class="mp-muted">Пока никто не задал вопрос.</p>')+'</div>'+(user&&product&&Number(product.sellerId)===Number(user.id)?'':'<form id="mpQuestionForm" class="mp-question-form"><input name="question" maxlength="1200" placeholder="'+(user?'Задайте вопрос продавцу':'Войдите, чтобы задать вопрос')+'" '+(user?'':'disabled')+' required><button class="btn btn-primary" type="submit" '+(user?'':'disabled')+'>Отправить</button></form>');
@@ -191,8 +206,39 @@
   function wrapProductModal() {
     if(typeof window.openProductModal!=='function'||window.openProductModal.__mpWrapped)return;
     const original=window.openProductModal;
-    const wrapped=function(id){const result=original.apply(this,arguments);addProductView(id);window.setTimeout(()=>loadQuestions(id),180);return result;};
+    const wrapped=function(id){const result=original.apply(this,arguments);addProductView(id);window.setTimeout(()=>{loadQuestions(id);installPromoBox(id);},180);return result;};
     wrapped.__mpWrapped=true;window.openProductModal=wrapped;
+  }
+  async function installPromoBox(productId) {
+    const body=$('#modalBody');if(!body||$('#mpCheckoutPromo'))return;
+    let p=productsCache.find(x=>Number(x.id)===Number(productId));
+    if(!p){try{const d=await api('/api/products');p=(d.products||[]).find(x=>Number(x.id)===Number(productId));if(p)productsCache.push(p);}catch{}}
+    if(!p||!(Number(p.price)>0))return;
+    const target=body.querySelector('#aiProductBuyBtn,#communitySellerContactBtn,#defaultBuyBtn,#starsBuyBtn,#premiumBuyBtn');
+    if(!target)return;
+    const box=document.createElement('div');box.id='mpCheckoutPromo';box.className='mp-checkout-promo';
+    box.innerHTML='<label for="mpCheckoutPromoCode">Промокод продавца</label><div><input id="mpCheckoutPromoCode" maxlength="24" placeholder="Введите промокод"><button type="button" class="btn btn-outline" id="mpCheckPromo">Проверить</button></div><small id="mpPromoPreview">Скидка будет учтена в сумме заказа после повторной проверки сервером.</small>';
+    target.parentNode.insertBefore(box,target);
+    $('#mpCheckPromo',box).addEventListener('click',async()=>{
+      const code=$('#mpCheckoutPromoCode',box).value.trim(),preview=$('#mpPromoPreview',box);if(!code){preview.textContent='Введите код.';return;}
+      if(['stars','premium'].includes(String(p.special||''))){preview.textContent='Скидка будет рассчитана по фактической сумме выбранной услуги при оформлении.';return;}
+      const button=$('#mpCheckPromo',box);button.disabled=true;
+      try{const r=await api('/api/marketplace/promos/check',{method:'POST',body:JSON.stringify({productId:Number(p.id),code,amount:Number(p.price)})});preview.textContent='Скидка '+money(r.promo.discountAmount)+'. К оплате '+money(r.promo.finalAmount)+'.';}
+      catch(error){preview.textContent=error.message||'Промокод не подходит.';}
+      finally{button.disabled=false;}
+    });
+  }
+  function wrapCheckoutPromo() {
+    if(typeof window.apiRequest!=='function'||window.apiRequest.__mpPromoWrapped)return;
+    const original=window.apiRequest;
+    const wrapped=async function(path,options={}){
+      if(String(path).split('?')[0]==='/api/orders'&&String(options.method||'GET').toUpperCase()==='POST'){
+        const code=$('#mpCheckoutPromoCode')?.value?.trim();
+        if(code){let body={};try{body=JSON.parse(String(options.body||'{}'));}catch{};options={...options,body:JSON.stringify({...body,promoCode:code})};}
+      }
+      return original.call(this,path,options);
+    };
+    wrapped.__mpPromoWrapped=true;window.apiRequest=wrapped;
   }
 
   async function appendProfileTrust(userId) {
@@ -200,7 +246,7 @@
     try {
       const r=await api('/api/marketplace/trust?id='+Number(userId)),t=r.trust;
       let block=$('#mpPublicTrust');if(!block){block=document.createElement('div');block.id='mpPublicTrust';block.className='mp-public-trust';host.insertAdjacentElement('afterend',block);}
-      block.innerHTML='<div><span>Успешные сделки</span><strong>'+(t.successPercent==null?'Нет данных':t.successPercent+'%')+'</strong></div><div><span>Продажи</span><strong>'+t.salesCount+'</strong></div><div><span>Ответ</span><strong>'+(t.averageResponseMinutes==null?'Недостаточно данных':(t.averageResponseMinutes<60?Math.round(t.averageResponseMinutes)+' мин':(t.averageResponseMinutes/60).toFixed(1)+' ч'))+'</strong></div><div><span>Отзывы</span><strong>+'+t.positiveReviews+' / −'+t.negativeReviews+'</strong></div><div><span>Проверка</span><strong>'+esc(t.verificationLabel)+'</strong></div>';
+      block.innerHTML='<div><span>Успешные сделки</span><strong>'+(t.successPercent==null?'Нет данных':t.successPercent+'%')+'</strong></div><div><span>Продажи</span><strong>'+t.salesCount+'</strong></div><div><span>Среднее время ответа</span><strong>'+(t.averageResponseMinutes==null?'Недостаточно данных':(t.averageResponseMinutes<60?Math.round(t.averageResponseMinutes)+' мин':(t.averageResponseMinutes/60).toFixed(1)+' ч'))+'</strong></div><div><span>Отзывы</span><strong>+'+t.positiveReviews+' / −'+t.negativeReviews+'</strong></div><div><span>Средняя оценка</span><strong>'+(t.averageRating==null?'—':t.averageRating+' / 5')+'</strong></div><div><span>Регистрация</span><strong>'+date(t.registeredAt)+'</strong></div><div><span>Проверка</span><strong>'+esc(t.verificationLabel)+'</strong></div>';
     } catch {}
   }
   function wrapPublicProfile() {
@@ -252,7 +298,7 @@
         (d.resolution?'<div class="mp-dispute-resolution"><strong>Решение администратора</strong><p>'+esc(d.resolution)+'</p></div>':'')+
         (['resolved_buyer','resolved_seller','closed'].includes(d.status)?'<p class="mp-muted">Спор закрыт.</p>':'<form id="mpDisputeMessageForm" class="mp-dispute-reply"><textarea name="text" rows="2" maxlength="3000" placeholder="Сообщение по спору"></textarea><input type="file" name="files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple><button type="submit" class="btn btn-primary">Отправить</button></form>')+
         adminActions+'<details class="mp-dispute-history"><summary>История действий</summary>'+(d.events||[]).map(e=>'<p>'+new Date(e.createdAt).toLocaleString('ru-RU')+' · '+esc(e.eventType)+' · '+esc(e.fromStatus||'—')+' → '+esc(e.toStatus||'—')+'</p>').join('')+'</details>';
-      $$('.mp-dispute-item').forEach(x=>x.classList.toggle('is-active',x.dataset.mpDispute===id));
+      $$$('.mp-dispute-item').forEach(x=>x.classList.toggle('is-active',x.dataset.mpDispute===id));
     } catch(error){host.innerHTML='<p class="empty-state">'+esc(error.message||'Не удалось открыть спор.')+'</p>';}
   }
   async function openDisputeFromOrder(orderId) {
@@ -263,8 +309,9 @@
 
   function timelineButtons(order,stage,user) {
     const seller=Number(order.sellerId)===Number(user&&user.id),buyer=Number(order.buyerUserId)===Number(user&&user.id);
+    if(order.aiProduct)return '<span class="mp-muted">Выдача ИИ-файла проходит через подтверждение оплаты продавцом.</span>';
     let next='';
-    if(seller&&stage==='created')next='<button data-mp-step="accept" data-order="'+esc(order.id)+'">Принять заказ</button>';
+    if(seller&&stage==='created'&&['new','paid'].includes(order.status))next='<button data-mp-step="accept" data-order="'+esc(order.id)+'">Принять заказ</button>';
     else if(seller&&stage==='accepted')next='<button data-mp-step="waiting" data-order="'+esc(order.id)+'">Начать выполнение</button>';
     else if(seller&&stage==='waiting_item')next='<button data-mp-step="delivered" data-order="'+esc(order.id)+'">Передать товар</button>';
     else if(buyer&&stage==='buyer_review')next='<button data-mp-step="confirm" data-order="'+esc(order.id)+'">Подтвердить получение</button>';
@@ -283,9 +330,9 @@
     const user=await me();if(!user)return;
     try {const d=await api('/api/orders');ordersCache=d.orders||[];
       const mine=$('#myOrdersList');
-      if(mine){$$('tbody tr',mine).forEach(row=>{const orderId=$('code',row)?.textContent?.trim();const order=ordersCache.find(o=>o.id===orderId);if(order)addTimelineWidget(row,order,user);});}
+      if(mine){$$$('tbody tr',mine).forEach(row=>{const orderId=$('code',row)?.textContent?.trim();const order=ordersCache.find(o=>o.id===orderId);if(order)addTimelineWidget(row,order,user);});}
       const seller=$('#sellerOrdersList');
-      if(seller){$$('.seller-order',seller).forEach(card=>{const match=card.textContent.match(/Заказ\s+(ORD-[A-F0-9]+)/i);const order=match&&ordersCache.find(o=>o.id.toUpperCase()===match[1].toUpperCase());if(order)addTimelineWidget(card,order,user);});}
+      if(seller){$$('.seller-order',seller).forEach(card=>{const match=card.textContent.match(/Заказ\s+(ORD-[A-F0-9]+)/i);const order=match&&ordersCache.find(o=>o.id.toUpperCase()===match[1].toUpperCase());if(order&&!order.aiProduct)$$('[data-seller-order-complete]',card).forEach(button=>button.remove());if(order)addTimelineWidget(card,order,user);});}
     } catch {}
   }
   async function submitDisputeCreate() {
@@ -328,7 +375,7 @@
     return Array.from(new Set(reasons));
   }
   function renderFraudWarning(body) {
-    $$('.chat-message',body||document).forEach(message=>{
+    $$$('.chat-message',body||document).forEach(message=>{
       if($('.mp-chat-warning',message))return;
       const text=$('.chat-message-body',message)?.textContent||'';
       fraudWarningForText(text).then(reasons=>{
@@ -375,6 +422,7 @@
     },true);
     $('#mpCompareOpen')?.addEventListener('click',openCompare);
     $('#mpCompareClear')?.addEventListener('click',()=>{compareIds.clear();saveCompareState();decorateProductCards();});
+    $('#mpFavoritesList')?.addEventListener('click',e=>{const remove=e.target.closest('[data-mp-favorite-remove]');if(remove){toggleFavorite(Number(remove.dataset.mpFavoriteRemove));return;}const card=e.target.closest('[data-mp-favorite-product]');if(card&&typeof window.openProductModal==='function')window.openProductModal(Number(card.dataset.mpFavoriteProduct));});
     $('#productQuestions')?.addEventListener('submit',addQuestionsHandlers);
     $('#productModal')?.addEventListener('click',addQuestionsHandlers);
     $('#mpDisputeCreate')?.addEventListener('click',submitDisputeCreate);
@@ -386,7 +434,7 @@
     });
     $('#mpSellerAnalytics')?.addEventListener('click',()=>{});
     $('#mpPromoCreate')?.addEventListener('click',async()=>{
-      const b=$('#mpPromoCreate');b.disabled=true;try{await api('/api/seller/promo-codes',{method:'POST',body:JSON.stringify({code:$('#mpPromoCode').value,discountType:$('#mpPromoType').value,discountValue:Number($('#mpPromoValue').value),productId:$('#mpPromoProduct').value||null,expiresAt:$('#mpPromoExpires').value?new Date($('#mpPromoExpires').value).toISOString():null,maxUses:Number($('#mpPromoMaxUses').value||0)})});$('#mpPromoCode').value='';await loadSellerTools();toast('Промокод создан.','success');}catch(error){toast(error.message||'Не удалось создать промокод.','error');}finally{b.disabled=false;}
+      const b=$('#mpPromoCreate');b.disabled=true;try{await api('/api/seller/promo-codes',{method:'POST',body:JSON.stringify({code:$('#mpPromoCode').value,discountType:$('#mpPromoType').value,discountValue:Number($('#mpPromoValue').value),productId:$('#mpPromoProduct').value||null,startsAt:$('#mpPromoStarts').value?new Date($('#mpPromoStarts').value).toISOString():null,expiresAt:$('#mpPromoExpires').value?new Date($('#mpPromoExpires').value).toISOString():null,maxUses:Number($('#mpPromoMaxUses').value||0)})});$('#mpPromoCode').value='';await loadSellerTools();toast('Промокод создан.','success');}catch(error){toast(error.message||'Не удалось создать промокод.','error');}finally{b.disabled=false;}
     });
     $('#mpPromoList')?.addEventListener('click',async e=>{const b=e.target.closest('[data-mp-delete-promo]');if(!b)return;try{await api('/api/seller/promo-codes/'+Number(b.dataset.mpDeletePromo),{method:'DELETE',body:'{}'});loadSellerTools();}catch(error){toast(error.message,'error');}});
     $('#mpPromotionCreate')?.addEventListener('click',async()=>{
@@ -411,7 +459,7 @@
   }
 
   function init() {
-    bindEvents();wrapProductModal();wrapPublicProfile();wrapChatSend();
+    bindEvents();wrapProductModal();wrapPublicProfile();wrapChatSend();wrapCheckoutPromo();
     loadFavorites();loadSavedSearches();saveCompareState();
     const grid=$('#productsGrid');
     if(grid)new MutationObserver(()=>{if(!activeSearch)decorateProductCards();renderFraudWarning(document);}).observe(grid,{childList:true});
@@ -420,6 +468,7 @@
     const chat=$('#chatMessages');if(chat)new MutationObserver(()=>renderFraudWarning(chat)).observe(chat,{childList:true,subtree:true});
     window.addEventListener('focus',()=>{me(true).then(()=>{loadFavorites();});});
     window.setTimeout(()=>{if($('#page-account')?.classList.contains('active')){decorateOrders();}},800);
+    window.setTimeout(()=>runAdvancedSearch(true),900);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
