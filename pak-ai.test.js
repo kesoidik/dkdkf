@@ -308,7 +308,10 @@ test('polls asynchronous NVIDIA NIM requests until the chat completion is ready'
   assert.equal(result.answer, 'NVIDIA job completed.');
   assert.equal(result.provider, 'nvidia');
   assert.equal(calls.length, 3);
-  assert.match(calls[1].url, new RegExp('/v1/status/' + requestId + '
+  assert.ok(calls[1].url.endsWith('/v1/status/' + requestId));
+});
+
+test('extracts answers from both Cloudflare and OpenAI-compatible responses', () => {
   assert.equal(extractResponseText({ result: { response: 'Ответ Cloudflare' } }), 'Ответ Cloudflare');
   assert.equal(extractResponseText({ choices: [{ message: { content: 'Ответ Groq' } }] }), 'Ответ Groq');
   assert.equal(extractResponseText({ result: { choices: [{ message: { content: 'Ответ модели' } }] } }), 'Ответ модели');
