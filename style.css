@@ -3684,3 +3684,18 @@ select {
 .mp-checkout-promo>div{display:flex;gap:8px}.mp-checkout-promo input{flex:1;min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.055);color:var(--text-primary);color-scheme:dark}
 .mp-checkout-promo small{font-size:.72rem;color:var(--text-muted)}
 .mp-trust-mini{display:grid;gap:3px}
+
+/* Pak provider fallback typing indicator */
+.chat-message--typing {
+  opacity: .9;
+}
+.chat-message--typing .pak-thinking-dots {
+  display: inline-block;
+  margin-left: 5px;
+  letter-spacing: 2px;
+  animation: pakThinkingPulse 1s ease-in-out infinite;
+}
+@keyframes pakThinkingPulse {
+  0%, 100% { opacity: .3; }
+  50% { opacity: 1; }
+}
