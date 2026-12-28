@@ -80,6 +80,15 @@ test('channels create a discussion group and only publishers can post',async()=>
   assert.equal(published.status,201);
   const feed=await call('/api/communities/'+id+'/messages','GET',users.two);
   assert.equal(feed.payload.messages[0].body,'Official news');
+  const post=feed.payload.messages[0];
+  assert.ok(post.discussionTopicId,'channel publication must have its own discussion topic');
+  assert.equal(post.discussionCount,0);
+  const comment=await call('/api/communities/'+created.payload.community.discussionGroupId+'/messages','POST',users.two,{text:'Comment on this post',topicId:post.discussionTopicId});
+  assert.equal(comment.status,201);
+  const thread=await call('/api/communities/'+created.payload.community.discussionGroupId+'/messages?topicId='+post.discussionTopicId,'GET',users.owner);
+  assert.equal(thread.payload.messages[0].body,'Comment on this post');
+  const refreshed=await call('/api/communities/'+id+'/messages','GET',users.two);
+  assert.equal(refreshed.payload.messages[0].discussionCount,1);
 });
 
 test('polls store votes and expose per-user selection',async()=>{
