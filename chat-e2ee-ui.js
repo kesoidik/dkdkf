@@ -186,7 +186,7 @@
     const trusted = allPeerKeysTrusted(config);
     const status = String(config.e2eeStatus || 'off');
     const secureDescription = activeMode(status)
-      ? 'Содержимое новых текстовых сообщений шифруется в браузере до отправки. Сервер хранит шифротекст и метаданные диалога.'
+      ? 'Новые текстовые сообщения шифруются в браузере до отправки. Сервер хранит шифротекст и метаданные (участники, время, размер). Это первая версия без Double Ratchet и независимого аудита.'
       : 'Пока E2EE выключено, обычные сообщения и вложения хранятся на сервере. Включение произойдёт только после подготовки ключей и согласия обоих участников.';
     const requester = Number(config.e2eeRequestedBy || 0);
     const statusText = status === 'on' ? 'Включено'
@@ -221,11 +221,11 @@
       }
     }
     return '<section class="bm-chat-e2ee-panel" data-e2ee-chat="' + esc(chatId) + '">' +
-      '<div class="bm-e2ee-top"><div><strong>Сквозное шифрование (E2EE)</strong><span class="bm-e2ee-state">' + esc(statusText) + '</span></div><span class="bm-e2ee-lock">🔐</span></div>' +
+      '<div class="bm-e2ee-top"><div><strong>Сквозное шифрование (E2EE · тестовая версия)</strong><span class="bm-e2ee-state">' + esc(statusText) + '</span></div><span class="bm-e2ee-lock">🔐</span></div>' +
       '<p class="bm-e2ee-description">' + esc(secureDescription) + '</p>' +
       (config.e2eeIsParticipant && hasTwo ? '<div class="bm-e2ee-participants">' + participantRows(config) + '</div>' : '') +
       actions +
-      (activeMode(status) ? '<p class="bm-e2ee-warning">Новые текстовые сообщения шифруются до отправки. Новые файлы и голосовые пока запрещены, потому что серверный антивирус не может проверить зашифрованное содержимое. Старые сообщения и вложения остаются в истории без E2EE.</p>' : '') +
+      (activeMode(status) ? '<p class="bm-e2ee-warning">Тестовая версия: не используйте для сверхчувствительных данных до независимого аудита. Double Ratchet отсутствует. Новые файлы и голосовые отключены, старые сообщения и вложения остаются без E2EE.</p>' : '') +
       (status === 'off' && (typeof bmEscrowChatState !== 'undefined' && bmEscrowChatState.messages || []).some(m => m.encrypted) ? '<p class="bm-e2ee-hint">E2EE сейчас выключено, но в истории есть сообщения, зашифрованные ранее. Для чтения им по-прежнему нужен ключ восстановления.</p>' : '') +
       '</section>';
   }
