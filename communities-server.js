@@ -127,7 +127,8 @@ function createCommunitiesApi(options) {
     if(attachment&&method==='GET'){
       if(!auth(user,res))return true;const file=db.prepare('SELECT * FROM community_attachments WHERE id=?').get(attachment[1].toUpperCase());
       if(!file||!getMember(file.community_id,user.id)||banned(file.community_id,user.id))return sendJson(res,404,{error:'Вложение не найдено.'});
-      const disposition=/^(image\\/|video\\/|audio\\/)/.test(file.mime_type)?'inline':'attachment';
+      const mime=String(file.mime_type||'');
+      const disposition=(mime.startsWith('image/')||mime.startsWith('video/')||mime.startsWith('audio/'))?'inline':'attachment';
       res.writeHead(200,{'Content-Type':file.mime_type,'Content-Length':file.data.length,'Content-Disposition':`${disposition}; filename*=UTF-8''${encodeURIComponent(file.file_name)}`,'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
       res.end(file.data);return true;
     }
