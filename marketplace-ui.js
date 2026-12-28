@@ -214,7 +214,7 @@
     let p=productsCache.find(x=>Number(x.id)===Number(productId));
     if(!p){try{const d=await api('/api/products');p=(d.products||[]).find(x=>Number(x.id)===Number(productId));if(p)productsCache.push(p);}catch{}}
     if(!p||!(Number(p.price)>0))return;
-    const target=body.querySelector('#aiProductBuyBtn,#communitySellerContactBtn,#defaultBuyBtn,#starsBuyBtn,#premiumBuyBtn');
+    const target=body.querySelector('#aiProductBuyAgainBtn,#aiProductBuyBtn,#communitySellerContactBtn,#defaultBuyBtn,#starsBuyBtn,#premiumBuyBtn');
     if(!target)return;
     const box=document.createElement('div');box.id='mpCheckoutPromo';box.className='mp-checkout-promo';
     box.innerHTML='<label for="mpCheckoutPromoCode">Промокод продавца</label><div><input id="mpCheckoutPromoCode" maxlength="24" placeholder="Введите промокод"><button type="button" class="btn btn-outline" id="mpCheckPromo">Проверить</button></div><small id="mpPromoPreview">Скидка появится в сумме заказа.</small>';
