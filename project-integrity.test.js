@@ -518,8 +518,8 @@ test('Gitleaks false-positive allowlist is scoped to the non-secret marketplace 
   assert.ok(config.includes('useDefault = true'), 'all built-in Gitleaks rules must remain enabled');
   assert.ok(config.includes('targetRules = ["generic-api-key"]'), 'allowlist must affect only the exact false-positive rule');
   assert.ok(config.includes('condition = "AND"'), 'both the path and exact historical line must match');
-  assert.ok(config.includes('marketplace-ui\\\\.js'), 'allowlist must be limited to the marketplace UI file');
-  assert.ok(config.includes('comparisonKey') && config.includes('bm_marketplace_compare_v1'),
+  assert.ok(config.includes('marketplace-ui' + String.fromCharCode(92) + '.js'), 'allowlist must be limited to the marketplace UI file');
+  assert.ok(config.includes('comparisonKey' + String.fromCharCode(92) + 's*=') && config.includes('bm_marketplace_compare_v1'),
     'allowlist must match only the historic localStorage variable assignment');
   assert.ok(config.includes('regexTarget = "line"'), 'the exception must match the single source line, not broad secrets');
   assert.ok(!config.includes('disabledRules'), 'no secret-detection rule may be disabled');
