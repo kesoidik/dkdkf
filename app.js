@@ -39,6 +39,7 @@ let accountWishlists = [];
 let isAdmin = false;
 let editingId = null;
 let settings = { tonAddress: DEFAULT_TON_ADDRESS, contactLinks: [], depositWallets: [], marketLogoUrl: '' };
+let marketplaceCategories = [];
 function getTonAddress() { return settings.tonAddress || DEFAULT_TON_ADDRESS; }
 let orders = [];
 let activePaymentPoll = null;
@@ -265,6 +266,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     await loadProducts();
     await loadSettings();
+    await loadMarketplaceCategories();
     const auth = await apiRequest('/api/auth/me');
     currentUser = auth.user;
     isAdmin = isOwnerAccount(currentUser);
@@ -284,10 +286,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateCatalogServiceFilters();
   renderProducts();
   setupNavigation();
+  initGlobalPageBackButton();
   setupFilters();
   setupSearch();
   setupPublicProfiles();
   setupAdmin();
+  initAdminCategoryManager();
   loadSidebarAds();
   if (isAdmin) { loadAdminAds(); loadAdminFinance(); }
   setupAccount();
@@ -610,6 +614,119 @@ function populateCatalogServiceFilters() {
     return '<button type="button" class="filter-btn" data-brand="' + id + '" aria-pressed="false">' +
       '<span class="service-filter-icon">' + icon + '</span><span>' + escapeHtml(getProductServiceBrandLabel(id)) + '</span></button>';
   }).join('');
+}
+
+function renderMarketplaceCategoryControls() {
+  const strip = document.querySelector('#page-home .category-strip');
+  if (strip) marketplaceCategories.filter(category => category.showInStrip).forEach(category => {
+    const exists = Array.from(strip.querySelectorAll('[data-category]')).some(button => button.getAttribute('data-category') === category.id);
+    if (exists) return;
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'category-chip filter-btn';
+    button.dataset.category = category.id; button.dataset.generatedCategory = 'true';
+    button.setAttribute('aria-pressed', 'false'); button.textContent = category.label;
+    strip.appendChild(button);
+  });
+  ['productCategory','sellerProductCategory','mpCategory'].forEach(id => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    marketplaceCategories.forEach(category => {
+      if (Array.from(select.options).some(option => option.value === category.id)) return;
+      const option = document.createElement('option');
+      option.value = category.id; option.textContent = category.label; select.appendChild(option);
+    });
+  });
+  renderAdminCatalogCategories();
+}
+
+function renderAdminCatalogCategories() {
+  const host = document.getElementById('adminCatalogCategoriesList');
+  if (!host) return;
+  if (!marketplaceCategories.length) { host.textContent = 'Категории пока не загружены.'; return; }
+  host.innerHTML = marketplaceCategories.map(category =>
+    '<span class="glassline-category-item"><span>' + escapeHtml(category.icon || '📦') + ' ' + escapeHtml(category.label) +
+    '</span><small>' + (category.showInStrip ? 'На главной' : 'В формах') + '</small></span>'
+  ).join('');
+}
+
+function marketplaceCategorySlug(label) {
+  const transliteration = { а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'shch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya' };
+  return String(label || '').toLocaleLowerCase('ru-RU').split('')
+    .map(char => transliteration[char] ?? char).join('').normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+async function loadMarketplaceCategories() {
+  try {
+    const result = await apiRequest('/api/catalog/categories');
+    marketplaceCategories = Array.isArray(result.categories) ? result.categories : [];
+    renderMarketplaceCategoryControls();
+  } catch (error) {
+    console.warn('Не удалось загрузить категории каталога:', error);
+    marketplaceCategories = [];
+  }
+}
+
+async function addMarketplaceCategory() {
+  const input = document.getElementById('adminNewCategoryName');
+  const status = document.getElementById('adminCategoryStatus');
+  const button = document.getElementById('adminAddCategoryBtn');
+  const label = String(input?.value || '').trim().replace(/\\s+/g, ' ');
+  if (!label || label.length > 32) {
+    if (status) status.textContent = 'Укажите название категории длиной от 1 до 32 символов.';
+    input?.focus(); return;
+  }
+  if (marketplaceCategories.some(category => category.label.toLocaleLowerCase('ru-RU') === label.toLocaleLowerCase('ru-RU'))) {
+    if (status) status.textContent = 'Такая категория уже существует.';
+    return;
+  }
+  let id = marketplaceCategorySlug(label);
+  if (!/^[a-z][a-z0-9_-]{1,39}$/.test(id)) id = 'category-' + (marketplaceCategories.length + 1);
+  const baseId = id; let suffix = 2;
+  while (marketplaceCategories.some(category => category.id === id)) id = baseId.slice(0, 36) + '-' + suffix++;
+  const next = [...marketplaceCategories, { id, label, icon: '📦', showInStrip: true }];
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Сохраняем категорию…';
+  try {
+    const result = await apiRequest('/api/admin/catalog/categories', { method: 'PUT', body: JSON.stringify({ categories: next }) });
+    marketplaceCategories = Array.isArray(result.categories) ? result.categories : next;
+    renderMarketplaceCategoryControls();
+    if (input) input.value = '';
+    if (status) status.textContent = 'Категория «' + label + '» сохранена и добавлена в каталог.';
+    showToast('Категория добавлена.', 'success');
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Не удалось сохранить категорию.';
+    showToast(error.message || 'Не удалось сохранить категорию.', 'error');
+  } finally { if (button) button.disabled = false; }
+}
+
+function initAdminCategoryManager() {
+  const button = document.getElementById('adminAddCategoryBtn');
+  const input = document.getElementById('adminNewCategoryName');
+  if (!button || button.dataset.bound === 'true') return;
+  button.dataset.bound = 'true';
+  button.addEventListener('click', addMarketplaceCategory);
+  input?.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); addMarketplaceCategory(); }
+  });
+  renderAdminCatalogCategories();
+}
+
+function syncGlobalPageBackButton() {
+  const currentPage = document.querySelector('.page.active');
+  const bar = document.getElementById('globalPageBackBar');
+  if (bar) bar.hidden = !currentPage || currentPage.id === 'page-home';
+}
+
+function initGlobalPageBackButton() {
+  const button = document.getElementById('globalPageBackButton');
+  if (!button || button.dataset.bound === 'true') return;
+  button.dataset.bound = 'true';
+  button.addEventListener('click', () => navigateTo('home'));
+  const observer = new MutationObserver(syncGlobalPageBackButton);
+  document.querySelectorAll('.page').forEach(section => observer.observe(section, { attributes: true, attributeFilter: ['class'] }));
+  syncGlobalPageBackButton();
 }
 
 function getProductServiceBrand(product) {
@@ -992,83 +1109,38 @@ let glasslineRailSequence = 0;
 
 function renderGlasslineRightRail() {
   const dealsHost = document.getElementById('glasslineNewDealsList');
-  const sellersHost = document.getElementById('glasslineTrustedSellersList');
-  if (!dealsHost && !sellersHost) return;
+  if (!dealsHost) return;
   const active = (Array.isArray(products) ? products : []).filter(product => product && product.active);
-  const signature = active.map(product => [
-    Number(product.id) || 0,
-    Number(product.sellerId) || 0,
-    String(product.updatedAt || product.createdAt || '')
-  ].join(':')).sort().join('|');
+  const signature = active.map(product => [Number(product.id) || 0, String(product.updatedAt || product.createdAt || '')].join(':')).sort().join('|');
   if (signature === glasslineRailKey) return;
   glasslineRailKey = signature;
-  const sequence = ++glasslineRailSequence;
-
   const timestamp = product => {
     const raw = product && (product.createdAt || product.updatedAt || product.created_at);
-    if (typeof raw === 'number' || /^\d+$/.test(String(raw || ''))) return Number(raw) || 0;
+    if (typeof raw === 'number' || /^\\d+$/.test(String(raw || ''))) return Number(raw) || 0;
     const parsed = Date.parse(String(raw || ''));
     return Number.isFinite(parsed) ? parsed : 0;
   };
   const latest = active.slice().sort((a, b) => timestamp(b) - timestamp(a) || Number(b.id) - Number(a.id)).slice(0, 3);
-  if (dealsHost) {
-    dealsHost.innerHTML = latest.length ? latest.map(product => {
-      const title = product.serviceTitle || product.title || 'Объявление';
-      const price = getMarketplaceCardPriceMarkup(product);
-      return '<button type="button" class="deal-item" data-card-open="' + Number(product.id) + '">' +
-        '<span class="deal-symbol">' + escapeHtml(getCategoryEmoji(product.category)) + '</span>' +
-        '<span class="deal-text"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(getCategoryName(product.category)) + ' · #' + Number(product.id) + '</span></span>' +
-        '<strong class="deal-price">' + price + '</strong></button>';
-    }).join('') : '<p class="rail-empty">Пока нет активных объявлений.</p>';
-  }
-
-  if (!sellersHost) return;
-  const sellersById = new Map();
-  active.forEach(product => {
-    const id = Number(product.sellerId) || 0;
-    if (!id || sellersById.has(id)) return;
-    sellersById.set(id, {
-      id,
-      name: String(product.sellerLabel || product.sellerName || ('Продавец #' + id))
-    });
-  });
-  const sellers = Array.from(sellersById.values());
-  if (!sellers.length) {
-    sellersHost.innerHTML = '<p class="rail-empty">Пока нет данных о продавцах.</p>';
-    return;
-  }
-  const ids = sellers.map(seller => seller.id).slice(0, 40);
-  apiRequest('/api/marketplace/trust?ids=' + ids.join(',')).then(result => {
-    if (sequence !== glasslineRailSequence) return;
-    const trust = result && result.trust && typeof result.trust === 'object' ? result.trust : {};
-    const ranked = sellers.map(seller => ({ ...seller, stats: trust[seller.id] || {} }))
-      .sort((a, b) => (Number(b.stats.salesCount) || 0) - (Number(a.stats.salesCount) || 0) ||
-        (Number(b.stats.averageRating) || 0) - (Number(a.stats.averageRating) || 0))
-      .slice(0, 3);
-    sellersHost.innerHTML = ranked.map(seller => {
-      const initials = escapeHtml(seller.name.trim().slice(0, 2).toUpperCase() || 'PM');
-      const rating = Number(seller.stats.averageRating);
-      const score = Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : '—';
-      const sales = Number(seller.stats.salesCount) || 0;
-      const verified = seller.stats.verificationLabel ? ' · ' + escapeHtml(seller.stats.verificationLabel) : '';
-      return '<a class="seller-item" href="#" data-open-public-profile="' + seller.id + '">' +
-        '<span class="seller-avatar">' + initials + '</span><span class="seller-detail"><b>' + escapeHtml(seller.name) +
-        '</b><span>' + sales + ' продаж' + verified + '</span></span><strong class="seller-score">★ ' + score + '</strong></a>';
-    }).join('');
-  }).catch(() => {
-    if (sequence !== glasslineRailSequence) return;
-    sellersHost.innerHTML = '<p class="rail-empty">Не удалось загрузить рейтинг продавцов.</p>';
-  });
+  dealsHost.innerHTML = latest.length ? latest.map(product => {
+    const title = product.serviceTitle || product.title || 'Объявление';
+    const price = getMarketplaceCardPriceMarkup(product);
+    return '<button type="button" class="deal-item" data-card-open="' + Number(product.id) + '">' +
+      '<span class="deal-symbol">' + escapeHtml(getCategoryEmoji(product.category)) + '</span>' +
+      '<span class="deal-text"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(getCategoryName(product.category)) + ' · #' + Number(product.id) + '</span></span>' +
+      '<strong class="deal-price">' + price + '</strong></button>';
+  }).join('') : '<p class="rail-empty">Пока нет активных объявлений.</p>';
 }
 
 function getCategoryName(cat) {
   const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты', subscriptions: 'Подписки', finance: 'Банки и финансы' };
-  return map[cat] || cat;
+  const custom = marketplaceCategories.find(category => category.id === cat);
+  return custom?.label || map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
   const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖', subscriptions: '◉', finance: '₽' };
-  return map[cat] || '📦';
+  const custom = marketplaceCategories.find(category => category.id === cat);
+  return custom?.icon || map[cat] || '📦';
 }
 
 function formatPrice(n) {
@@ -1353,6 +1425,7 @@ function navigateTo(page) {
   });
   if (page === 'admin') checkAdminAuth();
   if (page === 'account') refreshAccountUI();
+  syncGlobalPageBackButton();
 }
 
 async function requestAccountPasswordReset() {
@@ -5255,12 +5328,14 @@ window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDepos
 
 function getCategoryName(cat) {
   const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты', subscriptions: 'Подписки', finance: 'Банки и финансы' };
-  return map[cat] || cat;
+  const custom = marketplaceCategories.find(category => category.id === cat);
+  return custom?.label || map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
   const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖', subscriptions: '◉', finance: '₽' };
-  return map[cat] || '📦';
+  const custom = marketplaceCategories.find(category => category.id === cat);
+  return custom?.icon || map[cat] || '📦';
 }
 
 function formatPrice(n) {
@@ -5508,24 +5583,15 @@ function setupFilters() {
 
 function setupSearch() {
   const input = document.getElementById('searchInput');
+  if (!input || input.dataset.productsOnlyBound === 'true') return;
+  input.dataset.productsOnlyBound = 'true';
   let timeout;
-  document.querySelectorAll('[data-search-mode]').forEach(button => {
-    button.addEventListener('click', () => setCatalogSearchMode(button.getAttribute('data-search-mode')));
-  });
-  if (!input) return;
   input.addEventListener('input', () => {
     clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      if (catalogSearchMode === 'profiles') {
-        profileSearchQuery = input.value.trim();
-        loadPublicProfileSearch(profileSearchQuery);
-      } else {
-        searchQuery = input.value.trim();
-        renderProducts();
-      }
-    }, 250);
+    timeout = setTimeout(() => { searchQuery = input.value.trim(); renderProducts(); }, 250);
   });
 }
+
 function formatPublicProfileDate(value) {
   const date = new Date(Number(value) || 0);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
