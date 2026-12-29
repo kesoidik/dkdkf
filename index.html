@@ -23,9 +23,9 @@
       <span class="brand-name">PAK MARKET</span>
     </a>
     <div class="search-wrap">
-      <label class="search-box" aria-label="Поиск товаров, услуг и продавцов">
+      <label class="search-box" aria-label="Поиск товаров и услуг">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <input id="searchInput" type="search" placeholder="Найти что угодно: товар, услугу или продавца…" autocomplete="off" aria-label="Поиск">
+        <input id="searchInput" type="search" placeholder="Поиск товаров и сервисов..." autocomplete="off" aria-label="Поиск">
         <span class="search-hint">Введите запрос</span>
       </label>
     </div>
@@ -56,6 +56,7 @@
 </header>
 
 <main id="mainContent" class="main" tabindex="-1">
+  <div class="shell page-backbar" id="globalPageBackBar" hidden><button type="button" class="btn btn-outline page-back-button" id="globalPageBackButton">← Назад</button></div>
   <section id="page-home" class="page active">
     <div class="shell">
       <nav class="category-strip" aria-label="Категории каталога">
@@ -66,6 +67,7 @@
         <button type="button" class="category-chip filter-btn" data-category="services" aria-pressed="false">Услуги</button>
         <button type="button" class="category-chip filter-btn" data-category="telegram" aria-pressed="false">Telegram</button>
         <button type="button" class="category-chip filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
+        <button type="button" class="category-chip filter-btn" data-category="other" aria-pressed="false">Другое</button>
       </nav>
 
       <div class="content-grid">
@@ -112,10 +114,6 @@
         </aside>
 
         <section class="main-column" aria-label="Каталог объявлений">
-          <div class="catalog-mode-switch" id="catalogSearchModeSwitch" role="group" aria-label="Искать товары или продавцов">
-            <button type="button" class="catalog-search-mode-button active" data-search-mode="products" aria-pressed="true">Товары</button>
-            <button type="button" class="catalog-search-mode-button" data-search-mode="profiles" aria-pressed="false">Продавцы</button>
-          </div>
           <div class="service-filters filters" id="serviceFilters" aria-label="Сервисы"></div>
 
           <section class="promo-banner" id="pakMainAdBanner" aria-label="Рекламные объявления" aria-live="polite">
@@ -131,7 +129,6 @@
             <button type="button" class="btn btn-outline" id="mpCompareClear">Очистить</button>
           </div>
           <div class="product-grid products-grid" id="productsGrid"></div>
-          <div class="profile-search-grid" id="profileSearchResults" hidden></div>
           <div class="empty-state glassline-empty-state" id="emptyState" style="display:none;"><p>Товаров пока нет.</p></div>
         </section>
 
@@ -139,10 +136,6 @@
           <section class="rail-card">
             <div class="rail-heading"><b>Новые предложения</b><span class="rail-caption">СВЕЖЕЕ</span></div>
             <div id="glasslineNewDealsList" class="glassline-rail-list"><p class="rail-empty">Загружаем объявления…</p></div>
-          </section>
-          <section class="rail-card">
-            <div class="rail-heading"><b>Надёжные продавцы</b><span class="rail-caption">РЕЙТИНГ</span></div>
-            <div id="glasslineTrustedSellersList" class="glassline-rail-list"><p class="rail-empty">Загружаем продавцов…</p></div>
           </section>
           <section class="glass-seal">
             <span class="seal-icon" aria-hidden="true">✓</span>
@@ -637,6 +630,25 @@
                 <div id="marketLogoStatus" class="form-hint" role="status">Используется стандартный знак Pak Market.</div>
               </div>
             </div>
+          </section>
+
+          <section class="admin-settings glass glassline-admin-categories" id="marketplaceCategoriesPanel" aria-labelledby="marketplaceCategoriesHeading">
+            <div class="admin-ads-heading">
+              <div>
+                <h3 id="marketplaceCategoriesHeading" style="margin:0 0 6px;">Категории товаров</h3>
+                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Добавляйте категории для объявлений. Новые категории появятся в каталоге и формах создания товаров.</p>
+              </div>
+              <span class="glassline-admin-badge">КАТАЛОГ</span>
+            </div>
+            <div class="glassline-category-create">
+              <label class="form-group" for="adminNewCategoryName">
+                <span>Название новой категории</span>
+                <input id="adminNewCategoryName" type="text" maxlength="32" autocomplete="off" placeholder="Например, Музыка и аудио">
+              </label>
+              <button type="button" class="btn btn-primary" id="adminAddCategoryBtn">Добавить категорию</button>
+            </div>
+            <div id="adminCatalogCategoriesList" class="glassline-category-list" aria-live="polite"></div>
+            <div id="adminCategoryStatus" class="form-hint" role="status">Категории сохраняются на сервере и доступны всем посетителям.</div>
           </section>
 
           <section class="admin-settings glass" id="adminFinancePanel" style="margin:20px 0;padding:18px 20px;">
