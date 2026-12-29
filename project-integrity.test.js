@@ -614,7 +614,10 @@ test('production Glassline catalog uses live ads, aliases and the rotating banne
   assert.ok(!html.includes('id="globalPageBackBar"') && !html.includes('id="globalPageBackButton"') &&
     !app.includes('syncGlobalPageBackButton') && !css.includes('.page-backbar'),
     'inner pages must not render the empty translucent strip below the header');
-  assert.ok(!html.includes('id="chatNav"'), 'chat navigation must not occupy the header beside/below the search');
+  assert.ok(html.includes('id="chatNav"') && html.includes('data-page="chats"') &&
+    html.indexOf('id="chatNav"') < html.indexOf('id="communitiesNav"') &&
+    html.includes('>Чаты</span>') && html.includes('id="page-chats"'),
+    'chat navigation must be restored immediately left of communities without removing the chats page');
   assert.ok(html.includes('id="marketplaceCategoriesPanel"') && html.includes('id="adminAddCategoryBtn"'),
     'admin must expose product category management');
   assert.ok(html.includes('data-category="other"') && html.includes('>Другое</button>'),
