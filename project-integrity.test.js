@@ -412,7 +412,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.equal(inlineScripts.length, 0, file + ' must not contain inline scripts');
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
-  assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
+  assert.ok(html.includes('theme.js?v=20261229-pak-glassline-v1'));
   assert.ok(html.includes('app.js?v=20261229-pak-glassline-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
