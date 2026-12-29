@@ -3,20 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Berserk Market — Маркетплейс</title>
+  <title>Pak Market — всё на одной площадке</title>
   <link rel="stylesheet" href="style.css?v=20261229-marketplace-visual-refresh-v1">
   <link rel="stylesheet" href="/info.css?v=20261224-public-info-footer-v1">
+  <link rel="stylesheet" href="pak-glassline.css?v=20261229-pak-glassline-v2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
   <a class="skip-link" href="#mainContent">Перейти к основному содержимому</a>
   <!-- Left navigation rail -->
   <header class="header" aria-label="Основная навигация">
     <div class="container header-inner">
-      <div class="logo" aria-label="Berserk Market">
-        <span class="logo-icon" aria-hidden="true">⚔</span>
-        <span class="logo-text">BERSERK<span>MARKET</span></span>
+      <div class="logo" aria-label="Pak Market">
+        <span class="logo-icon market-logo-mark" aria-hidden="true">
+          <img data-market-logo alt="" hidden>
+          <span data-market-logo-fallback>P</span>
+        </span>
+        <span class="logo-text">PAK MARKET</span>
       </div>
       <nav class="nav" aria-label="Разделы сайта">
         <a href="#" class="nav-link active" data-page="home"><span class="nav-link-icon" aria-hidden="true">▦</span><span>Каталог</span></a>
@@ -25,6 +29,12 @@
         <a href="#" class="nav-link" data-page="chats" id="chatNav" hidden><span class="nav-link-icon" aria-hidden="true">✉</span><span class="nav-link-label">Чаты</span><span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></a>
         <a href="#" class="nav-link" data-page="communities" id="communitiesNav" hidden><span class="nav-link-icon" aria-hidden="true">◈</span><span class="nav-link-label">Сообщества</span></a>
       </nav>
+      <div class="catalog-toolbar glassline-header-search">
+        <div class="search-box">
+          <input type="text" id="searchInput" placeholder="Найти товары, услуги и продавцов..." aria-label="Поиск товаров и сервисов">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+        </div>
+      </div>
       <section class="sidebar-ads-block sidebar-ads-left" aria-label="Рекламные предложения">
         <div class="sidebar-ads-heading">РЕКЛАМА</div>
         <div class="sidebar-ads-list" id="leftAdsList">
@@ -41,61 +51,44 @@
     </div>
   </header>
 
-  <!-- Right information rail -->
-  <aside class="market-right-sidebar" aria-label="Информация и связь">
-    <section class="right-sidebar-section right-sidebar-intro">
-      <span class="right-sidebar-eyebrow">DIGITAL MARKETPLACE</span>
-      <h2>Цифровые товары</h2>
-      <p>Аккаунты, игры, подписки и цифровые продукты в одном каталоге.</p>
-    </section>
-    <section class="right-sidebar-section">
-      <span class="right-sidebar-eyebrow">ПОМОЩЬ</span>
-      <a href="#" id="contactLinksNav" class="right-panel-link">
-        <span>Связаться с нами</span><span aria-hidden="true">↗</span>
-      </a>
-    </section>
-    <section class="right-sidebar-section sidebar-ads-block sidebar-ads-right" aria-label="Рекламные предложения">
-      <span class="right-sidebar-eyebrow">РЕКЛАМА</span>
-      <div class="sidebar-ads-list" id="rightAdsList">
-        <div class="sidebar-ad-empty">Свободное место для рекламы</div>
-      </div>
-    </section>
-  </aside>
-
   <!-- Main Content -->
   <main id="mainContent" class="main" tabindex="-1">
     <!-- HOME / CATALOG -->
     <section id="page-home" class="page active">
       <div class="container">
-        <div class="catalog-toolbar">
-          <div class="search-box">
-            <input type="text" id="searchInput" placeholder="Поиск товаров и сервисов..." aria-label="Поиск товаров и сервисов">
-            <span class="search-icon" aria-hidden="true">⌕</span>
-          </div>
-        </div>
         <div class="catalog-search-mode" id="catalogSearchModeSwitch" role="group" aria-label="Область поиска">
           <button type="button" class="catalog-search-mode-button active" data-search-mode="products" aria-pressed="true">Товары</button>
           <button type="button" class="catalog-search-mode-button" data-search-mode="profiles" aria-pressed="false">Продавцы</button>
         </div>
-        <div class="hero">
-          <h1>Каталог</h1>
-          <p>Цифровые товары и услуги</p>
+        <div class="hero glassline-welcome">
+          <span class="glassline-eyebrow">PAK MARKET · ВСЁ НА ОДНОЙ ПЛОЩАДКЕ</span>
+          <h1>Находи своё. <span>Покупай уверенно.</span></h1>
+          <p>Физические товары, цифровые продукты и услуги от независимых продавцов России и СНГ.</p>
         </div>
 
+        <div class="glassline-grid">
+          <aside class="glassline-filter-panel" aria-label="Фильтры каталога">
         <div class="filters">
           <button type="button" class="filter-btn active" data-category="all" aria-pressed="true">Все</button>
-          <button type="button" class="filter-btn" data-category="ai" aria-pressed="false">ИИ-продукты</button>
-          <button type="button" class="filter-btn" data-category="games" aria-pressed="false">Игры</button>
-          <button type="button" class="filter-btn" data-category="accounts" aria-pressed="false">Аккаунты</button>
-          <button type="button" class="filter-btn" data-category="keys" aria-pressed="false">Ключи</button>
-          <button type="button" class="filter-btn" data-category="other" aria-pressed="false">Другое</button>
-          <button type="button" class="filter-btn" data-brand="telegram" aria-pressed="false">Telegram</button>
-          <button type="button" class="filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
+          <button type="button" class="filter-btn" data-category="electronics">Электроника</button>
+          <button type="button" class="filter-btn" data-category="fashion">Одежда</button>
+          <button type="button" class="filter-btn" data-category="home">Дом и сад</button>
+          <button type="button" class="filter-btn" data-category="sport">Спорт</button>
+          <button type="button" class="filter-btn" data-category="auto">Авто</button>
+          <button type="button" class="filter-btn" data-category="beauty">Красота</button>
+          <button type="button" class="filter-btn" data-category="books">Книги</button>
+          <button type="button" class="filter-btn" data-category="hobby">Хобби</button>
+          <button type="button" class="filter-btn" data-category="services">Услуги</button>
+          <button type="button" class="filter-btn" data-category="games">Игры</button>
+          <button type="button" class="filter-btn" data-category="accounts">Аккаунты</button>
+          <button type="button" class="filter-btn" data-category="keys">Ключи</button>
+          <button type="button" class="filter-btn" data-category="telegram">Telegram</button>
+          <button type="button" class="filter-btn" data-category="crypto">Крипто</button>
+          <button type="button" class="filter-btn" data-category="ai">ИИ-продукты</button>
+          <button type="button" class="filter-btn" data-category="other">Другое</button>
         </div>
-        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам">
-          <span class="service-filter-label">Сервисы:</span>
-        </div>
-        <p class="filter-help">Можно сочетать несколько фильтров: например, «Аккаунты» + «Telegram».</p>
+        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам"><span class="service-filter-label">Бренды и сервисы:</span></div>
+        <p class="filter-help">Выбирайте категорию и сочетайте её с продавцами, сервисами и фильтрами цены.</p>
         <div class="ai-tariff-filters" id="aiTariffFilters" hidden>
           <span class="ai-tariff-filter-label">Тариф:</span>
           <button type="button" class="ai-tariff-filter active" data-ai-tier="all">Все</button>
@@ -103,7 +96,6 @@
           <button type="button" class="ai-tariff-filter" data-ai-tier="PRO">PRO</button>
           <button type="button" class="ai-tariff-filter" data-ai-tier="MAX">MAX</button>
         </div>
-
         <section id="mpAdvancedSearch" class="mp-advanced-search" aria-label="Расширенный поиск">
           <div class="mp-advanced-search-heading"><strong>Уточнить поиск</strong><span>Фильтры, сортировка и сохранённые запросы</span></div>
           <div class="mp-filter-grid">
@@ -111,21 +103,47 @@
             <label>Цена до, ₽<input id="mpMaxPrice" type="number" min="0" step="0.01" placeholder="Без ограничения"></label>
             <label>Рейтинг продавца<input id="mpMinRating" type="number" min="0" max="5" step="0.1" placeholder="Любой"></label>
             <label>Продаж от<input id="mpMinSales" type="number" min="0" step="1" placeholder="Любое число"></label>
-            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
+            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="electronics">Электроника</option><option value="fashion">Одежда</option><option value="home">Дом и сад</option><option value="sport">Спорт</option><option value="auto">Авто</option><option value="beauty">Красота</option><option value="books">Книги</option><option value="hobby">Хобби</option><option value="services">Услуги</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
             <label>Сортировка<select id="mpSort"><option value="newest">Сначала новые</option><option value="popular">Популярные</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>
             <label>Тариф ИИ<select id="mpTariff"><option value="">Любой тариф</option><option value="FREE">FREE</option><option value="PRO">PRO</option><option value="MAX">MAX</option></select></label>
           </div>
           <div class="mp-search-actions"><button type="button" class="btn btn-primary" id="mpApplyFilters">Применить фильтры</button><button type="button" class="btn btn-outline" id="mpResetFilters">Сбросить</button><button type="button" class="btn btn-outline" id="mpSaveSearch">Сохранить поиск</button><span id="mpSearchStatus" role="status"></span></div>
           <div id="mpSavedSearches" class="mp-saved-searches"></div>
         </section>
+          </aside>
+          <section class="glassline-main-column" aria-label="Каталог объявлений">
+            <div class="glassline-promo-banner">
+              <div><span>БОЛЬШОЙ ВЫБОР · ОДНА ПЛОЩАДКА</span><strong>От повседневных вещей до цифровых решений</strong><small>Сравнивай предложения, изучай продавцов и задавай вопросы прямо в чате.</small></div>
+              <span class="glassline-promo-orb" aria-hidden="true">P</span>
+            </div>
         <div id="mpCompareBar" class="mp-compare-bar" hidden><span id="mpCompareCount">Выбрано 0 товаров</span><button type="button" class="btn btn-primary" id="mpCompareOpen">Сравнить</button><button type="button" class="btn btn-outline" id="mpCompareClear">Очистить</button></div>
         <div class="products-grid" id="productsGrid">
           <!-- Products injected by JS -->
         </div>
         <div class="profile-search-grid" id="profileSearchResults" hidden></div>
 
-        <div class="empty-state" id="emptyState" style="display:none;">
+        <div class="empty-state glassline-empty-state" id="emptyState" style="display:none;">
           <p>Товаров пока нет.</p>
+        </div>
+          </section>
+          <aside class="glassline-right-rail" aria-label="Преимущества и полезные разделы">
+            <section class="glassline-rail-card glassline-seal-card">
+              <span class="glassline-seal-icon" aria-hidden="true">✓</span>
+              <strong>Pak Glass Seal</strong>
+              <p>Профили продавцов, рейтинги, отзывы и переписка собраны рядом с каждым объявлением.</p>
+              <a href="#" data-page="account">Мой аккаунт <span aria-hidden="true">↗</span></a>
+            </section>
+            <section class="glassline-rail-card">
+              <div class="glassline-rail-heading"><strong>Покупателям</strong></div>
+              <a class="glassline-rail-link" href="/faq">Частые вопросы <span>↗</span></a>
+              <a class="glassline-rail-link" href="/seller-rules">Правила площадки <span>↗</span></a>
+              <a class="glassline-rail-link" href="#" id="contactLinksNav">Связаться с нами <span>↗</span></a>
+            </section>
+            <section class="glassline-rail-card sidebar-ads-block sidebar-ads-right" aria-label="Рекламные предложения">
+              <div class="glassline-rail-heading"><strong>Реклама</strong><span>ПАРТНЁРЫ</span></div>
+              <div class="sidebar-ads-list" id="rightAdsList"><div class="sidebar-ad-empty">Свободное место для рекламы</div></div>
+            </section>
+          </aside>
         </div>
       </div>
     </section>
@@ -484,7 +502,15 @@
                       <div class="form-group" id="sellerProductPriceTonGroup"><label for="sellerProductPriceTon" id="sellerProductPriceTonLabel">Цена для эскроу (TON)</label><input id="sellerProductPriceTon" type="number" min="0" max="1000000000" step="0.01" placeholder="Например, 2.50"><p class="form-hint">Укажите сумму нативной монетой TON, которую покупатель отправит на адрес владельца. Без этой цены эскроу для объявления недоступен.</p></div>
                     </div>
                     <div class="form-row">
-                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="ai">ИИ-продукты</option><option value="other">Другое</option></select></div>
+                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="electronics">Электроника</option>
+<option value="fashion">Одежда и аксессуары</option>
+<option value="home">Дом и сад</option>
+<option value="sport">Спорт и отдых</option>
+<option value="auto">Авто и мото</option>
+<option value="beauty">Красота и здоровье</option>
+<option value="books">Книги и образование</option>
+<option value="hobby">Хобби и коллекционирование</option>
+<option value="services">Услуги</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="ai">ИИ-продукты</option><option value="other">Другое</option></select></div>
                       <div class="form-group"><label for="sellerProductActive">Публикация</label><select id="sellerProductActive"><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></div>
                     </div>
                     <div id="sellerTelegramSpecialFields" class="ai-product-form-fields" hidden>
@@ -531,7 +557,7 @@
                   <div class="seller-panel-toolbar"><div><strong>Заявки покупателей</strong><p class="seller-help">Контакты покупателей по вашим объявлениям.</p></div><button type="button" id="sellerOrdersRefreshBtn" class="btn btn-outline">Обновить</button></div>
                   <div id="sellerOrdersList" class="seller-orders-list"><p class="empty-state">Новых заявок пока нет.</p></div>
                 </div>
-                <p class="seller-help">Для товаров сторонних продавцов оплата и доставка согласуются напрямую с продавцом. Общий кошелёк Berserk Market к таким объявлениям не относится.</p>
+                <p class="seller-help">Для товаров сторонних продавцов оплата и доставка согласуются напрямую с продавцом. Общий кошелёк Pak Market к таким объявлениям не относится.</p>
               </section>
               <section id="accountOrdersPanel" class="account-tab-panel" data-account-panel="orders" hidden><h3 style="margin:24px 0 12px;">Мои заказы</h3>
           <div id="myOrdersList"><p class="empty-state">Заказов пока нет.</p></div>
@@ -541,7 +567,7 @@
                 <div class="account-panel-heading"><h3>Личный кабинет продавца</h3><p>Статистика, продвижение, промокоды и пакетное управление объявлениями.</p></div>
                 <div id="mpSellerAnalytics" class="mp-analytics-grid"><p class="empty-state">Загрузка аналитики продавца…</p></div>
                 <section class="mp-seller-tool-section"><h4>Продвижение объявлений</h4><p>Платное продвижение помечается отдельно и не меняет рейтинг или показатели надёжности продавца.</p><div class="mp-tool-form"><label>Объявление<select id="mpPromotionProduct"></select></label><label>Формат<select id="mpPromotionKind"><option value="boost">Поднять в каталоге</option><option value="highlight">Выделить</option><option value="recommendation">Блок рекомендаций</option></select></label><label>Срок<select id="mpPromotionDays"><option value="3">3 дня</option><option value="7">7 дней</option></select></label><button type="button" class="btn btn-primary" id="mpPromotionCreate">Оплатить с баланса</button></div><div id="mpPromotionList" class="mp-list"></div></section>
-                <section class="mp-seller-tool-section"><h4>Промокоды</h4><div class="mp-tool-form"><label>Код<input id="mpPromoCode" maxlength="24" placeholder="BERSERK10"></label><label>Тип скидки<select id="mpPromoType"><option value="percent">Процент</option><option value="fixed">Фиксированная сумма ₽</option></select></label><label>Размер скидки<input id="mpPromoValue" type="number" min="0.01" step="0.01" placeholder="10"></label><label>Объявление<select id="mpPromoProduct"><option value="">Все мои объявления</option></select></label><label>Действует до<input id="mpPromoExpires" type="datetime-local"></label><label>Лимит использований<input id="mpPromoMaxUses" type="number" min="0" step="1" placeholder="0 — без лимита"></label><button type="button" class="btn btn-primary" id="mpPromoCreate">Создать промокод</button></div><div id="mpPromoList" class="mp-list"></div></section>
+                <section class="mp-seller-tool-section"><h4>Промокоды</h4><div class="mp-tool-form"><label>Код<input id="mpPromoCode" maxlength="24" placeholder="PAK10"></label><label>Тип скидки<select id="mpPromoType"><option value="percent">Процент</option><option value="fixed">Фиксированная сумма ₽</option></select></label><label>Размер скидки<input id="mpPromoValue" type="number" min="0.01" step="0.01" placeholder="10"></label><label>Объявление<select id="mpPromoProduct"><option value="">Все мои объявления</option></select></label><label>Действует до<input id="mpPromoExpires" type="datetime-local"></label><label>Лимит использований<input id="mpPromoMaxUses" type="number" min="0" step="1" placeholder="0 — без лимита"></label><button type="button" class="btn btn-primary" id="mpPromoCreate">Создать промокод</button></div><div id="mpPromoList" class="mp-list"></div></section>
                 <section class="mp-seller-tool-section"><h4>Пакетное управление объявлениями</h4><p>Выберите объявления и измените цену, описание или статус сразу для всех.</p><div id="mpBulkProducts" class="mp-bulk-products"></div><div class="mp-tool-form"><label>Новая цена, ₽<input id="mpBulkPrice" type="number" min="0" step="0.01" placeholder="Не менять"></label><label>Новое описание<textarea id="mpBulkDescription" rows="2" placeholder="Оставьте пустым, чтобы не менять"></textarea></label><label>Статус<select id="mpBulkActive"><option value="">Не менять</option><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></label><button type="button" class="btn btn-primary" id="mpBulkApply">Применить к выбранным</button></div></section>
               </section>
               <section id="accountDisputesPanel" class="account-tab-panel" data-account-panel="disputes" hidden>
@@ -588,12 +614,27 @@
             </div>
           </div>
 
+          <section class="admin-settings glass glassline-admin-branding" id="adminBrandingPanel" aria-labelledby="adminBrandingHeading">
+            <div class="glassline-admin-branding-head">
+              <div><h3 id="adminBrandingHeading">Логотип Pak Market</h3><p>Загрузите изображение, которое будет отображаться в шапке и подвале сайта.</p></div>
+              <span class="glassline-admin-badge">БРЕНДИНГ</span>
+            </div>
+            <div class="glassline-logo-editor">
+              <div class="glassline-logo-preview" id="marketLogoPreviewWrap"><img id="marketLogoPreview" alt="Предпросмотр логотипа" hidden><span id="marketLogoPreviewFallback">P</span></div>
+              <div class="glassline-logo-controls">
+                <label class="btn btn-outline glassline-upload-button">Выбрать логотип<input id="marketLogoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+                <p class="form-hint">PNG, JPEG или WebP · максимум 1 МБ. Лучше использовать квадратное или горизонтальное изображение с прозрачным фоном.</p>
+                <div class="glassline-logo-actions"><button type="button" class="btn btn-primary" id="marketLogoSaveBtn" disabled>Сохранить логотип</button><button type="button" class="btn btn-outline" id="marketLogoResetBtn">Вернуть стандартный знак</button></div>
+                <div id="marketLogoStatus" class="form-hint" role="status">Используется стандартный знак Pak Market.</div>
+              </div>
+            </div>
+          </section>
 
           <section class="admin-settings glass" id="adminFinancePanel" style="margin:20px 0;padding:18px 20px;">
             <div class="admin-ads-heading">
               <div>
                 <h3 style="margin:0 0 6px;">Финансы и посещаемость</h3>
-                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Оборот, завершённые сделки, доход владельца, расходы и статистика посещений Berserk Market.</p>
+                <p style="color:var(--text-muted);font-size:.88rem;margin:0;">Оборот, завершённые сделки, доход владельца, расходы и статистика посещений Pak Market.</p>
               </div>
               <button type="button" class="btn btn-outline" id="refreshAdminFinanceBtn">Обновить показатели</button>
             </div>
@@ -862,6 +903,15 @@
                 <div class="form-group">
                   <label>Категория</label>
                   <select id="productCategory">
+                    <option value="electronics">Электроника</option>
+                    <option value="fashion">Одежда и аксессуары</option>
+                    <option value="home">Дом и сад</option>
+                    <option value="sport">Спорт и отдых</option>
+                    <option value="auto">Авто и мото</option>
+                    <option value="beauty">Красота и здоровье</option>
+                    <option value="books">Книги и образование</option>
+                    <option value="hobby">Хобби и коллекционирование</option>
+                    <option value="services">Услуги</option>
                     <option value="games">Игры</option>
                     <option value="accounts">Аккаунты</option>
                     <option value="keys">Ключи</option>
@@ -1014,7 +1064,7 @@
     <section id="page-communities" class="page">
       <div class="container">
         <div class="chats-page-heading">
-          <div><span class="right-sidebar-eyebrow">BERSERK MARKET · COMMUNITY</span><h2>Сообщества</h2><p>Публичные и приватные группы, каналы и обсуждения.</p></div>
+          <div><span class="right-sidebar-eyebrow">PAK MARKET · COMMUNITY</span><h2>Сообщества</h2><p>Публичные и приватные группы, каналы и обсуждения.</p></div>
           <button type="button" class="btn btn-primary" data-community-create>+ Создать</button>
         </div>
         <div class="communities-layout">
@@ -1050,7 +1100,7 @@
             <div class="form-group"><label for="communityEditorKind">Тип</label><select id="communityEditorKind"><option value="group">Группа</option><option value="channel">Канал</option></select></div>
             <div class="form-group"><label for="communityEditorVisibility">Доступ</label><select id="communityEditorVisibility"><option value="public">Публичное</option><option value="private">Приватное</option></select></div>
           </div>
-          <div class="form-group"><label for="communityEditorName">Название *</label><input id="communityEditorName" maxlength="60" minlength="3" required placeholder="Например, Berserk Market Community"></div>
+          <div class="form-group"><label for="communityEditorName">Название *</label><input id="communityEditorName" maxlength="60" minlength="3" required placeholder="Например, Pak Market Community"></div>
           <div class="form-group"><label for="communityEditorDescription">Описание</label><textarea id="communityEditorDescription" maxlength="1000" rows="3" placeholder="О чём это сообщество"></textarea></div>
           <div class="form-group"><label for="communityEditorSlug">Короткая ссылка (необязательно)</label><input id="communityEditorSlug" maxlength="40" placeholder="my-community"><p class="form-hint">3–40 латинских букв, цифр или дефисов.</p></div>
           <div class="form-group"><label for="communityEditorAvatar">Аватарка</label><input id="communityEditorAvatar" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><p class="form-hint">Изображение до 1 МБ.</p></div>
@@ -1106,7 +1156,7 @@
     <!-- CHATS / ESCROW -->
     <section id="page-chats" class="page">
       <div class="container">
-        <div class="chats-page-heading"><div><span class="right-sidebar-eyebrow">BERSERK MARKET · ESCROW</span><h2>Чаты</h2><p>Переписка по заказам и поддержка. Упомяните @Пак — он ответит прямо в переписке.</p></div><div class="chats-page-actions"><button type="button" id="pakOpenChatBtn" class="btn btn-primary">Спросить Пака</button><button type="button" id="refreshChatsBtn" class="btn btn-outline">Обновить</button></div></div>
+        <div class="chats-page-heading"><div><span class="right-sidebar-eyebrow">PAK MARKET · ESCROW</span><h2>Чаты</h2><p>Переписка по заказам и поддержка. Упомяните @Пак — он ответит прямо в переписке.</p></div><div class="chats-page-actions"><button type="button" id="pakOpenChatBtn" class="btn btn-primary">Спросить Пака</button><button type="button" id="refreshChatsBtn" class="btn btn-outline">Обновить</button></div></div>
         <div class="chats-layout">
           <aside class="chats-list-panel">
             <div class="chats-list-heading">Диалоги</div>
@@ -1123,12 +1173,12 @@
         </div>
       </div>
     </section>
-  <footer class="site-footer" aria-label="Информация Berserk Market">
+  <footer class="site-footer" aria-label="Информация Pak Market">
     <div class="site-footer-inner">
       <div class="site-footer-brand">
-        <a class="site-footer-logo" href="/" aria-label="Berserk Market — на главную"><span aria-hidden="true">⚔</span> BERSERK<span>MARKET</span></a>
+        <a class="site-footer-logo" href="/" aria-label="Pak Market — на главную"><span class="market-logo-mark" aria-hidden="true"><img data-market-logo alt="" hidden><span data-market-logo-fallback>P</span></span><span>PAK MARKET</span></a>
         <p>Маркетплейс цифровых товаров. Покупайте, продавайте и общайтесь под своими никами.</p>
-        <span class="site-footer-note">Berserk Market · Справка и правила сообщества</span>
+        <span class="site-footer-note">Pak Market · Справка и правила сообщества</span>
       </div>
       <nav class="site-footer-group" aria-label="Покупателям">
         <h2>Покупателям</h2>
@@ -1144,14 +1194,14 @@
         <a href="/become-seller">Стать продавцом</a>
       </nav>
       <nav class="site-footer-group" aria-label="О проекте">
-        <h2>О Berserk Market</h2>
+        <h2>О Pak Market</h2>
         <a href="/terms">Условия общего пользования</a>
         <a href="/privacy">Политика конфиденциальности</a>
         <a href="/contacts">Контакты</a>
         <a href="/partners">Партнёрская программа</a>
       </nav>
     </div>
-    <div class="site-footer-bottom"><span>© Berserk Market</span><span>В профиле можно использовать псевдоним — настоящее имя не требуется.</span></div>
+    <div class="site-footer-bottom"><span>© Pak Market</span><span>В профиле можно использовать псевдоним — настоящее имя не требуется.</span></div>
   </footer>
   </main>
 
@@ -1175,7 +1225,7 @@
       <h2 style="margin:0 0 6px;font-family:'Orbitron',sans-serif;">Связь</h2>
       <p style="color:var(--text-muted);margin:0 0 16px;">Выберите удобный способ связаться с владельцем</p>
       <div id="contactLinksList"></div>
-      <div style="text-align:center;color:var(--text-muted);font-size:.78rem;margin-top:18px;">BERSERK MARKET · полезные ссылки</div>
+      <div style="text-align:center;color:var(--text-muted);font-size:.78rem;margin-top:18px;">PAK MARKET · полезные ссылки</div>
     </div>
   </div>
 
@@ -1186,7 +1236,7 @@
       <p style="color:var(--text-muted);line-height:1.55;margin:0 0 12px;">Перед отправкой средств внимательно проверьте данные платежа:</p>
       <ol style="padding-left:22px;line-height:1.7;margin:0 0 16px;">
         <li>Выберите правильные сеть и валюту. Одинаковый токен в разных сетях — это разные способы перевода.</li>
-        <li>Отправляйте средства только на адрес, показанный Berserk Market для этой заявки.</li>
+        <li>Отправляйте средства только на адрес, показанный Pak Market для этой заявки.</li>
         <li>Укажите точную сумму и обязательно добавьте memo/comment, если он показан. Не меняйте его.</li>
         <li>Сохраните хэш транзакции. После отправки нажмите «Я оплатил» и укажите хэш для проверки.</li>
         <li>Не отправляйте средства повторно, пока предыдущий платёж проверяется.</li>
@@ -1202,9 +1252,9 @@
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=20261229-marketplace-visual-refresh-v1"></script>
+  <script src="app.js?v=20261229-pak-glassline-v1"></script>
   <script src="communities-ui.js?v=20261228-communities-v1"></script>
   <script src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"></script>
-  <script src="theme.js?v=20261225-csp-hardening-v1"></script>
+  <script src="theme.js?v=20261229-pak-glassline-v1"></script>
 </body>
 </html>

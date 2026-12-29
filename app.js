@@ -38,7 +38,7 @@ let currentPublicProfile = null;
 let accountWishlists = [];
 let isAdmin = false;
 let editingId = null;
-let settings = { tonAddress: DEFAULT_TON_ADDRESS, contactLinks: [], depositWallets: [] };
+let settings = { tonAddress: DEFAULT_TON_ADDRESS, contactLinks: [], depositWallets: [], marketLogoUrl: '' };
 function getTonAddress() { return settings.tonAddress || DEFAULT_TON_ADDRESS; }
 let orders = [];
 let activePaymentPoll = null;
@@ -254,7 +254,7 @@ async function createRootPasskeyProof(targetPath, targetMethod) {
   const query = new URLSearchParams({ method: targetMethod, path: targetPath });
   const challengeData = await apiRequest('/api/auth/root-proof/options?' + query.toString());
   if (challengeData.required === false) return null;
-  if (!window.PublicKeyCredential || !navigator.credentials?.get) throw new Error('Этот браузер не поддерживает WebAuthn. Откройте Berserk Market в актуальном браузере через localhost или HTTPS.');
+  if (!window.PublicKeyCredential || !navigator.credentials?.get) throw new Error('Этот браузер не поддерживает WebAuthn. Откройте Pak Market в актуальном браузере через localhost или HTTPS.');
   const assertion = await navigator.credentials.get({ publicKey: preparePublicKeyOptions(challengeData.options) });
   if (!assertion) throw new Error('Подтверждение ключом доступа отменено. Операция не выполнена.');
   return { requestId: challengeData.requestId, response: serializeWebAuthnCredential(assertion) };
@@ -279,6 +279,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     showToast(error.message || 'Не удалось подключиться к серверу.', 'error');
   }
+  initMarketLogoEditor();
   populateProductServiceSelectors();
   populateCatalogServiceFilters();
   renderProducts();
@@ -429,9 +430,125 @@ async function migrateLegacyProducts() {
   }
 }
 
+function applyMarketLogo(url = settings.marketLogoUrl) {
+  const source = String(url || '').trim();
+  document.querySelectorAll('[data-market-logo]').forEach(image => {
+    const fallback = image.parentElement?.querySelector('[data-market-logo-fallback]');
+    image.hidden = true;
+    if (!source) {
+      image.removeAttribute('src');
+      if (fallback) fallback.hidden = false;
+      return;
+    }
+    image.addEventListener('load', () => { image.hidden = false; if (fallback) fallback.hidden = true; }, { once: true });
+    image.addEventListener('error', () => { image.hidden = true; if (fallback) fallback.hidden = false; }, { once: true });
+    image.src = source;
+  });
+}
+function renderMarketLogoPreview(source = settings.marketLogoUrl) {
+  const image = document.getElementById('marketLogoPreview');
+  const fallback = document.getElementById('marketLogoPreviewFallback');
+  if (!image || !fallback) return;
+  image.hidden = true;
+  if (!source) {
+    image.removeAttribute('src');
+    fallback.hidden = false;
+    return;
+  }
+  image.addEventListener('load', () => { image.hidden = false; fallback.hidden = true; }, { once: true });
+  image.addEventListener('error', () => { image.hidden = true; fallback.hidden = false; }, { once: true });
+  image.src = source;
+}
+function initMarketLogoEditor() {
+  const input = document.getElementById('marketLogoFile');
+  const save = document.getElementById('marketLogoSaveBtn');
+  const reset = document.getElementById('marketLogoResetBtn');
+  const status = document.getElementById('marketLogoStatus');
+  if (!input || !save || !reset || input.dataset.bound === 'true') return;
+  input.dataset.bound = 'true';
+  let pendingDataUrl = '';
+  renderMarketLogoPreview();
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    pendingDataUrl = '';
+    save.disabled = true;
+    if (!file) { renderMarketLogoPreview(); return; }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      input.value = '';
+      renderMarketLogoPreview();
+      showToast('Выберите PNG, JPEG или WebP.', 'error');
+      return;
+    }
+    if (file.size < 1 || file.size > 1024 * 1024) {
+      input.value = '';
+      renderMarketLogoPreview();
+      showToast('Размер логотипа должен быть не больше 1 МБ.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      pendingDataUrl = String(reader.result || '');
+      if (!pendingDataUrl.startsWith('data:' + file.type + ';base64,')) {
+        pendingDataUrl = '';
+        showToast('Не удалось подготовить изображение.', 'error');
+        return;
+      }
+      renderMarketLogoPreview(pendingDataUrl);
+      save.disabled = false;
+      if (status) status.textContent = 'Новый логотип готов к сохранению.';
+    }, { once: true });
+    reader.addEventListener('error', () => showToast('Не удалось прочитать файл логотипа.', 'error'), { once: true });
+    reader.readAsDataURL(file);
+  });
+  save.addEventListener('click', async () => {
+    if (!pendingDataUrl) return;
+    save.disabled = true;
+    try {
+      const result = await apiRequest('/api/admin/market-logo', {
+        method: 'PUT',
+        body: JSON.stringify({ imageDataUrl: pendingDataUrl })
+      });
+      settings.marketLogoUrl = result.marketLogoUrl || '';
+      pendingDataUrl = '';
+      input.value = '';
+      applyMarketLogo();
+      renderMarketLogoPreview();
+      if (status) status.textContent = 'Логотип сохранён и опубликован на сайте.';
+      showToast('Логотип Pak Market обновлён.', 'success');
+    } catch (error) {
+      save.disabled = false;
+      if (status) status.textContent = error.message || 'Не удалось сохранить логотип.';
+      showToast(error.message || 'Не удалось сохранить логотип.', 'error');
+    }
+  });
+  reset.addEventListener('click', async () => {
+    reset.disabled = true;
+    try {
+      const result = await apiRequest('/api/admin/market-logo', { method: 'DELETE' });
+      settings.marketLogoUrl = result.marketLogoUrl || '';
+      pendingDataUrl = '';
+      input.value = '';
+      save.disabled = true;
+      applyMarketLogo();
+      renderMarketLogoPreview();
+      if (status) status.textContent = 'Используется стандартный знак Pak Market.';
+      showToast('Стандартный знак восстановлен.', 'success');
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Не удалось сбросить логотип.';
+      showToast(error.message || 'Не удалось сбросить логотип.', 'error');
+    } finally { reset.disabled = false; }
+  });
+}
 async function loadSettings() {
   const data = await apiRequest('/api/settings');
-  settings = { tonAddress: data.tonAddress || DEFAULT_TON_ADDRESS, contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : [], depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : [] };
+  settings = {
+    tonAddress: data.tonAddress || DEFAULT_TON_ADDRESS,
+    contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : [],
+    depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : [],
+    marketLogoUrl: typeof data.marketLogoUrl === 'string' ? data.marketLogoUrl : ''
+  };
+  applyMarketLogo();
+  renderMarketLogoPreview();
 }
 
 // Load orders visible to the current session. The server decides whether this
@@ -450,7 +567,8 @@ async function saveSettings() {
   const data = await apiRequest('/api/settings', {
     method: 'PUT', body: JSON.stringify({ tonAddress: settings.tonAddress, contactLinks: settings.contactLinks || [], depositWallets: settings.depositWallets || [] })
   });
-  settings = { tonAddress: data.tonAddress, contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : settings.contactLinks || [], depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : settings.depositWallets || [] };
+  settings = { tonAddress: data.tonAddress, contactLinks: Array.isArray(data.contactLinks) ? data.contactLinks : settings.contactLinks || [], depositWallets: Array.isArray(data.depositWallets) ? data.depositWallets : settings.depositWallets || [], marketLogoUrl: typeof data.marketLogoUrl === 'string' ? data.marketLogoUrl : settings.marketLogoUrl || '' };
+  applyMarketLogo();
 }
 
 const PRODUCT_SERVICE_BRAND_LABELS = {
@@ -857,12 +975,12 @@ function renderProducts() {
 }
 
 function getCategoryName(cat) {
-  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
   return map[cat] || '📦';
 }
 
@@ -1062,6 +1180,7 @@ function renderContactLinks() {
 // ===================== NAVIGATION =====================
 function setupNavigation() {
   document.getElementById('contactLinksNav')?.addEventListener('click', (e) => { e.preventDefault(); renderContactLinks(); document.getElementById('contactLinksModal')?.classList.add('open'); });
+  document.querySelectorAll('[data-page]:not(.nav-link)').forEach(link => link.addEventListener('click', e => { e.preventDefault(); navigateTo(link.dataset.page); }));
   document.getElementById('contactLinksClose')?.addEventListener('click', () => document.getElementById('contactLinksModal')?.classList.remove('open'));
   document.querySelectorAll('.nav-link').forEach(link => {
     link.addEventListener('click', (e) => {
@@ -1131,7 +1250,7 @@ function setupSearch() {
 let authRegisterMode = false;
 
 function isOwnerAccount(user = currentUser) {
-  return Boolean(user && user.isAdmin === true && user.accountId === 'BM-00000001');
+  return Boolean(user && user.isAdmin === true && user.accountId === 'PM-00000001');
 }
 
 function navigateTo(page) {
@@ -1467,7 +1586,7 @@ function refreshAccountUI() {
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (displayNameLabel) displayNameLabel.textContent = currentUser ? (currentUser.displayName || 'Имя пользователя не указано') : '';
-  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
+  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('PM-' + String(currentUser.id).padStart(8, '0'))) : '';
   if (role) role.textContent = currentUser ? (isOwnerAccount() ? 'Владелец сайта' : 'Пользователь') : '';
   if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
@@ -1662,7 +1781,7 @@ async function exportAccountData() {
     const accountId = String(data.account?.id || 'account').replace(/[^a-zA-Z0-9_-]/g, '');
     const date = new Date(data.generatedAt || Date.now()).toISOString().slice(0, 10);
     link.href = objectUrl;
-    link.download = 'berserk-market-account-' + accountId + '-' + date + '.json';
+    link.download = 'pak-market-account-' + accountId + '-' + date + '.json';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -3283,7 +3402,7 @@ function renderSidebarAds(containerId, placement) {
   root.innerHTML = ads.map(ad => {
     const image = ad.imageUrl
       ? '<img class="sidebar-ad-image" loading="lazy" referrerpolicy="no-referrer" src="' + escapeHtml(ad.imageUrl) + '" alt="' + escapeHtml(ad.title) + '">'
-      : '<span class="sidebar-ad-image-placeholder">BERSERK MARKET</span>';
+      : '<span class="sidebar-ad-image-placeholder">PAK MARKET</span>';
     return '<a class="sidebar-ad-card" href="' + escapeHtml(ad.targetUrl) + '" target="_blank" rel="noopener noreferrer sponsored">' +
       image + '<span class="sidebar-ad-copy"><span class="sidebar-ad-tag">РЕКЛАМА</span>' +
       '<strong class="sidebar-ad-title">' + escapeHtml(ad.title) + '</strong>' +
@@ -5014,12 +5133,12 @@ window.deleteProduct = deleteProduct;
 window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDeposit;
 
 function getCategoryName(cat) {
-  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
   return map[cat] || '📦';
 }
 
@@ -5972,7 +6091,7 @@ function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<10
 function bmChatListItem(chat){
   const avatar=chat.peerAvatarUrl?'<img class="chat-list-avatar" src="'+escapeHtml(chat.peerAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-list-avatar chat-list-avatar--empty" aria-hidden="true">👤</span>';
   const peer=chat.peerUserId?'<a class="chat-list-profile" href="#" data-bm-profile="'+Number(chat.peerUserId)+'" title="Открыть профиль">'+avatar+'</a>':avatar;
-  const status=chat.chatType==='pak'?'Помощник Berserk Market':chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
+  const status=chat.chatType==='pak'?'Помощник Pak Market':chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
     :chat.chatType==='support'?(isOwnerAccount()?'Обращение в поддержку':'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты';
   return '<div class="chat-list-row">'+peer+'<button type="button" class="chat-list-item'+(chat.id===bmEscrowChatState.activeId?' active':'')+'" data-chat-open="'+escapeHtml(chat.id)+'">'+
     '<span class="chat-list-item-top"><strong>'+escapeHtml(chat.title||'Чат')+'</strong>'+(chat.unreadCount?'<span class="chat-unread-pill">'+(chat.unreadCount>99?'99+':chat.unreadCount)+'</span>':'')+'</span>'+
@@ -6378,9 +6497,9 @@ async function bmCreateEscrowOrder(product){
 function showEscrowPayment(order,tonAddress,product){
   const body=document.getElementById('modalBody');if(!body)return;
   body.innerHTML='<div class="escrow-payment-screen"><button type="button" class="btn btn-outline" id="escrowPaymentBack">← Назад</button>'+
-    '<span class="right-sidebar-eyebrow">BERSERK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
+    '<span class="right-sidebar-eyebrow">PAK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
     '<p>После подтверждения TON-транзакции откроется чат. Продавец получит зачисление на баланс только после подтверждения получения с обеих сторон.</p>'+
-    '<p class="escrow-custody-note">Важно: платёж поступает на TON-кошелёк владельца Berserk Market и удерживается им до завершения заказа. Это централизованный эскроу сайта, а не смарт-контракт с автоматической блокировкой средств.</p>'+
+    '<p class="escrow-custody-note">Важно: платёж поступает на TON-кошелёк владельца Pak Market и удерживается им до завершения заказа. Это централизованный эскроу сайта, а не смарт-контракт с автоматической блокировкой средств.</p>'+
     '<div class="escrow-payment-field"><label>Сумма к оплате · TON</label><code id="escrowTonAmount">'+escapeHtml(String(order.tonAmount))+' TON</code><button type="button" class="btn btn-outline" id="escrowCopyAmount">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Адрес владельца сайта · сеть TON</label><code id="escrowTonWallet">'+escapeHtml(tonAddress)+'</code><button type="button" class="btn btn-outline" id="escrowCopyWallet">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Уникальный комментарий · обязателен</label><code id="escrowTonMemo">'+escapeHtml(order.memo)+'</code><button type="button" class="btn btn-outline" id="escrowCopyMemo">Копировать</button></div>'+
@@ -6462,7 +6581,7 @@ document.addEventListener('click', event => {
   if (typeof handler !== 'function') return;
   event.preventDefault();
   Promise.resolve(handler(target.dataset.bmId || '')).catch(error => {
-    console.error('Berserk Market action failed:', error);
+    console.error('Pak Market action failed:', error);
     showToast(error?.message || 'Не удалось выполнить действие.', 'error');
   });
 });
