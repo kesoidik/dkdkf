@@ -482,7 +482,7 @@
     bindEvents();wrapProductModal();wrapPublicProfile();wrapCheckoutPromo();
     loadFavorites();loadSavedSearches();saveCompareState();
     const grid=$('#productsGrid');
-    if(grid)new MutationObserver(()=>{if(!activeSearch)decorateProductCards();}).observe(grid,{childList:true});
+    if(grid)new MutationObserver(()=>decorateProductCards()).observe(grid,{childList:true});
     const myOrders=$('#myOrdersList'),sellerOrders=$('#sellerOrdersList');
     [myOrders,sellerOrders].filter(Boolean).forEach(node=>new MutationObserver(()=>window.setTimeout(decorateOrders,80)).observe(node,{childList:true,subtree:true}));
     window.addEventListener('focus',()=>{me(true).then(()=>{loadFavorites();});});
