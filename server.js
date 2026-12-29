@@ -4887,7 +4887,7 @@ async function routeApi(req, res, url) {
 
   if (pathname === '/api/market-logo' && method === 'GET') {
     const stored = getMarketLogoDataUrl();
-    const match = stored.match(/^data:(image\\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+    const match = stored.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
     if (!match) return sendJson(res, 404, { error: 'Логотип не настроен.' });
     const image = Buffer.from(match[2], 'base64');
     if (!image.length || image.length > 1024 * 1024 || image.toString('base64') !== match[2]) return sendJson(res, 404, { error: 'Файл логотипа недоступен.' });
@@ -4913,7 +4913,7 @@ async function routeApi(req, res, url) {
     if (method === 'PUT') {
       const body = await readBody(req, 1_500_000);
       const dataUrl = String(body.imageDataUrl || '');
-      const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
       if (!match) return sendJson(res, 400, { error: 'Поддерживаются только PNG, JPEG и WebP.' });
       const image = Buffer.from(match[2], 'base64');
       if (!image.length || image.toString('base64') !== match[2]) return sendJson(res, 400, { error: 'Некорректный файл логотипа.' });
