@@ -439,10 +439,17 @@
       if(del){try{await api('/api/marketplace/saved-searches/'+Number(del.dataset.mpDeleteSearch),{method:'DELETE',body:'{}'});loadSavedSearches();}catch(error){toast(error.message,'error');}}
     });
     $('#productsGrid')?.addEventListener('click',e=>{
-      const fav=e.target.closest('[data-mp-favorite]'),like=e.target.closest('[data-mp-like]'),compare=e.target.closest('[data-mp-compare]');
+      const fav=e.target.closest('[data-mp-favorite]'),like=e.target.closest('[data-mp-like]'),compare=e.target.closest('[data-mp-compare]'),download=e.target.closest('[data-card-download]');
       if(fav){e.preventDefault();e.stopPropagation();toggleFavorite(fav.dataset.mpFavorite);return;}
       if(like){e.preventDefault();e.stopPropagation();toggleLike(like.dataset.mpLike);return;}
       if(compare){e.preventDefault();e.stopPropagation();toggleCompare(compare.dataset.mpCompare);return;}
+      if(download){
+        e.preventDefault();e.stopPropagation();
+        const id=Number(download.dataset.cardDownload),product=productsCache.find(item=>Number(item.id)===id)||null;
+        if(typeof window.bmDownloadCatalogAiProduct==='function')window.bmDownloadCatalogAiProduct(id,product);
+        else if(typeof window.openProductModal==='function')window.openProductModal(id);
+        return;
+      }
       const card=e.target.closest('.product-card');
       if(card&&!e.target.closest('[data-open-public-profile]')){const id=Number(card.dataset.marketplaceId||card.dataset.id);if(id&&typeof window.openProductModal==='function'){window.openProductModal(id);}}
     },true);
