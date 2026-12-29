@@ -6,7 +6,7 @@
   <title>Pak Market — всё на одной площадке</title>
   <link rel="stylesheet" href="style.css?v=20261229-marketplace-visual-refresh-v1">
   <link rel="stylesheet" href="/info.css?v=20261224-public-info-footer-v1">
-  <link rel="stylesheet" href="pak-glassline.css?v=20261229-pak-glassline-v1">
+  <link rel="stylesheet" href="pak-glassline.css?v=20261229-pak-glassline-v2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -66,20 +66,29 @@
           <p>Физические товары, цифровые продукты и услуги от независимых продавцов России и СНГ.</p>
         </div>
 
+        <div class="glassline-grid">
+          <aside class="glassline-filter-panel" aria-label="Фильтры каталога">
         <div class="filters">
           <button type="button" class="filter-btn active" data-category="all" aria-pressed="true">Все</button>
-          <button type="button" class="filter-btn" data-category="ai" aria-pressed="false">ИИ-продукты</button>
-          <button type="button" class="filter-btn" data-category="games" aria-pressed="false">Игры</button>
-          <button type="button" class="filter-btn" data-category="accounts" aria-pressed="false">Аккаунты</button>
-          <button type="button" class="filter-btn" data-category="keys" aria-pressed="false">Ключи</button>
-          <button type="button" class="filter-btn" data-category="other" aria-pressed="false">Другое</button>
-          <button type="button" class="filter-btn" data-brand="telegram" aria-pressed="false">Telegram</button>
-          <button type="button" class="filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
+          <button type="button" class="filter-btn" data-category="electronics">Электроника</button>
+          <button type="button" class="filter-btn" data-category="fashion">Одежда</button>
+          <button type="button" class="filter-btn" data-category="home">Дом и сад</button>
+          <button type="button" class="filter-btn" data-category="sport">Спорт</button>
+          <button type="button" class="filter-btn" data-category="auto">Авто</button>
+          <button type="button" class="filter-btn" data-category="beauty">Красота</button>
+          <button type="button" class="filter-btn" data-category="books">Книги</button>
+          <button type="button" class="filter-btn" data-category="hobby">Хобби</button>
+          <button type="button" class="filter-btn" data-category="services">Услуги</button>
+          <button type="button" class="filter-btn" data-category="games">Игры</button>
+          <button type="button" class="filter-btn" data-category="accounts">Аккаунты</button>
+          <button type="button" class="filter-btn" data-category="keys">Ключи</button>
+          <button type="button" class="filter-btn" data-category="telegram">Telegram</button>
+          <button type="button" class="filter-btn" data-category="crypto">Крипто</button>
+          <button type="button" class="filter-btn" data-category="ai">ИИ-продукты</button>
+          <button type="button" class="filter-btn" data-category="other">Другое</button>
         </div>
-        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам">
-          <span class="service-filter-label">Сервисы:</span>
-        </div>
-        <p class="filter-help">Можно сочетать несколько фильтров: например, «Аккаунты» + «Telegram».</p>
+        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам"><span class="service-filter-label">Бренды и сервисы:</span></div>
+        <p class="filter-help">Выбирайте категорию и сочетайте её с продавцами, сервисами и фильтрами цены.</p>
         <div class="ai-tariff-filters" id="aiTariffFilters" hidden>
           <span class="ai-tariff-filter-label">Тариф:</span>
           <button type="button" class="ai-tariff-filter active" data-ai-tier="all">Все</button>
@@ -87,9 +96,6 @@
           <button type="button" class="ai-tariff-filter" data-ai-tier="PRO">PRO</button>
           <button type="button" class="ai-tariff-filter" data-ai-tier="MAX">MAX</button>
         </div>
-
-        <div class="glassline-grid">
-          <aside class="glassline-filter-panel" aria-label="Фильтры каталога">
         <section id="mpAdvancedSearch" class="mp-advanced-search" aria-label="Расширенный поиск">
           <div class="mp-advanced-search-heading"><strong>Уточнить поиск</strong><span>Фильтры, сортировка и сохранённые запросы</span></div>
           <div class="mp-filter-grid">
@@ -97,7 +103,7 @@
             <label>Цена до, ₽<input id="mpMaxPrice" type="number" min="0" step="0.01" placeholder="Без ограничения"></label>
             <label>Рейтинг продавца<input id="mpMinRating" type="number" min="0" max="5" step="0.1" placeholder="Любой"></label>
             <label>Продаж от<input id="mpMinSales" type="number" min="0" step="1" placeholder="Любое число"></label>
-            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
+            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="electronics">Электроника</option><option value="fashion">Одежда</option><option value="home">Дом и сад</option><option value="sport">Спорт</option><option value="auto">Авто</option><option value="beauty">Красота</option><option value="books">Книги</option><option value="hobby">Хобби</option><option value="services">Услуги</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
             <label>Сортировка<select id="mpSort"><option value="newest">Сначала новые</option><option value="popular">Популярные</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>
             <label>Тариф ИИ<select id="mpTariff"><option value="">Любой тариф</option><option value="FREE">FREE</option><option value="PRO">PRO</option><option value="MAX">MAX</option></select></label>
           </div>
@@ -496,7 +502,15 @@
                       <div class="form-group" id="sellerProductPriceTonGroup"><label for="sellerProductPriceTon" id="sellerProductPriceTonLabel">Цена для эскроу (TON)</label><input id="sellerProductPriceTon" type="number" min="0" max="1000000000" step="0.01" placeholder="Например, 2.50"><p class="form-hint">Укажите сумму нативной монетой TON, которую покупатель отправит на адрес владельца. Без этой цены эскроу для объявления недоступен.</p></div>
                     </div>
                     <div class="form-row">
-                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="ai">ИИ-продукты</option><option value="other">Другое</option></select></div>
+                      <div class="form-group"><label for="sellerProductCategory">Категория</label><select id="sellerProductCategory"><option value="electronics">Электроника</option>
+<option value="fashion">Одежда и аксессуары</option>
+<option value="home">Дом и сад</option>
+<option value="sport">Спорт и отдых</option>
+<option value="auto">Авто и мото</option>
+<option value="beauty">Красота и здоровье</option>
+<option value="books">Книги и образование</option>
+<option value="hobby">Хобби и коллекционирование</option>
+<option value="services">Услуги</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="telegram">Telegram</option><option value="ai">ИИ-продукты</option><option value="other">Другое</option></select></div>
                       <div class="form-group"><label for="sellerProductActive">Публикация</label><select id="sellerProductActive"><option value="true">Опубликовано</option><option value="false">Скрыто</option></select></div>
                     </div>
                     <div id="sellerTelegramSpecialFields" class="ai-product-form-fields" hidden>
@@ -889,6 +903,15 @@
                 <div class="form-group">
                   <label>Категория</label>
                   <select id="productCategory">
+                    <option value="electronics">Электроника</option>
+                    <option value="fashion">Одежда и аксессуары</option>
+                    <option value="home">Дом и сад</option>
+                    <option value="sport">Спорт и отдых</option>
+                    <option value="auto">Авто и мото</option>
+                    <option value="beauty">Красота и здоровье</option>
+                    <option value="books">Книги и образование</option>
+                    <option value="hobby">Хобби и коллекционирование</option>
+                    <option value="services">Услуги</option>
                     <option value="games">Игры</option>
                     <option value="accounts">Аккаунты</option>
                     <option value="keys">Ключи</option>
@@ -1229,7 +1252,7 @@
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=20261229-marketplace-visual-refresh-v1"></script>
+  <script src="app.js?v=20261229-pak-glassline-v1"></script>
   <script src="communities-ui.js?v=20261228-communities-v1"></script>
   <script src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"></script>
   <script src="theme.js?v=20261225-csp-hardening-v1"></script>
