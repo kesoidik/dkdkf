@@ -336,3 +336,32 @@ a { color:inherit; }
   .mp-card-cover { height:150px!important; min-height:150px!important; flex-basis:150px!important; }
   .mp-card-footer { flex-wrap:nowrap!important; }
 }
+
+/* Production data panels matching the Pak Glassline right rail */
+.glassline-rail-list { display:flex; flex-direction:column; gap:0; min-width:0; }
+.deal-item {
+  display:flex!important; align-items:center!important; gap:10px!important; width:100%!important;
+  min-width:0!important; padding:9px 0!important; border:0!important; border-top:1px solid #eff3f8!important;
+  background:transparent!important; color:var(--ink)!important; text-align:left!important; border-radius:0!important;
+}
+.deal-item:hover { background:#f6faff!important; }
+.deal-symbol {
+  width:35px; height:35px; border-radius:11px; background:linear-gradient(145deg,#f3f8ff,#e4f0ff);
+  border:1px solid #e5effc; display:grid; place-items:center; color:#4289ed; flex:0 0 auto; font-size:16px;
+}
+.deal-text { min-width:0; flex:1; }
+.deal-text b { display:block; font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.deal-text span { display:block; font-size:8px; color:#9aa8b9; margin-top:3px; }
+.deal-price { font-size:9px!important; font-weight:800!important; white-space:nowrap; color:var(--ink)!important; }
+.seller-item { display:flex; align-items:center; gap:9px; padding:8px 0; border-top:1px solid #eff3f8; text-decoration:none!important; color:var(--ink)!important; }
+.seller-avatar { width:33px; height:33px; border-radius:11px; display:grid; place-items:center; color:#fff; font-size:9px; font-weight:800; flex:0 0 auto; background:linear-gradient(145deg,#88c5ff,#397fe9); box-shadow:inset 0 1px 2px rgba(255,255,255,.42); }
+.seller-detail { flex:1; min-width:0; }
+.seller-detail b { display:block; font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.seller-detail span { display:block; margin-top:3px; color:#98a7b9; font-size:8px; }
+.seller-score { color:#e4a43d!important; font-size:9px!important; font-weight:800!important; }
+.rail-caption { font-size:8px; font-weight:800; letter-spacing:1px; color:#a0aec0; }
+.rail-empty { margin:0; padding:12px 0; color:#9aa9bc; font-size:9px; line-height:1.5; }
+:root[data-theme="dark"] .deal-item,:root[data-theme="dark"] .seller-item { border-top-color:var(--line)!important; color:var(--ink)!important; }
+:root[data-theme="dark"] .deal-symbol { background:#1b3555; border-color:var(--line); }
+:root[data-theme="dark"] .deal-item:hover { background:rgba(47,128,255,.08)!important; }
+@media (max-width:560px) { .deal-price { font-size:8px!important; } }
