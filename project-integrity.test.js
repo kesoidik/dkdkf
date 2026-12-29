@@ -12,14 +12,18 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-pak-glassline-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-glassline-exact-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
+  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-glassline-exact-v1"'), 'production Glassline precision layer must load');
+  assert.ok(read('server.js').includes("'/pak-glassline-precision.css'"), 'server must expose the precision stylesheet');
   assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
-  assert.ok(html.includes('data-category="electronics"') && html.includes('data-category="services"'), 'catalog must support general-market categories');
+  const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
+  for (const category of ['ai','subscriptions','finance','services']) assert.ok(catalog.includes('data-category="' + category + '"'), 'catalog must expose ' + category);
+  assert.ok(!catalog.includes('data-category="electronics"') && !catalog.includes('data-category="home"'), 'obsolete categories must not appear in the catalog');
   assert.ok(html.includes('href="style.css'));
   assert.ok(read('server.js').includes("'/pak-glassline.css'"), 'server static allow-list must serve Pak Glassline stylesheet');
   assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'stylesheet cache version must match current release');
-  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"'), 'marketplace UI cache version must match current release');
+  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-glassline-exact-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
@@ -592,4 +596,17 @@ test('chat fraud keyword warnings and send interception are removed', () => {
   const css = read('style.css');
   assert.doesNotMatch(ui, /fraudWarningForText|renderFraudWarning|wrapChatSend|mp-chat-warning/);
   assert.doesNotMatch(css, /\.mp-chat-warning/);
+});
+
+test('production Glassline catalog uses live ads, aliases and the rotating banner', () => {
+  const html = read('index.html'), app = read('app.js'), css = read('pak-glassline-precision.css');
+  const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
+  assert.ok(catalog.includes('id="pakMainAdBanner"'));
+  assert.ok(catalog.includes('id="serviceFilters"'));
+  assert.ok(catalog.includes('Правила покупок и возвратов'));
+  assert.ok(app.includes('function catalogProductMatchesCategory(product, category)'));
+  assert.ok(app.includes('}, 8000);'), 'advertising banner must advance every eight seconds');
+  assert.ok(app.includes("apiRequest('/api/ads')"), 'banner must use the existing admin-managed ads endpoint');
+  assert.ok(css.includes('.service-filters') && css.includes('overflow-x:auto'));
+  assert.ok(css.includes('.products-grid') && css.includes('repeat(4,minmax(0,1fr))'));
 });
