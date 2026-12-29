@@ -603,6 +603,12 @@ test('production Glassline catalog uses live ads, aliases and the rotating banne
   const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
   assert.ok(catalog.includes('id="pakMainAdBanner"'));
   assert.ok(catalog.includes('id="serviceFilters"'));
+  assert.ok(catalog.includes('id="glasslineNewDealsList"'));
+  assert.ok(catalog.includes('id="glasslineTrustedSellersList"'));
+  assert.ok(app.includes('function renderGlasslineRightRail()'));
+  assert.ok(app.includes("apiRequest('/api/marketplace/trust?ids='"));
+  assert.ok(css.includes('.deal-item') && css.includes('.seller-item'));
+
   assert.ok(catalog.includes('Правила покупок и возвратов'));
   assert.ok(app.includes('function catalogProductMatchesCategory(product, category)'));
   assert.ok(app.includes('}, 8000);'), 'advertising banner must advance every eight seconds');
