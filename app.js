@@ -1739,7 +1739,7 @@ function refreshAccountUI() {
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (displayNameLabel) displayNameLabel.textContent = currentUser ? (currentUser.displayName || 'Имя пользователя не указано') : '';
-  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('PM-' + String(currentUser.id).padStart(8, '0'))) : '';
+  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
   if (role) role.textContent = currentUser ? (isOwnerAccount() ? 'Владелец сайта' : 'Пользователь') : '';
   if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
