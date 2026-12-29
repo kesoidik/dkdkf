@@ -398,40 +398,14 @@ a { color:inherit; }
   margin:0 auto!important;
 }
 .icon-button { text-align:center!important; }
-#chatNav { order:0; }
-#communitiesNav { order:1; }
-#adminNav { order:2; }
-#accountNav { order:3; }
-.theme-switcher { order:4; }
+#communitiesNav { order:0; }
+#adminNav { order:1; }
+#accountNav { order:2; }
+.theme-switcher { order:3; }
 
 .page:not(#page-home) {
   min-height:calc(100vh - 88px)!important;
-  padding:0 0 54px!important;
-}
-.page-backbar {
-  display:flex;
-  align-items:center;
-  min-height:38px;
-  margin:12px auto 8px!important;
-}
-.page-backbar[hidden] { display:none!important; }
-.page-back-button {
-  display:inline-flex!important;
-  align-items:center!important;
-  justify-content:center!important;
-  min-height:36px!important;
-  padding:8px 14px!important;
-  border-radius:11px!important;
-  color:var(--ink)!important;
-  border-color:var(--line)!important;
-  background:var(--surface)!important;
-  font-size:12px!important;
-  font-weight:750!important;
-}
-.page-back-button:hover {
-  color:var(--blue)!important;
-  border-color:rgba(75,152,255,.45)!important;
-  background:var(--surface-soft)!important;
+  padding:12px 0 54px!important;
 }
 
 .service-filters {
@@ -541,3 +515,7 @@ a { color:inherit; }
   margin:0 auto!important;
   place-self:center!important;
 }
+
+/* Header cleanup: no floating strip below the search/header and no translucent header layer. */
+.topbar { background:var(--bg)!important; border:0!important; box-shadow:none!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
+:root[data-theme="dark"] .topbar { background:var(--bg)!important; border:0!important; }
