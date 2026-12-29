@@ -93,7 +93,7 @@ test('Telegram and Steam listings display their official service marks in cards 
   assert.ok(app.includes('function getProductServiceBrand(product)'), 'missing service-brand detection');
   assert.ok(app.includes('https://cdn.simpleicons.org/telegram/ffffff'), 'Telegram logo must use a white brand mark');
   assert.ok(app.includes('https://cdn.simpleicons.org/steam/ffffff'), 'Steam logo must use a white brand mark');
-  assert.ok(app.includes('getProductTitleBrandMarkup(p, 'small')'), 'catalog cards must use service-aware visuals');
+  assert.ok(app.includes("getProductTitleBrandMarkup(p, 'small')"), 'catalog cards must use service-aware visuals');
   assert.ok(app.includes('product-modal-service-visual'), 'product details must also show service marks');
   assert.ok(css.includes('background: #229ED9;') && css.includes('product-brand-icon--steam'), 'service marks must use their brand backgrounds');
 });
