@@ -839,9 +839,6 @@ function renderProducts() {
   }
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(renderMarketplaceProductCard).join('');
-  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', () => {
-    openProductModal(Number(card.dataset.id));
-  }));
 }
 
 function getCategoryName(cat) {
