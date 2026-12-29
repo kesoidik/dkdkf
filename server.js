@@ -1496,7 +1496,7 @@ function linkGuestOrdersToUser(req, userId) {
 function publicUser(user) {
   return user ? {
     id: user.id,
-    accountId: `PM-${String(user.id).padStart(8, '0')}`,
+    accountId: `BM-${String(user.id).padStart(8, '0')}`,
     email: user.email,
     displayName: String(user.display_name || (Number(user.id) === OWNER_USER_ID ? 'Major' : '')),
     role: user.role,
@@ -3632,7 +3632,7 @@ async function routeApi(req, res, url) {
       const stats = publicProfileStats(row.id, snapshot);
       const seller = sellerProfileFor(row.id, snapshot);
       return {
-        id: Number(row.id), accountId: 'PM-' + String(row.id).padStart(8,'0'),
+        id: Number(row.id), accountId: 'BM-' + String(row.id).padStart(8,'0'),
         displayName: String(row.display_name || '').trim() || (Number(row.id) === OWNER_USER_ID ? 'Major' : 'Пользователь #' + row.id),
         bio: String(row.bio || ''), createdAt: Number(row.created_at),
         avatarUrl: row.avatar_updated_at ? '/api/profiles/' + row.id + '/avatar?v=' + Number(row.avatar_updated_at) : '',
@@ -3691,7 +3691,7 @@ async function routeApi(req, res, url) {
       : null;
     const followerCount = Number(db.prepare('SELECT COUNT(*) AS count FROM user_follows WHERE followed_user_id=?').get(profileId).count);
     return sendJson(res, 200, {
-      id: profileId, accountId: 'PM-' + String(profileId).padStart(8,'0'),
+      id: profileId, accountId: 'BM-' + String(profileId).padStart(8,'0'),
       displayName: String(profile.display_name || '').trim() || (profileId === OWNER_USER_ID ? 'Major' : 'Пользователь #' + profileId),
       bio: String(profile.bio || ''), createdAt: Number(profile.created_at),
       avatarUrl: avatar ? '/api/profiles/' + profileId + '/avatar?v=' + Number(avatar.updated_at) : '',
