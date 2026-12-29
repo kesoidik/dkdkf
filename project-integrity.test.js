@@ -12,9 +12,9 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-glassline-exact-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-feedback-fix-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
-  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-glassline-exact-v1"'), 'production Glassline precision layer must load');
+  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-feedback-fix-v1"'), 'production Glassline precision layer must load');
   assert.ok(read('server.js').includes("'/pak-glassline-precision.css'"), 'server must expose the precision stylesheet');
   assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
   const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
@@ -604,10 +604,26 @@ test('production Glassline catalog uses live ads, aliases and the rotating banne
   assert.ok(catalog.includes('id="pakMainAdBanner"'));
   assert.ok(catalog.includes('id="serviceFilters"'));
   assert.ok(catalog.includes('id="glasslineNewDealsList"'));
-  assert.ok(catalog.includes('id="glasslineTrustedSellersList"'));
+  assert.ok(!catalog.includes('id="glasslineTrustedSellersList"'), 'homepage must not display seller account cards');
+  assert.ok(!catalog.includes('id="profileSearchResults"'), 'seller-search result cards must be removed from homepage');
+  assert.ok(!catalog.includes('id="catalogSearchModeSwitch"'), 'seller search mode must not be exposed in the catalog');
   assert.ok(app.includes('function renderGlasslineRightRail()'));
-  assert.ok(app.includes("apiRequest('/api/marketplace/trust?ids='"));
-  assert.ok(css.includes('.deal-item') && css.includes('.seller-item'));
+  assert.ok(!app.includes("apiRequest('/api/marketplace/trust?ids='"), 'homepage right rail must not request or render seller accounts');
+  assert.ok(css.includes('.deal-item'));
+
+  assert.ok(html.includes('id="globalPageBackButton"') && app.includes('syncGlobalPageBackButton') && css.includes('.page-backbar'),
+    'every inner page must expose a working return-to-catalog control');
+  assert.ok(html.includes('id="marketplaceCategoriesPanel"') && html.includes('id="adminAddCategoryBtn"'),
+    'admin must expose product category management');
+  assert.ok(html.includes('data-category="other"') && html.includes('>Другое</button>'),
+    'the catalog must expose the Other category');
+  assert.ok(app.includes("apiRequest('/api/catalog/categories')") && app.includes("apiRequest('/api/admin/catalog/categories'"),
+    'catalog categories must load and save through the persistent API');
+  assert.ok(read('server.js').includes("pathname === '/api/admin/catalog/categories'") &&
+    read('server.js').includes("pathname === '/api/catalog/categories'"),
+    'server must expose public category reads and admin-only category updates');
+  assert.ok(css.includes('position:static!important') && css.includes('.service-filter-label'),
+    'service label must not remain sticky over horizontally scrolling filters');
 
   assert.ok(catalog.includes('Правила покупок и возвратов'));
   assert.ok(app.includes('function catalogProductMatchesCategory(product, category)'));
