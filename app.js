@@ -1006,7 +1006,7 @@ function renderGlasslineRightRail() {
 
   const timestamp = product => {
     const raw = product && (product.createdAt || product.updatedAt || product.created_at);
-    if (typeof raw === 'number' || /^\\d+$/.test(String(raw || ''))) return Number(raw) || 0;
+    if (typeof raw === 'number' || /^\d+$/.test(String(raw || ''))) return Number(raw) || 0;
     const parsed = Date.parse(String(raw || ''));
     return Number.isFinite(parsed) ? parsed : 0;
   };
