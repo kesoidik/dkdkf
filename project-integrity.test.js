@@ -12,9 +12,9 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-feedback-fix-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-header-cleanup-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
-  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-feedback-fix-v1"'), 'production Glassline precision layer must load');
+  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-header-cleanup-v1"'), 'production Glassline precision layer must load');
   assert.ok(read('server.js').includes("'/pak-glassline-precision.css'"), 'server must expose the precision stylesheet');
   assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
   const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
@@ -611,8 +611,10 @@ test('production Glassline catalog uses live ads, aliases and the rotating banne
   assert.ok(!app.includes("apiRequest('/api/marketplace/trust?ids='"), 'homepage right rail must not request or render seller accounts');
   assert.ok(css.includes('.deal-item'));
 
-  assert.ok(html.includes('id="globalPageBackButton"') && app.includes('syncGlobalPageBackButton') && css.includes('.page-backbar'),
-    'every inner page must expose a working return-to-catalog control');
+  assert.ok(!html.includes('id="globalPageBackBar"') && !html.includes('id="globalPageBackButton"') &&
+    !app.includes('syncGlobalPageBackButton') && !css.includes('.page-backbar'),
+    'inner pages must not render the empty translucent strip below the header');
+  assert.ok(!html.includes('id="chatNav"'), 'chat navigation must not occupy the header beside/below the search');
   assert.ok(html.includes('id="marketplaceCategoriesPanel"') && html.includes('id="adminAddCategoryBtn"'),
     'admin must expose product category management');
   assert.ok(html.includes('data-category="other"') && html.includes('>Другое</button>'),
