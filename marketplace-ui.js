@@ -10,7 +10,7 @@
   const toast = (message, type) => { if (typeof window.showToast === 'function') window.showToast(message, type || 'info'); else window.alert(message); };
   const money = n => new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(n)||0) + ' ₽';
   const date = n => n ? new Date(Number(n)).toLocaleDateString('ru-RU') : '—';
-  let meCache = null, meAt = 0, searchTimer = null, searchSequence = 0, favoriteIds = new Set(), compareIds = new Set();
+  let meCache = null, meAt = 0, searchTimer = null, searchSequence = 0, cardStatsSequence = 0, favoriteIds = new Set(), likedIds = new Set(), likeCounts = new Map(), compareIds = new Set();
   let activeDisputeId = '', activeSearch = false, productsCache = [], ordersCache = [];
   const comparisonStorageSlot = 'bm_marketplace_compare_v1';
   try { compareIds = new Set(JSON.parse(sessionStorage.getItem(comparisonStorageSlot) || '[]').map(Number).filter(n => n > 0).slice(0,4)); } catch {}
@@ -66,42 +66,96 @@
     const selected = favoriteIds.has(Number(id));
     return '<button type="button" class="mp-card-action'+(selected?' is-active':'')+'" data-mp-favorite="'+Number(id)+'" aria-pressed="'+selected+'" title="'+(selected?'Убрать из избранного':'В избранное')+'">'+(selected?'♥':'♡')+'</button>';
   }
-  function compareButton(id) {
-    const selected = compareIds.has(Number(id));
-    return '<button type="button" class="mp-card-action'+(selected?' is-active':'')+'" data-mp-compare="'+Number(id)+'" aria-pressed="'+selected+'" title="'+(selected?'Убрать из сравнения':'Добавить в сравнение')+'">⇄</button>';
+  function likeButton(id) {
+    const selected=likedIds.has(Number(id)),count=likeCounts.get(Number(id))||0;
+    return '<button type="button" class="mp-card-action mp-card-like'+(selected?' is-active':'')+'" data-mp-like="'+Number(id)+'" aria-pressed="'+selected+'" title="'+(selected?'Убрать лайк':'Нравится')+'">👍<span class="mp-like-count">'+count+'</span></button>';
+  }
+  function renderCardRating(stat) {
+    const count=Number(stat&&stat.reviewCount)||0,average=Number(stat&&stat.averageRating)||0;
+    if(!count)return '<span class="mp-rating-empty">Нет отзывов</span>';
+    return '<span class="mp-rating-stars" aria-label="Рейтинг '+average.toFixed(1)+' из 5">★★★★★</span>'+
+      '<strong class="mp-rating-value">'+average.toFixed(1)+'</strong><span class="mp-rating-count">('+count+')</span>';
+  }
+  async function loadCardStats() {
+    const grid=$('#productsGrid');if(!grid)return;
+    const cards=$$('.product-card',grid),ids=Array.from(new Set(cards.map(card=>Number(card.dataset.id||card.dataset.marketplaceId)).filter(id=>id>0))).slice(0,100);
+    if(!ids.length)return;
+    const request=++cardStatsSequence;
+    try{
+      const data=await api('/api/marketplace/card-stats?ids='+ids.join(','));
+      if(request!==cardStatsSequence)return;
+      const stats=data.stats||{};
+      cards.forEach(card=>{
+        const id=Number(card.dataset.id||card.dataset.marketplaceId),stat=stats[id]||{reviewCount:0,averageRating:null,likeCount:0,liked:false};
+        const rating=$('[data-mp-card-rating]',card);if(rating)rating.innerHTML=renderCardRating(stat);
+        likeCounts.set(id,Number(stat.likeCount)||0);
+        if(stat.liked)likedIds.add(id);else likedIds.delete(id);
+        const button=$('[data-mp-like]',card);
+        if(button){
+          button.classList.toggle('is-active',Boolean(stat.liked));
+          button.setAttribute('aria-pressed',String(Boolean(stat.liked)));
+          button.innerHTML='👍<span class="mp-like-count">'+(Number(stat.likeCount)||0)+'</span>';
+        }
+      });
+    }catch(error){
+      $$('.mp-rating-loading',grid).forEach(node=>{node.textContent='Оценок пока нет';});
+    }
   }
   function decorateProductCards() {
     const grid = $('#productsGrid'); if (!grid) return;
     $$('.product-card',grid).forEach(card => {
       const id = Number(card.dataset.id || card.dataset.marketplaceId);
-      if (!id || $('.mp-card-controls',card)) return;
-      const controls = document.createElement('div'); controls.className='mp-card-controls';
-      controls.innerHTML = favoriteButton(id)+compareButton(id);
-      card.appendChild(controls);
+      if (!id) return;
+      let controls=$('.mp-card-controls',card);
+      if(!controls){
+        controls=document.createElement('div');controls.className='mp-card-controls';
+        controls.innerHTML=favoriteButton(id)+likeButton(id);
+        const header=$('.mp-card-top',card);
+        (header||card).appendChild(controls);
+      }
     });
-    $$('[data-mp-favorite]',grid).forEach(button=>{const on=favoriteIds.has(Number(button.dataset.mpFavorite));button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));button.textContent=on?'♥':'♡';});
-    $$('[data-mp-compare]',grid).forEach(button=>{const on=compareIds.has(Number(button.dataset.mpCompare));button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));button.textContent='⇄';});
+    $$('[data-mp-favorite]',grid).forEach(button=>{
+      const on=favoriteIds.has(Number(button.dataset.mpFavorite));
+      button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));button.textContent=on?'♥':'♡';
+    });
+    $$('[data-mp-like]',grid).forEach(button=>{
+      const id=Number(button.dataset.mpLike),on=likedIds.has(id);
+      button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));
+      button.innerHTML='👍<span class="mp-like-count">'+(likeCounts.get(id)||0)+'</span>';
+    });
     saveCompareState();
+    loadCardStats();
+  }
+  async function toggleLike(id) {
+    const user=await me();
+    if(!user){toast('Войдите, чтобы ставить лайки.','error');return;}
+    id=Number(id);const add=!likedIds.has(id);
+    const buttons=$$('[data-mp-like="'+id+'"]');buttons.forEach(button=>button.disabled=true);
+    try{
+      const result=await api('/api/marketplace/products/'+id+'/like',{method:add?'POST':'DELETE',body:'{}'});
+      if(add)likedIds.add(id);else likedIds.delete(id);
+      likeCounts.set(id,Number(result.likeCount)||0);
+      buttons.forEach(button=>{
+        button.disabled=false;button.classList.toggle('is-active',add);button.setAttribute('aria-pressed',String(add));
+        button.innerHTML='👍<span class="mp-like-count">'+(Number(result.likeCount)||0)+'</span>';
+      });
+    }catch(error){buttons.forEach(button=>button.disabled=false);toast(error.message||'Не удалось изменить лайк.','error');}
   }
   function renderSearchResults(products) {
     productsCache = Array.isArray(products) ? products : [];
     const grid=$('#productsGrid'),empty=$('#emptyState');
     if (!grid) return;
-    if (!productsCache.length) { grid.innerHTML=''; if(empty){empty.style.display='block';const p=$('p',empty);if(p)p.textContent='По заданным условиям ничего не найдено.';} return; }
+    if (!productsCache.length) {
+      grid.innerHTML='';
+      if(empty){empty.style.display='block';const p=$('p',empty);if(p)p.textContent='По заданным условиям ничего не найдено.';}
+      return;
+    }
     if(empty)empty.style.display='none';
-    grid.innerHTML=productsCache.map(p=>{
-      const title=esc(p.serviceTitle||p.title||'Объявление'),seller=esc(p.sellerLabel||'Продавец'),price=p.category==='ai'&&String(p.aiTariff||'').toUpperCase()==='FREE'?'Бесплатно':(Number(p.price)>0?money(p.price):'Цена по запросу');
-      const promo=p.promotion?'<span class="mp-promoted-label">Продвижение · '+(p.promotion.kind==='highlight'?'Выделено':p.promotion.kind==='recommendation'?'Рекомендации':'Поднято')+'</span>':'';
-      const desc=esc(String(p.description||'').slice(0,150));
-      return '<article class="product-card mp-search-card" data-marketplace-id="'+Number(p.id)+'" data-id="'+Number(p.id)+'">'+
-        '<div class="product-service-title"><span class="product-title-text">'+title+'</span></div>'+
-        '<div class="product-image">'+(p.image?'<img src="'+esc(p.image)+'" alt="'+title+'" loading="lazy">':'<div class="mp-product-placeholder">BERSERK</div>')+'</div>'+
-        '<div class="product-body">'+promo+(p.category==='ai'?'<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--'+esc(String(p.aiTariff||'FREE').toLowerCase())+'">'+esc(String(p.aiTariff||'FREE').toUpperCase())+'</span></div>':'')+
-        '<div class="product-meta-row"><div class="product-meta-info"><div class="product-price">'+price+'</div><div class="product-seller">Продавец: <button type="button" class="product-seller-profile-link" data-open-public-profile="'+Number(p.sellerId||0)+'">'+seller+'</button></div></div></div>'+
-        '<p class="mp-card-description">'+desc+'</p></div><div class="mp-card-controls">'+favoriteButton(p.id)+compareButton(p.id)+'</div></article>';
+    grid.innerHTML=productsCache.map(product=>{
+      if(typeof window.bmRenderMarketplaceProductCard==='function')return window.bmRenderMarketplaceProductCard(product);
+      return '<article class="product-card" data-id="'+Number(product.id)+'"><strong>'+esc(product.title||'Товар')+'</strong></article>';
     }).join('');
-    saveCompareState();
-    loadSellerTrustForCards();
+    decorateProductCards();
   }
   async function runAdvancedSearch(force = false) {
     const request=++searchSequence, input=$('#searchInput'), status=$('#mpSearchStatus');
@@ -379,8 +433,9 @@
       if(del){try{await api('/api/marketplace/saved-searches/'+Number(del.dataset.mpDeleteSearch),{method:'DELETE',body:'{}'});loadSavedSearches();}catch(error){toast(error.message,'error');}}
     });
     $('#productsGrid')?.addEventListener('click',e=>{
-      const fav=e.target.closest('[data-mp-favorite]'),compare=e.target.closest('[data-mp-compare]');
+      const fav=e.target.closest('[data-mp-favorite]'),like=e.target.closest('[data-mp-like]'),compare=e.target.closest('[data-mp-compare]');
       if(fav){e.preventDefault();e.stopPropagation();toggleFavorite(fav.dataset.mpFavorite);return;}
+      if(like){e.preventDefault();e.stopPropagation();toggleLike(like.dataset.mpLike);return;}
       if(compare){e.preventDefault();e.stopPropagation();toggleCompare(compare.dataset.mpCompare);return;}
       const card=e.target.closest('.product-card');
       if(card&&!e.target.closest('[data-open-public-profile]')){const id=Number(card.dataset.marketplaceId||card.dataset.id);if(id&&typeof window.openProductModal==='function'){window.openProductModal(id);}}
