@@ -931,17 +931,27 @@ function renderMarketplaceProductCard(p) {
 }
 window.bmRenderMarketplaceProductCard = renderMarketplaceProductCard;
 
+function catalogProductMatchesCategory(product, category) {
+  const productCategory = String(product && product.category || '');
+  const special = String(product && product.special || '');
+  const brand = getProductServiceBrand(product);
+  if (category === 'subscriptions') {
+    return productCategory === 'subscriptions' || special === 'premium';
+  }
+  if (category === 'finance') {
+    return productCategory === 'finance' || productCategory === 'crypto' || special === 'usdt' || brand === 'usdt';
+  }
+  return productCategory === category ||
+    (category === 'accounts' && productCategory === 'telegram' && brand === 'telegram');
+}
+
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
   if (!grid || !empty) return;
   let filtered = products.filter(p => p.active);
   if (selectedCatalogCategories.size) {
-    filtered = filtered.filter(p => {
-      const brand = getProductServiceBrand(p);
-      return selectedCatalogCategories.has(p.category) ||
-        (selectedCatalogCategories.has('accounts') && p.category === 'telegram' && brand === 'telegram');
-    });
+    filtered = filtered.filter(p => [...selectedCatalogCategories].some(category => catalogProductMatchesCategory(p, category)));
   }
   if (selectedCatalogBrands.size) {
     filtered = filtered.filter(p => [...selectedCatalogBrands].some(brand => getProductServiceBrand(p) === brand));
@@ -959,6 +969,8 @@ function renderProducts() {
       String(p.description || '').toLowerCase().includes(q)
     );
   }
+  const countLabel = document.getElementById('resultCount');
+  if (countLabel) countLabel.textContent = filtered.length + (filtered.length === 1 ? ' предложение' : ' предложений');
   if (!filtered.length) {
     grid.innerHTML = '';
     empty.style.display = 'block';
@@ -975,12 +987,12 @@ function renderProducts() {
 }
 
 function getCategoryName(cat) {
-  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты', subscriptions: 'Подписки', finance: 'Банки и финансы' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖', subscriptions: '◉', finance: '₽' };
   return map[cat] || '📦';
 }
 
@@ -3390,6 +3402,41 @@ async function loadAdminDeposits(reset = true) {
 // ===================== ADVERTISEMENTS =====================
 let sidebarAdvertisements = [];
 let adminAdvertisements = [];
+let mainAdvertisementIndex = 0;
+let mainAdvertisementTimer = null;
+
+function renderMainAdBanner() {
+  const root = document.getElementById('pakMainAdBanner');
+  if (!root) return;
+  const ads = sidebarAdvertisements.filter(ad => ad && ad.active !== false && ad.title && ad.targetUrl);
+  if (!ads.length) {
+    root.innerHTML = '<div class="main-ad-empty"><span>РЕКЛАМА</span><strong>Рекламное место</strong><small>Здесь будут показываться баннеры, добавленные через админ-панель.</small></div>';
+    return;
+  }
+  mainAdvertisementIndex = mainAdvertisementIndex % ads.length;
+  const ad = ads[mainAdvertisementIndex];
+  const media = ad.imageUrl
+    ? '<div class="main-ad-media"><img src="' + escapeHtml(ad.imageUrl) + '" alt="' + escapeHtml(ad.title) + '" loading="lazy" referrerpolicy="no-referrer"></div>'
+    : '<div class="main-ad-media"><span class="main-ad-orb" aria-hidden="true">↗</span></div>';
+  root.innerHTML =
+    '<a class="main-ad-slide" href="' + escapeHtml(ad.targetUrl) + '" target="_blank" rel="noopener noreferrer sponsored">' +
+      '<span class="main-ad-copy"><span class="main-ad-kicker">РЕКЛАМА · ' + (mainAdvertisementIndex + 1) + ' / ' + ads.length + '</span>' +
+      '<strong class="main-ad-title">' + escapeHtml(ad.title) + '</strong>' +
+      (ad.description ? '<span class="main-ad-description">' + escapeHtml(ad.description) + '</span>' : '') +
+      '</span>' + media + '<span class="main-ad-arrow" aria-hidden="true">↗</span></a>';
+}
+
+function startMainAdRotation() {
+  if (mainAdvertisementTimer) window.clearInterval(mainAdvertisementTimer);
+  mainAdvertisementIndex = 0;
+  renderMainAdBanner();
+  if (sidebarAdvertisements.filter(ad => ad && ad.active !== false && ad.title && ad.targetUrl).length > 1) {
+    mainAdvertisementTimer = window.setInterval(() => {
+      mainAdvertisementIndex += 1;
+      renderMainAdBanner();
+    }, 8000);
+  }
+}
 
 function renderSidebarAds(containerId, placement) {
   const root = document.getElementById(containerId);
@@ -3419,11 +3466,10 @@ async function loadSidebarAds() {
     console.warn('Не удалось загрузить рекламу:', error);
     sidebarAdvertisements = [];
   }
+  startMainAdRotation();
   renderSidebarAds('leftAdsList', 'left');
   renderSidebarAds('rightAdsList', 'right');
-}
-
-function adminAdPayloadFromRecord(ad, active = ad.active) {
+}function adminAdPayloadFromRecord(ad, active = ad.active) {
   return {
     title: ad.title,
     description: ad.description || '',
@@ -5133,12 +5179,12 @@ window.deleteProduct = deleteProduct;
 window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDeposit;
 
 function getCategoryName(cat) {
-  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты', subscriptions: 'Подписки', finance: 'Банки и финансы' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖', subscriptions: '◉', finance: '₽' };
   return map[cat] || '📦';
 }
 
