@@ -129,7 +129,7 @@
   async function toggleLike(id) {
     const user=await me();
     if(!user){toast('Войдите, чтобы ставить лайки.','error');return;}
-    id=Number(id);const add=!likedIds.has(id);
+    id=Number(id);cardStatsSequence++;const add=!likedIds.has(id);
     const buttons=$$('[data-mp-like="'+id+'"]');buttons.forEach(button=>button.disabled=true);
     try{
       const result=await api('/api/marketplace/products/'+id+'/like',{method:add?'POST':'DELETE',body:'{}'});
