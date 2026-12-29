@@ -12,9 +12,9 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-feedback-fix-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-header-cleanup-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
-  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-feedback-fix-v1"'), 'production Glassline precision layer must load');
+  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-header-cleanup-v1"'), 'production Glassline precision layer must load');
   assert.ok(read('server.js').includes("'/pak-glassline-precision.css'"), 'server must expose the precision stylesheet');
   assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
   const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
@@ -142,7 +142,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261229-feedback-fix-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261229-header-cleanup-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -417,7 +417,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261229-pak-glassline-v1'));
-  assert.ok(html.includes('app.js?v=20261229-feedback-fix-v1'));
+  assert.ok(html.includes('app.js?v=20261229-header-cleanup-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
@@ -611,8 +611,10 @@ test('production Glassline catalog uses live ads, aliases and the rotating banne
   assert.ok(!app.includes("apiRequest('/api/marketplace/trust?ids='"), 'homepage right rail must not request or render seller accounts');
   assert.ok(css.includes('.deal-item'));
 
-  assert.ok(html.includes('id="globalPageBackButton"') && app.includes('syncGlobalPageBackButton') && css.includes('.page-backbar'),
-    'every inner page must expose a working return-to-catalog control');
+  assert.ok(!html.includes('id="globalPageBackBar"') && !html.includes('id="globalPageBackButton"') &&
+    !app.includes('syncGlobalPageBackButton') && !css.includes('.page-backbar'),
+    'inner pages must not render the empty translucent strip below the header');
+  assert.ok(!html.includes('id="chatNav"'), 'chat navigation must not occupy the header beside/below the search');
   assert.ok(html.includes('id="marketplaceCategoriesPanel"') && html.includes('id="adminAddCategoryBtn"'),
     'admin must expose product category management');
   assert.ok(html.includes('data-category="other"') && html.includes('>Другое</button>'),
