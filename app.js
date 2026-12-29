@@ -440,8 +440,8 @@ function applyMarketLogo(url = settings.marketLogoUrl) {
       if (fallback) fallback.hidden = false;
       return;
     }
-    image.onload = () => { image.hidden = false; if (fallback) fallback.hidden = true; };
-    image.onerror = () => { image.hidden = true; if (fallback) fallback.hidden = false; };
+    image.addEventListener('load', () => { image.hidden = false; if (fallback) fallback.hidden = true; }, { once: true });
+    image.addEventListener('error', () => { image.hidden = true; if (fallback) fallback.hidden = false; }, { once: true });
     image.src = source;
   });
 }
@@ -455,8 +455,8 @@ function renderMarketLogoPreview(source = settings.marketLogoUrl) {
     fallback.hidden = false;
     return;
   }
-  image.onload = () => { image.hidden = false; fallback.hidden = true; };
-  image.onerror = () => { image.hidden = true; fallback.hidden = false; };
+  image.addEventListener('load', () => { image.hidden = false; fallback.hidden = true; }, { once: true });
+  image.addEventListener('error', () => { image.hidden = true; fallback.hidden = false; }, { once: true });
   image.src = source;
 }
 function initMarketLogoEditor() {
@@ -486,7 +486,7 @@ function initMarketLogoEditor() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.addEventListener('load', () => {
       pendingDataUrl = String(reader.result || '');
       if (!pendingDataUrl.startsWith('data:' + file.type + ';base64,')) {
         pendingDataUrl = '';
@@ -496,8 +496,8 @@ function initMarketLogoEditor() {
       renderMarketLogoPreview(pendingDataUrl);
       save.disabled = false;
       if (status) status.textContent = 'Новый логотип готов к сохранению.';
-    };
-    reader.onerror = () => showToast('Не удалось прочитать файл логотипа.', 'error');
+    }, { once: true });
+    reader.addEventListener('error', () => showToast('Не удалось прочитать файл логотипа.', 'error'), { once: true });
     reader.readAsDataURL(file);
   });
   save.addEventListener('click', async () => {
