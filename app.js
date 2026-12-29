@@ -286,7 +286,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateCatalogServiceFilters();
   renderProducts();
   setupNavigation();
-  initGlobalPageBackButton();
   setupFilters();
   setupSearch();
   setupPublicProfiles();
@@ -711,22 +710,6 @@ function initAdminCategoryManager() {
     if (event.key === 'Enter') { event.preventDefault(); addMarketplaceCategory(); }
   });
   renderAdminCatalogCategories();
-}
-
-function syncGlobalPageBackButton() {
-  const currentPage = document.querySelector('.page.active');
-  const bar = document.getElementById('globalPageBackBar');
-  if (bar) bar.hidden = !currentPage || currentPage.id === 'page-home';
-}
-
-function initGlobalPageBackButton() {
-  const button = document.getElementById('globalPageBackButton');
-  if (!button || button.dataset.bound === 'true') return;
-  button.dataset.bound = 'true';
-  button.addEventListener('click', () => navigateTo('home'));
-  const observer = new MutationObserver(syncGlobalPageBackButton);
-  document.querySelectorAll('.page').forEach(section => observer.observe(section, { attributes: true, attributeFilter: ['class'] }));
-  syncGlobalPageBackButton();
 }
 
 function getProductServiceBrand(product) {
@@ -1436,7 +1419,6 @@ function navigateTo(page) {
   });
   if (page === 'admin') checkAdminAuth();
   if (page === 'account') refreshAccountUI();
-  syncGlobalPageBackButton();
 }
 
 async function requestAccountPasswordReset() {
