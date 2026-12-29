@@ -12,18 +12,14 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-header-cleanup-v1"'), 'frontend script cache version must match current release');
-  assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
-  assert.ok(html.includes('href="pak-glassline-precision.css?v=20261229-header-cleanup-v1"'), 'production Glassline precision layer must load');
-  assert.ok(read('server.js').includes("'/pak-glassline-precision.css'"), 'server must expose the precision stylesheet');
-  assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
+  assert.ok(html.includes('src="app.js?v=20261229-berserk-black-restore-v1"'), 'classic Berserk frontend must use a fresh cache key');
+  assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'classic Berserk stylesheet must load');
+  assert.ok(!/pak-glassline(?:-precision)?\\.css|glassline-/i.test(html), 'Glassline styles and markup must not be loaded in the classic Berserk design');
+  assert.ok(html.includes('<header class="header"') && html.includes('class="logo-text">BERSERK<span>MARKET</span>'), 'classic swordmark header and Berserk wordmark must be restored');
   const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
-  for (const category of ['ai','subscriptions','finance','services']) assert.ok(catalog.includes('data-category="' + category + '"'), 'catalog must expose ' + category);
-  assert.ok(!catalog.includes('data-category="electronics"') && !catalog.includes('data-category="home"'), 'obsolete categories must not appear in the catalog');
-  assert.ok(html.includes('href="style.css'));
-  assert.ok(read('server.js').includes("'/pak-glassline.css'"), 'server static allow-list must serve Pak Glassline stylesheet');
-  assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'stylesheet cache version must match current release');
-  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-glassline-exact-v1"'), 'marketplace UI cache version must match current release');
+  assert.ok(catalog.includes('id="serviceFilters"'), 'classic catalog must retain service filters');
+  assert.ok(catalog.includes('data-category="other"'), 'classic catalog must retain the Other category');
+  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"'), 'marketplace UI cache version must match the classic frontend');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
@@ -142,7 +138,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261229-header-cleanup-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261229-berserk-black-restore-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -416,8 +412,8 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.equal(inlineScripts.length, 0, file + ' must not contain inline scripts');
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
-  assert.ok(html.includes('theme.js?v=20261229-pak-glassline-v1'));
-  assert.ok(html.includes('app.js?v=20261229-header-cleanup-v1'));
+  assert.ok(html.includes('theme.js?v=20261229-berserk-black-restore-v1'));
+  assert.ok(html.includes('app.js?v=20261229-berserk-black-restore-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
@@ -598,42 +594,16 @@ test('chat fraud keyword warnings and send interception are removed', () => {
   assert.doesNotMatch(css, /\.mp-chat-warning/);
 });
 
-test('production Glassline catalog uses live ads, aliases and the rotating banner', () => {
-  const html = read('index.html'), app = read('app.js'), css = read('pak-glassline-precision.css');
-  const catalog = html.slice(html.indexOf('id="page-home"'), html.indexOf('<!-- PUBLIC SELLER PROFILE -->'));
-  assert.ok(catalog.includes('id="pakMainAdBanner"'));
-  assert.ok(catalog.includes('id="serviceFilters"'));
-  assert.ok(catalog.includes('id="glasslineNewDealsList"'));
-  assert.ok(!catalog.includes('id="glasslineTrustedSellersList"'), 'homepage must not display seller account cards');
-  assert.ok(!catalog.includes('id="profileSearchResults"'), 'seller-search result cards must be removed from homepage');
-  assert.ok(!catalog.includes('id="catalogSearchModeSwitch"'), 'seller search mode must not be exposed in the catalog');
-  assert.ok(app.includes('function renderGlasslineRightRail()'));
-  assert.ok(!app.includes("apiRequest('/api/marketplace/trust?ids='"), 'homepage right rail must not request or render seller accounts');
-  assert.ok(css.includes('.deal-item'));
-
-  assert.ok(!html.includes('id="globalPageBackBar"') && !html.includes('id="globalPageBackButton"') &&
-    !app.includes('syncGlobalPageBackButton') && !css.includes('.page-backbar'),
-    'inner pages must not render the empty translucent strip below the header');
-  assert.ok(html.includes('id="chatNav"') && html.includes('data-page="chats"') &&
-    html.indexOf('id="chatNav"') < html.indexOf('id="communitiesNav"') &&
-    html.includes('>Чаты</span>') && html.includes('id="page-chats"'),
-    'chat navigation must be restored immediately left of communities without removing the chats page');
-  assert.ok(html.includes('id="marketplaceCategoriesPanel"') && html.includes('id="adminAddCategoryBtn"'),
-    'admin must expose product category management');
-  assert.ok(html.includes('data-category="other"') && html.includes('>Другое</button>'),
-    'the catalog must expose the Other category');
-  assert.ok(app.includes("apiRequest('/api/catalog/categories')") && app.includes("apiRequest('/api/admin/catalog/categories'"),
-    'catalog categories must load and save through the persistent API');
-  assert.ok(read('server.js').includes("pathname === '/api/admin/catalog/categories'") &&
-    read('server.js').includes("pathname === '/api/catalog/categories'"),
-    'server must expose public category reads and admin-only category updates');
-  assert.ok(css.includes('position:static!important') && css.includes('.service-filter-label'),
-    'service label must not remain sticky over horizontally scrolling filters');
-
-  assert.ok(catalog.includes('Правила покупок и возвратов'));
-  assert.ok(app.includes('function catalogProductMatchesCategory(product, category)'));
-  assert.ok(app.includes('}, 8000);'), 'advertising banner must advance every eight seconds');
-  assert.ok(app.includes("apiRequest('/api/ads')"), 'banner must use the existing admin-managed ads endpoint');
-  assert.ok(css.includes('.service-filters') && css.includes('overflow-x:auto'));
-  assert.ok(css.includes('.products-grid') && css.includes('repeat(4,minmax(0,1fr))'));
+test('Berserk Market restores the 29 Dec 05:40 classic dark design', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  const theme = read('theme.js');
+  assert.ok(html.includes('<header class="header"'), 'classic left-rail header must be restored');
+  assert.ok(html.includes('class="logo-text">BERSERK<span>MARKET</span>'), 'Berserk swordmark identity must be restored');
+  assert.ok(!/pak-glassline(?:-precision)?\\.css|glassline-/i.test(html), 'Glassline layout must not be present');
+  assert.ok(html.indexOf('id="chatNav"') < html.indexOf('id="communitiesNav"'), 'Chats must sit immediately before Communities');
+  assert.ok(html.includes('id="page-chats"'), 'existing chats page must remain available');
+  assert.match(css, /--bg-dark:\\s*#080B24\\s*;/i, 'classic dark background must be retained');
+  assert.ok(theme.includes("savedTheme = 'dark'"), 'dark theme must be the default for this restored design');
+  assert.ok(!html.includes('id="marketLogoFile"'), 'Glassline-only logo editor controls must not remain in the classic layout');
 });
