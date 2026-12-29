@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css?v=20261229-marketplace-visual-refresh-v1">
   <link rel="stylesheet" href="/info.css?v=20261224-public-info-footer-v1">
   <link rel="stylesheet" href="pak-glassline.css?v=20261229-pak-glassline-v2">
-  <link rel="stylesheet" href="pak-glassline-precision.css?v=20261229-feedback-fix-v1">
+  <link rel="stylesheet" href="pak-glassline-precision.css?v=20261229-header-cleanup-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -30,10 +30,7 @@
       </label>
     </div>
     <div class="top-actions" aria-label="Аккаунт и разделы">
-      <a class="icon-button nav-link" href="#" data-page="chats" id="chatNav" aria-label="Сообщения" title="Сообщения" hidden>
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5.5 4v-4.5A2.5 2.5 0 0 1 2 13V5.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 8h10M7 11h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-        <span class="notification-dot" aria-hidden="true"></span><span class="nav-link-label">Чаты</span>
-      </a>
+
       <a class="icon-button nav-link" href="#" data-page="communities" id="communitiesNav" aria-label="Сообщества" title="Сообщества" hidden>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 19c.6-3 2.4-4.5 5.5-4.5 1.4 0 2.5.3 3.4.9M16 5.5a3 3 0 0 1 0 5.8M15.5 14.5c2.8.2 4.4 1.7 5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <span class="nav-link-label">Сообщества</span>
@@ -56,7 +53,6 @@
 </header>
 
 <main id="mainContent" class="main" tabindex="-1">
-  <div class="shell page-backbar" id="globalPageBackBar" hidden><button type="button" class="btn btn-outline page-back-button" id="globalPageBackButton">← Назад</button></div>
   <section id="page-home" class="page active">
     <div class="shell">
       <nav class="category-strip" aria-label="Категории каталога">
@@ -1273,7 +1269,7 @@
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=20261229-feedback-fix-v1"></script>
+  <script src="app.js?v=20261229-header-cleanup-v1"></script>
   <script src="communities-ui.js?v=20261228-communities-v1"></script>
   <script src="marketplace-ui.js?v=20261229-glassline-exact-v1"></script>
   <script src="theme.js?v=20261229-pak-glassline-v1"></script>
