@@ -12,7 +12,10 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-marketplace-visual-refresh-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-pak-glassline-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('href="pak-glassline.css?v=20261229-pak-glassline-v2"'), 'Pak Glassline stylesheet must load');
+  assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
+  assert.ok(html.includes('data-category="electronics"') && html.includes('data-category="services"'), 'catalog must support general-market categories');
   assert.ok(html.includes('href="style.css'));
   assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'stylesheet cache version must match current release');
   assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"'), 'marketplace UI cache version must match current release');
