@@ -1223,7 +1223,7 @@ function getMailSender() {
   const raw = String(process.env.MAIL_FROM || process.env.SMTP_USER || '').trim();
   const match = raw.match(/^(.*?)\s*<([^<>]+)>$/);
   const email = String(match ? match[2] : raw).trim();
-  const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Berserk Market').trim();
+  const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Pak Market').trim();
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return null;
   return { email, name, formatted: match ? raw : '"' + name.replace(/["\\]/g, '') + '" <' + email + '>' };
 }
@@ -1308,7 +1308,7 @@ function emailVerificationPage(res, status, title, message) {
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff'
   });
-  res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + safeTitle + '</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>' + safeTitle + '</h1><p>' + safeMessage + '</p><p><a style="color:#93c5fd" href="/">Вернуться в Berserk Market</a></p></body></html>');
+  res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + safeTitle + '</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>' + safeTitle + '</h1><p>' + safeMessage + '</p><p><a style="color:#93c5fd" href="/">Вернуться в Pak Market</a></p></body></html>');
 }
 function mailConfigAvailable() {
   if (String(process.env.BREVO_API_KEY || '').trim()) return Boolean(getMailSender());
@@ -1496,7 +1496,7 @@ function linkGuestOrdersToUser(req, userId) {
 function publicUser(user) {
   return user ? {
     id: user.id,
-    accountId: `BM-${String(user.id).padStart(8, '0')}`,
+    accountId: `PM-${String(user.id).padStart(8, '0')}`,
     email: user.email,
     displayName: String(user.display_name || (Number(user.id) === OWNER_USER_ID ? 'Major' : '')),
     role: user.role,
@@ -1876,6 +1876,15 @@ function listProducts(includeHidden = false, ownerId = null) {
 }
 function getTonAddress() {
   return db.prepare('SELECT value FROM settings WHERE key=?').get('tonAddress')?.value || DEFAULT_TON_ADDRESS;
+}
+function getMarketLogoDataUrl() {
+  return db.prepare('SELECT value FROM settings WHERE key=?').get('marketLogo')?.value || '';
+}
+function getMarketLogoUpdatedAt() {
+  return Number(db.prepare('SELECT value FROM settings WHERE key=?').get('marketLogoUpdatedAt')?.value || 0) || 0;
+}
+function getMarketLogoUrl() {
+  return getMarketLogoDataUrl() ? '/api/market-logo?v=' + getMarketLogoUpdatedAt() : '';
 }
 const DEPOSIT_NETWORKS = ['SOL', 'ETH', 'BNB', 'TRX', 'TON', 'BASE'];
 const DEPOSIT_ASSETS = ['USDT', 'USDC', 'GRAM', 'TON', 'SOL', 'ETH', 'BNB', 'TRX'];
@@ -3163,9 +3172,9 @@ async function routeApi(req, res, url) {
     try {
       await sendTransactionalEmail({
         to: account.email,
-        subject: 'Подтвердите email — Berserk Market',
+        subject: 'Подтвердите email — Pak Market',
         text: [
-          'Вы запросили подтверждение адреса электронной почты Berserk Market.',
+          'Вы запросили подтверждение адреса электронной почты Pak Market.',
           '',
           'Чтобы подтвердить адрес, откройте ссылку:',
           verifyUrl.toString(),
@@ -3228,11 +3237,11 @@ async function routeApi(req, res, url) {
       .run(user.id, purpose, targetEmail, tokenHash, expiresAt, now);
     const verifyUrl = new URL('/api/auth/email/verify', baseUrl);
     verifyUrl.searchParams.set('token', token);
-    const subject = purpose === 'primary' ? 'Подтверждение нового email — Berserk Market' : 'Подтверждение резервного email — Berserk Market';
+    const subject = purpose === 'primary' ? 'Подтверждение нового email — Pak Market' : 'Подтверждение резервного email — Pak Market';
     const message = [
       'Здравствуйте!',
       '',
-      purpose === 'primary' ? 'Вы запросили смену основного адреса Berserk Market.' : 'Вы запросили добавление или смену резервного адреса Berserk Market.',
+      purpose === 'primary' ? 'Вы запросили смену основного адреса Pak Market.' : 'Вы запросили добавление или смену резервного адреса Pak Market.',
       'Чтобы подтвердить владение этим адресом, откройте ссылку:',
       verifyUrl.toString(),
       '',
@@ -3263,7 +3272,7 @@ async function routeApi(req, res, url) {
     // the one-time token is consumed only after the user explicitly submits the form.
     if (method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, max-age=0', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Подтверждение email</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>Подтвердить email?</h1><p>Нажмите кнопку, чтобы подтвердить новый адрес Berserk Market. Если вы не запрашивали изменение, просто закройте страницу.</p><form method="post" action="/api/auth/email/verify"><input type="hidden" name="token" value="' + token + '"><button style="padding:12px 18px;border:0;border-radius:8px;background:#60a5fa;color:#111827;font-weight:700;cursor:pointer">Подтвердить адрес</button></form></body></html>');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Подтверждение email</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>Подтвердить email?</h1><p>Нажмите кнопку, чтобы подтвердить новый адрес Pak Market. Если вы не запрашивали изменение, просто закройте страницу.</p><form method="post" action="/api/auth/email/verify"><input type="hidden" name="token" value="' + token + '"><button style="padding:12px 18px;border:0;border-radius:8px;background:#60a5fa;color:#111827;font-weight:700;cursor:pointer">Подтвердить адрес</button></form></body></html>');
     }
     try {
       db.exec('BEGIN IMMEDIATE');
@@ -3290,16 +3299,16 @@ async function routeApi(req, res, url) {
       try {
         await sendTransactionalEmail({
           to: pending.old_email,
-          subject: 'Изменён основной email Berserk Market',
-          text: 'Основной адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, немедленно войдите в аккаунт, завершите неизвестные сессии и смените пароль.'
+          subject: 'Изменён основной email Pak Market',
+          text: 'Основной адрес вашего аккаунта Pak Market был изменён после подтверждения нового адреса. Если это сделали не вы, немедленно войдите в аккаунт, завершите неизвестные сессии и смените пароль.'
         });
       } catch (error) { console.error('old email change alert failed:', safeMailError(error)); }
     } else if (pending.purpose === 'backup' && pending.old_backup_email) {
       try {
         await sendTransactionalEmail({
           to: pending.old_backup_email,
-          subject: 'Изменён резервный email Berserk Market',
-          text: 'Резервный адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, войдите в аккаунт и проверьте настройки безопасности.'
+          subject: 'Изменён резервный email Pak Market',
+          text: 'Резервный адрес вашего аккаунта Pak Market был изменён после подтверждения нового адреса. Если это сделали не вы, войдите в аккаунт и проверьте настройки безопасности.'
         });
       } catch (error) { console.error('old backup email change alert failed:', safeMailError(error)); }
     }
@@ -3326,9 +3335,9 @@ async function routeApi(req, res, url) {
         resetUrl.searchParams.set('token', token);
         void sendTransactionalEmail({
           to: account.email,
-          subject: 'Восстановление доступа — Berserk Market',
+          subject: 'Восстановление доступа — Pak Market',
           text: [
-            'Вы запросили сброс пароля Berserk Market.',
+            'Вы запросили сброс пароля Pak Market.',
             '',
             'Чтобы задать новый пароль, откройте ссылку:',
             resetUrl.toString(),
@@ -3393,8 +3402,8 @@ async function routeApi(req, res, url) {
     try {
       await sendTransactionalEmail({
         to: account.email,
-        subject: 'Пароль Berserk Market изменён',
-        text: 'Пароль вашего аккаунта Berserk Market был изменён через процедуру восстановления. Все прежние сессии завершены, 2FA сохранена. Если это сделали не вы, немедленно обратитесь к владельцу сайта.'
+        subject: 'Пароль Pak Market изменён',
+        text: 'Пароль вашего аккаунта Pak Market был изменён через процедуру восстановления. Все прежние сессии завершены, 2FA сохранена. Если это сделали не вы, немедленно обратитесь к владельцу сайта.'
       });
     } catch (error) { console.error('password reset alert failed:', safeMailError(error)); }
     return emailVerificationPage(res, 200, 'Пароль изменён', 'Пароль успешно обновлён. Все прежние сессии завершены. Теперь можно войти с новым паролем; если была включена 2FA, она по-прежнему потребуется.');
@@ -3552,7 +3561,7 @@ async function routeApi(req, res, url) {
     checkRateLimit(req, 'public-profile-search', 60, 60_000);
     const rawQuery = String(url.searchParams.get('q') || '').normalize('NFC').trim().replace(/\s+/g,' ').slice(0,64);
     const limit = Math.max(1, Math.min(30, Number(url.searchParams.get('limit')) || 20));
-    const profileIdQuery = rawQuery.match(/^BM-?(\d{1,8})$/i);
+    const profileIdQuery = rawQuery.match(/^(?:PM|BM)-?(\d{1,8})$/i);
     const rows = db.prepare(`SELECT u.id,u.display_name,u.bio,u.created_at,
       (SELECT updated_at FROM user_avatars a WHERE a.user_id=u.id) AS avatar_updated_at
       FROM users u
@@ -3565,7 +3574,7 @@ async function routeApi(req, res, url) {
       const stats = publicProfileStats(row.id, snapshot);
       const seller = sellerProfileFor(row.id, snapshot);
       return {
-        id: Number(row.id), accountId: 'BM-' + String(row.id).padStart(8,'0'),
+        id: Number(row.id), accountId: 'PM-' + String(row.id).padStart(8,'0'),
         displayName: String(row.display_name || '').trim() || (Number(row.id) === OWNER_USER_ID ? 'Major' : 'Пользователь #' + row.id),
         bio: String(row.bio || ''), createdAt: Number(row.created_at),
         avatarUrl: row.avatar_updated_at ? '/api/profiles/' + row.id + '/avatar?v=' + Number(row.avatar_updated_at) : '',
@@ -3624,7 +3633,7 @@ async function routeApi(req, res, url) {
       : null;
     const followerCount = Number(db.prepare('SELECT COUNT(*) AS count FROM user_follows WHERE followed_user_id=?').get(profileId).count);
     return sendJson(res, 200, {
-      id: profileId, accountId: 'BM-' + String(profileId).padStart(8,'0'),
+      id: profileId, accountId: 'PM-' + String(profileId).padStart(8,'0'),
       displayName: String(profile.display_name || '').trim() || (profileId === OWNER_USER_ID ? 'Major' : 'Пользователь #' + profileId),
       bio: String(profile.bio || ''), createdAt: Number(profile.created_at),
       avatarUrl: avatar ? '/api/profiles/' + profileId + '/avatar?v=' + Number(avatar.updated_at) : '',
@@ -3852,7 +3861,7 @@ async function routeApi(req, res, url) {
     if (Number(account.totp_enabled) === 1 && !consumeTotpOrRecoveryCode(user.id, body.totpCode)) return sendJson(res, 401, { error: 'Введите действующий код 2FA или резервный код.' });
     const existing = db.prepare('SELECT credential_id,transports FROM passkeys WHERE user_id=?').all(user.id);
     const options = await generateRegistrationOptions({
-      rpName: 'Berserk Market', rpID: WEBAUTHN_RP_ID,
+      rpName: 'Pak Market', rpID: WEBAUTHN_RP_ID,
       userID: Buffer.from(String(user.id)), userName: account.email, userDisplayName: account.email,
       attestationType: 'none',
       excludeCredentials: existing.map(item => ({ id: item.credential_id, transports: JSON.parse(item.transports || '[]') })),
@@ -4038,8 +4047,8 @@ async function routeApi(req, res, url) {
     const expiresAt = Date.now() + 10 * 60 * 1000;
     db.prepare('UPDATE users SET totp_pending_secret_enc=?, totp_pending_expires_at=? WHERE id=? AND totp_enabled=0')
       .run(encryptTotpSecret(secret), expiresAt, user.id);
-    const label = encodeURIComponent(`Berserk Market:${user.email}`);
-    const issuer = encodeURIComponent('Berserk Market');
+    const label = encodeURIComponent(`Pak Market:${user.email}`);
+    const issuer = encodeURIComponent('Pak Market');
     const otpauthUri = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
     return sendJson(res, 200, { secret, otpauthUri, expiresAt, digits: 6, period: 30 });
   }
@@ -4314,8 +4323,8 @@ async function routeApi(req, res, url) {
         try {
           await sendTransactionalEmail({
             to: email,
-            subject: 'Подтвердите email — Berserk Market',
-            text: ['Добро пожаловать в Berserk Market!', '', 'Подтвердите адрес электронной почты, открыв ссылку:', verificationUrl.toString(), '', 'Ссылка действует 30 минут и используется один раз.'].join('\n')
+            subject: 'Подтвердите email — Pak Market',
+            text: ['Добро пожаловать в Pak Market!', '', 'Подтвердите адрес электронной почты, открыв ссылку:', verificationUrl.toString(), '', 'Ссылка действует 30 минут и используется один раз.'].join('\n')
           });
           emailVerificationSent = true;
         } catch (error) {
@@ -4876,7 +4885,71 @@ async function routeApi(req, res, url) {
     return sendJson(res, 200, { ok: true });
   }
 
-  if (pathname === '/api/settings' && method === 'GET') return sendJson(res, 200, { tonAddress: getTonAddress(), contactLinks: getContactLinks(), depositWallets: user?.role === 'admin' ? getDepositWallets() : getDepositWallets().filter(wallet => wallet.enabled) });
+  if (pathname === '/api/market-logo' && method === 'GET') {
+    const stored = getMarketLogoDataUrl();
+    const match = stored.match(/^data:(image\\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+    if (!match) return sendJson(res, 404, { error: 'Логотип не настроен.' });
+    const image = Buffer.from(match[2], 'base64');
+    if (!image.length || image.length > 1024 * 1024 || image.toString('base64') !== match[2]) return sendJson(res, 404, { error: 'Файл логотипа недоступен.' });
+    const updatedAt = getMarketLogoUpdatedAt();
+    const etag = '"' + updatedAt + '"';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { 'Cache-Control': 'public, max-age=3600', ETag: etag });
+      return res.end();
+    }
+    res.writeHead(200, {
+      'Content-Type': match[1].toLowerCase(),
+      'Content-Length': image.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'public, max-age=3600',
+      ETag: etag
+    });
+    return res.end(image);
+  }
+  if (pathname === '/api/admin/market-logo' && (method === 'PUT' || method === 'DELETE')) {
+    requireAdmin(user);
+    checkRateLimit(req, 'admin-market-logo-update', 6, 60_000);
+    let nextDataUrl = '', mime = '', sizeBytes = 0;
+    if (method === 'PUT') {
+      const body = await readBody(req, 1_500_000);
+      const dataUrl = String(body.imageDataUrl || '');
+      const match = dataUrl.match(/^data:(image\\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+      if (!match) return sendJson(res, 400, { error: 'Поддерживаются только PNG, JPEG и WebP.' });
+      const image = Buffer.from(match[2], 'base64');
+      if (!image.length || image.toString('base64') !== match[2]) return sendJson(res, 400, { error: 'Некорректный файл логотипа.' });
+      if (image.length > 1024 * 1024) return sendJson(res, 413, { error: 'Размер логотипа — максимум 1 МБ.' });
+      mime = match[1].toLowerCase();
+      const signatureValid = mime === 'image/png'
+        ? image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+        : mime === 'image/jpeg'
+          ? image[0] === 255 && image[1] === 216 && image[2] === 255
+          : image.length >= 12 && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';
+      if (!signatureValid) return sendJson(res, 400, { error: 'Сигнатура изображения не соответствует выбранному формату.' });
+      sizeBytes = image.length;
+      nextDataUrl = 'data:' + mime + ';base64,' + match[2];
+    }
+    const before = Boolean(getMarketLogoDataUrl());
+    const updatedAt = Date.now();
+    const saveSetting = db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (nextDataUrl) {
+        saveSetting.run('marketLogo', nextDataUrl);
+        saveSetting.run('marketLogoUpdatedAt', String(updatedAt));
+      } else {
+        db.prepare('DELETE FROM settings WHERE key IN (?,?)').run('marketLogo', 'marketLogoUpdatedAt');
+      }
+      recordAdminAudit(user.id, 'market_logo_updated', 'site_branding', 'market-logo',
+        { configured: before }, { configured: Boolean(nextDataUrl), mime: mime || null, sizeBytes });
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+    return sendJson(res, 200, { ok: true, marketLogoUrl: getMarketLogoUrl(), configured: Boolean(nextDataUrl) });
+  }
+
+  if (pathname === '/api/settings' && method === 'GET') return sendJson(res, 200, { tonAddress: getTonAddress(), contactLinks: getContactLinks(), depositWallets: user?.role === 'admin' ? getDepositWallets() : getDepositWallets().filter(wallet => wallet.enabled), marketLogoUrl: getMarketLogoUrl() });
   if (pathname === '/api/settings' && method === 'PUT') {
     requireAdmin(user);
     const body = await readBody(req, 32_000);
@@ -5573,7 +5646,7 @@ server.maxHeadersCount = 100;
 ownerBootstrapPromise.then(() => {
   ensureProductSellerOwnership();
   server.listen(PORT, HOST, () => {
-    console.log(`Berserk Market работает: http://localhost:${PORT}`);
+    console.log(`Pak Market работает: http://localhost:${PORT}`);
     console.log(`WebAuthn origin: ${WEBAUTHN_ORIGIN}; RP ID: ${WEBAUTHN_RP_ID}`);
     if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_PUBLIC_DOMAIN) {
       if (!String(process.env.CLAMAV_HOST || '').trim()) console.warn('[security] ClamAV не настроен: загружаемые файлы проходят текущую проверку типа/сигнатуры, но не полноценный антивирусный анализ.');
