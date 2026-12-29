@@ -14,7 +14,7 @@ test('HTML loads frontend assets and has unique static IDs', () => {
   assert.ok(html.includes('<html lang="ru">'));
   assert.ok(html.includes('src="app.js?v=20261229-marketplace-visual-refresh-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
-  assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'stylesheet cache version must match current release');
+  assert.ok(html.includes('href="style.css?v=20261229-berserk-gloss-neutral-v1'), 'stylesheet cache version must match current release');
   assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -588,4 +588,13 @@ test('chat fraud keyword warnings and send interception are removed', () => {
   const css = read('style.css');
   assert.doesNotMatch(ui, /fraudWarningForText|renderFraudWarning|wrapChatSend|mp-chat-warning/);
   assert.doesNotMatch(css, /\.mp-chat-warning/);
+});
+
+
+test('Berserk visual polish keeps text neutral and adds restrained gloss', () => {
+  const css = read('style.css');
+  assert.ok(css.includes('/* BERSERK_NEUTRAL_TEXT_GLOSS_V1 */'));
+  assert.ok(css.includes('.logo-text span { color: var(--text) !important; }'));
+  assert.ok(css.includes('inset 0 1px 0 rgba(255,255,255,.085)'));
+  assert.ok(css.includes(':root[data-theme="light"] .mp-promoted-label'));
 });
