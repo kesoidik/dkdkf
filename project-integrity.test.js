@@ -15,7 +15,7 @@ test('HTML loads frontend assets and has unique static IDs', () => {
   assert.ok(html.includes('src="app.js?v=20261229-repeat-ai-purchase-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
   assert.ok(html.includes('href="style.css?v=20261229-pak-multimodal-v1&chat-search-dark=1&round-controls=1"'), 'stylesheet cache version must match current release');
-  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-compact-marketplace-v1"'), 'marketplace UI cache version must match current release');
+  assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-cards-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
   assert.equal(ids.length, new Set(ids).size, 'HTML contains duplicate id attributes');
@@ -58,20 +58,22 @@ test('checkboxes and radio controls use circular accessible styling', () => {
   assert.match(css, /input\[type="radio"\]:focus-visible/);
 });
 
-test('catalog cards use the Playerok-style service, image, price and seller hierarchy', () => {
+test('catalog cards use service, model/title, description, verified rating and a three-column grid', () => {
   const app = read('app.js'), css = read('style.css'), html = read('index.html');
-  const start = app.indexOf('function renderProducts()');
-  const end = app.indexOf('\nfunction getCategoryName', start);
+  assert.ok(app.includes('function renderMarketplaceProductCard(p)'), 'catalog should use one shared card template');
+  const start = app.indexOf('function renderMarketplaceProductCard(p)');
+  const end = app.indexOf('\nwindow.bmRenderMarketplaceProductCard', start);
   const render = app.slice(start, end);
-  assert.ok(render.indexOf('product-service-title') < render.indexOf('product-image'));
-  assert.ok(render.indexOf('product-image') < render.indexOf('product-price'));
-  assert.ok(render.indexOf('product-price') < render.indexOf('product-seller'));
-  assert.ok(render.includes('p.serviceTitle || p.title'));
+  assert.ok(render.indexOf('mp-card-top') < render.indexOf('mp-card-title'));
+  assert.ok(render.indexOf('mp-card-title') < render.indexOf('mp-card-description'));
+  assert.ok(render.indexOf('mp-card-description') < render.indexOf('data-mp-card-rating'));
+  assert.ok(render.indexOf('data-mp-card-rating') < render.indexOf('mp-card-footer'));
+  assert.ok(render.includes('p.aiModel') && render.includes('data-card-open'));
+  assert.ok(app.includes('getProductTitleBrandMarkup(p, \'small\')'));
   assert.ok(html.includes('id="sellerProductTitle"'));
-  assert.match(css, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
-  assert.ok(css.includes('@media (max-width:1023px)'));
+  assert.match(css, /grid-template-columns:\s*repeat\(3,minmax\(0,1fr\)\)\s*!important/);
+  assert.ok(css.includes('overflow-x:auto') && css.includes('.service-filter-icon'));
 });
-
 test('registration requires a profile name and marketplace sellers resolve the current profile name', () => {
   const server = read('server.js'), app = read('app.js'), html = read('index.html');
   assert.ok(server.includes('const displayName = String(body.displayName ??'), 'registration must read a display name');
@@ -148,7 +150,7 @@ test('deposit and admin endpoints remain wired to the frontend', () => {
   assert.match(app, /data-deposit-verify/);
 });
 
-test('marketplace catalog uses five desktop columns and ranks sellers by verified reputation and liquidity', () => {
+test('marketplace catalog uses three desktop columns and retains server-ranked products', () => {
   const server = read('server.js'), app = read('app.js'), css = read('style.css');
   assert.ok(server.includes('function sellerMarketplaceSnapshot()'), 'seller metrics must be calculated server-side');
   assert.ok(server.includes("level='top'") && server.includes("listingLimit=30"), 'top seller level and listing cap must exist');
@@ -157,12 +159,18 @@ test('marketplace catalog uses five desktop columns and ranks sellers by verifie
   assert.ok(server.includes('catalogProducts(listProducts(user?.role === \'admin\'))'), 'public catalog must use recommendation ranking');
   assert.ok(server.includes('productSalesCount') && server.includes('productDemandCount'), 'recommendations must consider product liquidity');
   assert.ok(server.includes('sellerReviewCount') && server.includes('averageRating'), 'recommendations must use verified review aggregates');
-  assert.ok(app.includes('product-seller-profile-link') && app.includes('data-open-public-profile'), 'cards must link to the public seller profile');
-  assert.ok(app.includes('renderRatingStars(p.sellerRating)'), 'cards must show the seller rating with fractional star fills');
-  const cardRender = app.slice(app.indexOf('function renderProducts()'), app.indexOf('\nfunction getCategoryName'));
-  assert.ok(!cardRender.includes('product-reputation'), 'catalog cards must not show seller level or rating badges');
-  assert.ok(app.includes("(p.serviceTitle || '').toLowerCase().includes(q)"), 'catalog search must include seller-defined service title');
-  assert.match(css, /\.products-grid\s*\{[^}]*repeat\(5,minmax\(0,1fr\)\)/, 'desktop catalog must show five cards per row');
+  assert.ok(app.includes('function renderRatingStars(value)'), 'seller profile ratings should remain available');
+  assert.ok(app.includes('function renderMarketplaceProductCard(p)'), 'catalog cards use the shared renderer');
+  assert.match(css, /grid-template-columns:\s*repeat\(3,minmax\(0,1fr\)\)\s*!important/);
+});
+test('catalog cards expose verified reviews and per-account likes without changing orders', () => {
+  const app = read('app.js'), ui = read('marketplace-ui.js'), server = read('marketplace-server.js');
+  assert.ok(server.includes('CREATE TABLE IF NOT EXISTS mp_likes'), 'likes must be persisted per account and product');
+  assert.ok(server.includes('/api/marketplace/card-stats') && server.includes('FROM product_reviews'), 'card rating must come from verified product reviews');
+  assert.ok(server.includes('mp_likes(user_id,product_id,created_at)'), 'like records are unique per account and product');
+  assert.ok(ui.includes('data-mp-like') && ui.includes('toggleLike'), 'catalog displays an actionable like control');
+  assert.ok(ui.includes('renderCardRating') && ui.includes('likeCount'), 'cards display review rating and like count');
+  assert.ok(app.includes('data-card-open'), 'card purchase button opens the existing product flow');
 });
 test('native deposit wallets are validated with their recipient address for every supported network', () => {
   const server = read('server.js');
@@ -314,19 +322,16 @@ test('2FA fields and passkey recovery request a code only when 2FA is enabled', 
 });
 
 
-test('marketplace cards use service headings, seller IDs and a responsive five-column grid', () => {
+test('marketplace cards use service headings and responsive three-column layout', () => {
   const app = read('app.js'), server = read('server.js'), html = read('index.html'), css = read('style.css');
-  assert.ok(app.includes('p.serviceTitle || p.title'), 'catalog must show seller-defined service title');
-  assert.ok(app.includes('Продавец: <button') && app.includes('product-seller-profile-link'), 'catalog seller label must open the seller profile');
+  assert.ok(app.includes('function renderMarketplaceProductCard(p)'), 'catalog uses the common product-card renderer');
   assert.ok(!app.includes('ID владельца:'), 'catalog must not show the old owner-ID label');
   assert.ok(app.includes("const serviceTitle = getProductServiceBrandLabel(serviceBrand) || 'Другое';"), 'seller form must persist the selected service label');
   assert.ok(server.includes('const serviceTitle = String(raw.serviceTitle || title)'), 'server must normalize and persist service title');
   assert.ok(html.includes('id="sellerProductTitle"'), 'seller form must contain the product title field');
-  assert.match(css, /\.products-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/, 'desktop catalog must show five cards per row');
+  assert.match(css, /grid-template-columns:\s*repeat\(3,minmax\(0,1fr\)\)\s*!important/);
   assert.ok(css.includes('@media (max-width:560px)'), 'catalog must adapt to mobile screens');
 });
-
-
 test('site uses a deep navy #080B24 background and has no legacy Berserk video background', () => {
   const html = read('index.html');
   const css = read('style.css');
