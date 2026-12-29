@@ -167,7 +167,7 @@ test('catalog cards expose verified reviews and per-account likes without changi
   const app = read('app.js'), ui = read('marketplace-ui.js'), server = read('marketplace-server.js');
   assert.ok(server.includes('CREATE TABLE IF NOT EXISTS mp_likes'), 'likes must be persisted per account and product');
   assert.ok(server.includes('/api/marketplace/card-stats') && server.includes('FROM product_reviews'), 'card rating must come from verified product reviews');
-  assert.ok(server.includes('mp_likes(user_id,product_id,created_at)'), 'like records are unique per account and product');
+  assert.ok(server.includes('INSERT OR IGNORE INTO mp_likes(user_id,product_id,created_at)'), 'like records are unique per account and product');
   assert.ok(ui.includes('data-mp-like') && ui.includes('toggleLike'), 'catalog displays an actionable like control');
   assert.ok(ui.includes('renderCardRating') && ui.includes('likeCount'), 'cards display review rating and like count');
   assert.ok(app.includes('data-card-open'), 'card purchase button opens the existing product flow');
