@@ -73,7 +73,13 @@
   function renderCardRating(stat) {
     const count=Number(stat&&stat.reviewCount)||0,average=Number(stat&&stat.averageRating)||0;
     if(!count)return '<span class="mp-rating-empty">Нет отзывов</span>';
-    return '<span class="mp-rating-stars" aria-label="Рейтинг '+average.toFixed(1)+' из 5">★★★★★</span>'+
+    const stars=Array.from({length:5},(_,index)=>{
+      const fill=Math.max(0,Math.min(1,average-index));
+      const state=fill>=1?'full':fill>0?'partial':'empty';
+      return '<span class="mp-rating-star mp-rating-star--'+state+'"'+
+        (state==='partial'?' style="--star-fill:'+Math.round(fill*100)+'%"':'')+'>★</span>';
+    }).join('');
+    return '<span class="mp-rating-stars" aria-label="Рейтинг '+average.toFixed(1)+' из 5">'+stars+'</span>'+
       '<strong class="mp-rating-value">'+average.toFixed(1)+'</strong><span class="mp-rating-count">('+count+')</span>';
   }
   async function loadCardStats() {
