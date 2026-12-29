@@ -255,7 +255,7 @@ async function createRootPasskeyProof(targetPath, targetMethod) {
   const query = new URLSearchParams({ method: targetMethod, path: targetPath });
   const challengeData = await apiRequest('/api/auth/root-proof/options?' + query.toString());
   if (challengeData.required === false) return null;
-  if (!window.PublicKeyCredential || !navigator.credentials?.get) throw new Error('Этот браузер не поддерживает WebAuthn. Откройте Pak Market в актуальном браузере через localhost или HTTPS.');
+  if (!window.PublicKeyCredential || !navigator.credentials?.get) throw new Error('Этот браузер не поддерживает WebAuthn. Откройте Berserk Market в актуальном браузере через localhost или HTTPS.');
   const assertion = await navigator.credentials.get({ publicKey: preparePublicKeyOptions(challengeData.options) });
   if (!assertion) throw new Error('Подтверждение ключом доступа отменено. Операция не выполнена.');
   return { requestId: challengeData.requestId, response: serializeWebAuthnCredential(assertion) };
@@ -517,7 +517,7 @@ function initMarketLogoEditor() {
       applyMarketLogo();
       renderMarketLogoPreview();
       if (status) status.textContent = 'Логотип сохранён и опубликован на сайте.';
-      showToast('Логотип Pak Market обновлён.', 'success');
+      showToast('Логотип Berserk Market обновлён.', 'success');
     } catch (error) {
       save.disabled = false;
       if (status) status.textContent = error.message || 'Не удалось сохранить логотип.';
@@ -534,7 +534,7 @@ function initMarketLogoEditor() {
       save.disabled = true;
       applyMarketLogo();
       renderMarketLogoPreview();
-      if (status) status.textContent = 'Используется стандартный знак Pak Market.';
+      if (status) status.textContent = 'Используется стандартный знак Berserk Market.';
       showToast('Стандартный знак восстановлен.', 'success');
     } catch (error) {
       if (status) status.textContent = error.message || 'Не удалось сбросить логотип.';
@@ -1403,7 +1403,7 @@ function setupSearch() {
 let authRegisterMode = false;
 
 function isOwnerAccount(user = currentUser) {
-  return Boolean(user && user.isAdmin === true && user.accountId === 'PM-00000001');
+  return Boolean(user && user.isAdmin === true && user.accountId === 'BM-00000001');
 }
 
 function navigateTo(page) {
@@ -3590,7 +3590,7 @@ function renderSidebarAds(containerId, placement) {
   root.innerHTML = ads.map(ad => {
     const image = ad.imageUrl
       ? '<img class="sidebar-ad-image" loading="lazy" referrerpolicy="no-referrer" src="' + escapeHtml(ad.imageUrl) + '" alt="' + escapeHtml(ad.title) + '">'
-      : '<span class="sidebar-ad-image-placeholder">PAK MARKET</span>';
+      : '<span class="sidebar-ad-image-placeholder">BERSERK MARKET</span>';
     return '<a class="sidebar-ad-card" href="' + escapeHtml(ad.targetUrl) + '" target="_blank" rel="noopener noreferrer sponsored">' +
       image + '<span class="sidebar-ad-copy"><span class="sidebar-ad-tag">РЕКЛАМА</span>' +
       '<strong class="sidebar-ad-title">' + escapeHtml(ad.title) + '</strong>' +
@@ -6271,7 +6271,7 @@ function bmChatBytes(value){const n=Number(value)||0;return n<1024? n+' Б':n<10
 function bmChatListItem(chat){
   const avatar=chat.peerAvatarUrl?'<img class="chat-list-avatar" src="'+escapeHtml(chat.peerAvatarUrl)+'" alt="" loading="lazy" data-bm-hide-on-error>':'<span class="chat-list-avatar chat-list-avatar--empty" aria-hidden="true">👤</span>';
   const peer=chat.peerUserId?'<a class="chat-list-profile" href="#" data-bm-profile="'+Number(chat.peerUserId)+'" title="Открыть профиль">'+avatar+'</a>':avatar;
-  const status=chat.chatType==='pak'?'Помощник Pak Market':chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
+  const status=chat.chatType==='pak'?'Помощник Berserk Market':chat.chatType==='direct'?(chat.requestStatus==='pending'?(chat.isRequestRecipient?'Запрос на переписку':'Ожидает принятия') :chat.requestStatus==='declined'?'Запрос отклонён':'Личная переписка')
     :chat.chatType==='support'?(isOwnerAccount()?'Обращение в поддержку':'Поддержка'):chat.escrowStatus==='released'?'Сделка завершена':chat.escrowStatus==='funded'?'Средства заморожены':'Ожидает оплаты';
   return '<div class="chat-list-row">'+peer+'<button type="button" class="chat-list-item'+(chat.id===bmEscrowChatState.activeId?' active':'')+'" data-chat-open="'+escapeHtml(chat.id)+'">'+
     '<span class="chat-list-item-top"><strong>'+escapeHtml(chat.title||'Чат')+'</strong>'+(chat.unreadCount?'<span class="chat-unread-pill">'+(chat.unreadCount>99?'99+':chat.unreadCount)+'</span>':'')+'</span>'+
@@ -6677,9 +6677,9 @@ async function bmCreateEscrowOrder(product){
 function showEscrowPayment(order,tonAddress,product){
   const body=document.getElementById('modalBody');if(!body)return;
   body.innerHTML='<div class="escrow-payment-screen"><button type="button" class="btn btn-outline" id="escrowPaymentBack">← Назад</button>'+
-    '<span class="right-sidebar-eyebrow">PAK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
+    '<span class="right-sidebar-eyebrow">BERSERK MARKET · TON ESCROW</span><h2>Оплата с заморозкой</h2>'+
     '<p>После подтверждения TON-транзакции откроется чат. Продавец получит зачисление на баланс только после подтверждения получения с обеих сторон.</p>'+
-    '<p class="escrow-custody-note">Важно: платёж поступает на TON-кошелёк владельца Pak Market и удерживается им до завершения заказа. Это централизованный эскроу сайта, а не смарт-контракт с автоматической блокировкой средств.</p>'+
+    '<p class="escrow-custody-note">Важно: платёж поступает на TON-кошелёк владельца Berserk Market и удерживается им до завершения заказа. Это централизованный эскроу сайта, а не смарт-контракт с автоматической блокировкой средств.</p>'+
     '<div class="escrow-payment-field"><label>Сумма к оплате · TON</label><code id="escrowTonAmount">'+escapeHtml(String(order.tonAmount))+' TON</code><button type="button" class="btn btn-outline" id="escrowCopyAmount">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Адрес владельца сайта · сеть TON</label><code id="escrowTonWallet">'+escapeHtml(tonAddress)+'</code><button type="button" class="btn btn-outline" id="escrowCopyWallet">Копировать</button></div>'+
     '<div class="escrow-payment-field"><label>Уникальный комментарий · обязателен</label><code id="escrowTonMemo">'+escapeHtml(order.memo)+'</code><button type="button" class="btn btn-outline" id="escrowCopyMemo">Копировать</button></div>'+
@@ -6761,7 +6761,7 @@ document.addEventListener('click', event => {
   if (typeof handler !== 'function') return;
   event.preventDefault();
   Promise.resolve(handler(target.dataset.bmId || '')).catch(error => {
-    console.error('Pak Market action failed:', error);
+    console.error('Berserk Market action failed:', error);
     showToast(error?.message || 'Не удалось выполнить действие.', 'error');
   });
 });
