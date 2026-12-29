@@ -4085,3 +4085,58 @@ input[type="radio"]:hover:not(:disabled) {
   .mp-card-body { padding:12px !important; }
   .mp-card-description { min-height:0; -webkit-line-clamp:4; }
 }
+
+
+/* Large product photo cover in marketplace cards */
+.mp-card-cover {
+  position:relative;
+  display:flex;
+  flex:0 0 140px;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  height:140px;
+  min-height:140px;
+  overflow:hidden;
+  border-bottom:1px solid var(--border);
+  background:var(--surface-raised);
+}
+.mp-card-cover-image {
+  display:block;
+  width:100%;
+  height:100%;
+  max-width:100%;
+  object-fit:contain;
+  object-position:center;
+}
+.mp-card-cover--empty {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(139,113,255,.17), transparent 68%),
+    var(--surface-raised);
+}
+.mp-card-cover--empty span {
+  display:flex;
+  width:54px;
+  height:54px;
+  align-items:center;
+  justify-content:center;
+  border:1px solid var(--border);
+  border-radius:15px;
+  background:rgba(255,255,255,.035);
+  color:var(--text);
+  font-size:1.75rem;
+}
+.mp-card-cover-count {
+  position:absolute;
+  right:10px;
+  bottom:9px;
+  padding:4px 8px;
+  border:1px solid rgba(255,255,255,.16);
+  border-radius:7px;
+  background:rgba(5,8,22,.82);
+  color:#fff;
+  font-size:.7rem;
+  font-weight:750;
+  line-height:1.2;
+  pointer-events:none;
+}

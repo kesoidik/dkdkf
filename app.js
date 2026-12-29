@@ -785,12 +785,19 @@ function renderMarketplaceProductCard(p) {
       '</span>'
     : '';
   const price = getMarketplaceCardPriceMarkup(p);
+  const photos = getProductPhotos(p);
+  const cardCover = photos.length
+    ? '<div class="mp-card-cover">' +
+        '<img class="mp-card-cover-image" src="' + escapeHtml(photos[0]) + '" alt="' + escapeHtml(title) + '" loading="lazy" decoding="async">' +
+        (photos.length > 1 ? '<span class="mp-card-cover-count">+' + (photos.length - 1) + '</span>' : '') +
+      '</div>'
+    : '<div class="mp-card-cover mp-card-cover--empty" aria-hidden="true"><span>' + escapeHtml(getCategoryEmoji(p.category)) + '</span></div>';
   return '<article class="product-card mp-product-card" data-marketplace-id="' + id + '" data-id="' + id + '">' +
     '<header class="mp-card-top"><div class="mp-card-service">' +
       '<span class="mp-card-service-icon">' + icon + '</span>' +
       '<span class="mp-card-service-name">' + escapeHtml(serviceName) + '</span>' +
       (isAi ? '<span class="ai-product-tier ai-tier--' + tariff.toLowerCase() + '">' + tariff + '</span>' : '') +
-    '</div></header>' +
+    '</div></header>' + cardCover +
     '<div class="product-body mp-card-body">' + promo +
       '<strong class="mp-card-title">' + escapeHtml(title) + '</strong>' +
       '<p class="mp-card-description">' + (description ? escapeHtml(description) : '<span class="mp-card-no-description">Описание не добавлено.</span>') + '</p>' +
