@@ -597,4 +597,6 @@ test('Berserk visual polish keeps text neutral and adds restrained gloss', () =>
   assert.ok(css.includes('.logo-text span { color: var(--text) !important; }'));
   assert.ok(css.includes('inset 0 1px 0 rgba(255,255,255,.085)'));
   assert.ok(css.includes(':root[data-theme="light"] .mp-promoted-label'));
+  assert.ok(css.includes('.product-category,\\n.seller-order-head span'));
+  assert.ok(css.includes(':root[data-theme="light"] .nav-link.active { color: var(--text) !important; }'));
 });
