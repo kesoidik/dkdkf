@@ -653,7 +653,7 @@ function marketplaceCategorySlug(label) {
   const transliteration = { а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'shch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya' };
   return String(label || '').toLocaleLowerCase('ru-RU').split('')
     .map(char => transliteration[char] ?? char).join('').normalize('NFKD')
-    .replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
@@ -672,7 +672,7 @@ async function addMarketplaceCategory() {
   const input = document.getElementById('adminNewCategoryName');
   const status = document.getElementById('adminCategoryStatus');
   const button = document.getElementById('adminAddCategoryBtn');
-  const label = String(input?.value || '').trim().replace(/\\s+/g, ' ');
+  const label = String(input?.value || '').trim().replace(/\s+/g, ' ');
   if (!label || label.length > 32) {
     if (status) status.textContent = 'Укажите название категории длиной от 1 до 32 символов.';
     input?.focus(); return;
@@ -1116,7 +1116,7 @@ function renderGlasslineRightRail() {
   glasslineRailKey = signature;
   const timestamp = product => {
     const raw = product && (product.createdAt || product.updatedAt || product.created_at);
-    if (typeof raw === 'number' || /^\\d+$/.test(String(raw || ''))) return Number(raw) || 0;
+    if (typeof raw === 'number' || /^\d+$/.test(String(raw || ''))) return Number(raw) || 0;
     const parsed = Date.parse(String(raw || ''));
     return Number.isFinite(parsed) ? parsed : 0;
   };
@@ -1352,9 +1352,9 @@ function setupNavigation() {
 
 // ===================== FILTERS & SEARCH =====================
 function setupFilters() {
-  const filterButtons = [...document.querySelectorAll('.filter-btn')];
+  const filterButtons = () => [...document.querySelectorAll('.filter-btn')];
   const syncFilterButtons = () => {
-    filterButtons.forEach(btn => {
+    filterButtons().forEach(btn => {
       const active = btn.dataset.category === 'all'
         ? selectedCatalogCategories.size === 0 && selectedCatalogBrands.size === 0
         : btn.dataset.brand
@@ -1364,7 +1364,7 @@ function setupFilters() {
       btn.setAttribute('aria-pressed', String(active));
     });
   };
-  filterButtons.forEach(btn => btn.addEventListener('click', () => {
+  const applyFilterButton = btn => {
     if (btn.dataset.category === 'all') {
       selectedCatalogCategories.clear();
       selectedCatalogBrands.clear();
@@ -1380,14 +1380,25 @@ function setupFilters() {
     currentCategory = selectedCatalogCategories.size === 1 ? [...selectedCatalogCategories][0] : 'all';
     if (!(selectedCatalogCategories.size === 1 && selectedCatalogCategories.has('ai'))) {
       currentAiTier = 'all';
-      document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b.dataset.aiTier === 'all'));
+      document.querySelectorAll('.ai-tariff-filter').forEach(button => button.classList.toggle('active', button.dataset.aiTier === 'all'));
     }
     syncFilterButtons();
     renderProducts();
-  }));
-  document.querySelectorAll('.ai-tariff-filter').forEach(btn => btn.addEventListener('click', () => {
-    currentAiTier = btn.dataset.aiTier || 'all';
-    document.querySelectorAll('.ai-tariff-filter').forEach(b => b.classList.toggle('active', b === btn));
+  };
+
+  const categoryStrip = document.querySelector('#page-home .category-strip');
+  if (categoryStrip && categoryStrip.dataset.filterDelegationBound !== 'true') {
+    categoryStrip.dataset.filterDelegationBound = 'true';
+    categoryStrip.addEventListener('click', event => {
+      const button = event.target.closest('.filter-btn');
+      if (button && categoryStrip.contains(button)) applyFilterButton(button);
+    });
+  }
+  filterButtons().filter(button => !button.closest('.category-strip'))
+    .forEach(button => button.addEventListener('click', () => applyFilterButton(button)));
+  document.querySelectorAll('.ai-tariff-filter').forEach(button => button.addEventListener('click', () => {
+    currentAiTier = button.dataset.aiTier || 'all';
+    document.querySelectorAll('.ai-tariff-filter').forEach(item => item.classList.toggle('active', item === button));
     renderProducts();
   }));
   syncFilterButtons();
