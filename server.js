@@ -5565,7 +5565,7 @@ function serveStatic(req, res, url) {
   }
 
   // Only public frontend files may be served.
-  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/theme.js', '/style.css', '/pak-glassline.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
+  const isPublicRootFile = ['/index.html', '/app.js', '/communities-ui.js', '/marketplace-ui.js', '/theme.js', '/style.css', '/pak-glassline.css', '/pak-glassline-precision.css', '/info.html', '/info.js', '/info.css'].includes(pathname);
   const isPublicAsset = pathname.startsWith('/assets/') && segments.length > 1;
   if (!isPublicRootFile && !isPublicAsset) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
