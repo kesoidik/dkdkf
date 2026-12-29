@@ -5,6 +5,8 @@ function createMarketplaceApi(o) {
   const {db,sendJson,readBody,requireAuth,requireAdmin,scanBufferIfConfigured,getProduct,listProducts,resolveProductSellerId,appendOrderEvent,createBalanceLedgerEntry,recordPlatformFinanceEntry,checkRateLimit}=o;
   db.exec([
     "CREATE TABLE IF NOT EXISTS mp_favorites(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,product_id INTEGER NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,product_id))",
+    "CREATE TABLE IF NOT EXISTS mp_likes(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,product_id INTEGER NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,product_id))",
+    "CREATE INDEX IF NOT EXISTS idx_mp_likes_product ON mp_likes(product_id)",
     "CREATE TABLE IF NOT EXISTS mp_views(product_id INTEGER NOT NULL,visitor_hash TEXT NOT NULL,view_date TEXT NOT NULL,views INTEGER NOT NULL DEFAULT 1,last_viewed_at INTEGER NOT NULL,UNIQUE(product_id,visitor_hash,view_date))",
     "CREATE TABLE IF NOT EXISTS mp_saved_searches(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,query TEXT NOT NULL DEFAULT '',filters TEXT NOT NULL DEFAULT '{}',notify_new INTEGER NOT NULL DEFAULT 1,notify_price_drop INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS mp_questions(id INTEGER PRIMARY KEY AUTOINCREMENT,product_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,answer TEXT NOT NULL DEFAULT '',answered_by INTEGER REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL,answered_at INTEGER)",
@@ -141,11 +143,39 @@ function createMarketplaceApi(o) {
     const method=req.method||'GET',path=url.pathname,send=(s,b,h)=>sendJson(res,s,b,h);
     try{
       if(path==='/api/marketplace/trust'&&method==='GET'){const id=Number(url.searchParams.get('id')||0);if(id)return send(200,{trust:trustFor(id)});const ids=String(url.searchParams.get('ids')||'').split(',').map(Number).filter(x=>Number.isSafeInteger(x)&&x>0).slice(0,30);return send(200,{trust:Object.fromEntries(ids.map(x=>[x,trustFor(x)]))});}
+      if(path==='/api/marketplace/card-stats'&&method==='GET'){
+        checkRateLimit&&checkRateLimit(req,'marketplace-card-stats',120,60000);
+        const ids=Array.from(new Set(String(url.searchParams.get('ids')||'').split(',')
+          .map(Number).filter(x=>Number.isSafeInteger(x)&&x>0))).slice(0,100);
+        if(!ids.length)return send(200,{stats:{}});
+        const placeholders=ids.map(()=>'?').join(',');
+        const reviews=db.prepare('SELECT product_id productId,COUNT(*) reviewCount,ROUND(AVG(rating),1) averageRating FROM product_reviews WHERE product_id IN ('+placeholders+') GROUP BY product_id').all(...ids);
+        const likes=db.prepare('SELECT product_id productId,COUNT(*) likeCount FROM mp_likes WHERE product_id IN ('+placeholders+') GROUP BY product_id').all(...ids);
+        const liked=user?db.prepare('SELECT product_id productId FROM mp_likes WHERE user_id=? AND product_id IN ('+placeholders+')').all(Number(user.id),...ids):[];
+        const reviewMap=new Map(reviews.map(row=>[Number(row.productId),row]));
+        const likeMap=new Map(likes.map(row=>[Number(row.productId),Number(row.likeCount)]));
+        const likedSet=new Set(liked.map(row=>Number(row.productId)));
+        const stats=Object.fromEntries(ids.map(id=>{
+          const review=reviewMap.get(id);
+          return [id,{averageRating:review&&review.averageRating!==null?Number(review.averageRating):null,
+            reviewCount:review?Number(review.reviewCount):0,likeCount:likeMap.get(id)||0,liked:likedSet.has(id)}];
+        }));
+        return send(200,{stats});
+      }
       if(path==='/api/marketplace/search'&&method==='GET'){checkRateLimit&&checkRateLimit(req,'marketplace-search',90,60000);const filters=cleanFilters(Object.fromEntries(['minPrice','maxPrice','minRating','minSales','sort','category','tariff'].map(k=>[k,url.searchParams.get(k)])));return send(200,{products:search(url.searchParams.get('q')||'',filters,user),filters});}
       const view=path.match(/^\/api\/marketplace\/products\/(\d+)\/view$/);
       if(view&&method==='POST'){const p=getP(view[1]);if(!p.active)return send(404,{error:'Объявление недоступно.'});const b=await readBody(req,2000),visitor=txt(user?'u:'+user.id:b.visitorKey,120);if(visitor.length<12)return send(400,{error:'Не удалось определить посетителя.'});const date=new Date(now()).toISOString().slice(0,10),hash=crypto.createHash('sha256').update(visitor).digest('hex');db.prepare('INSERT INTO mp_views(product_id,visitor_hash,view_date,views,last_viewed_at) VALUES(?,?,?,1,?) ON CONFLICT(product_id,visitor_hash,view_date) DO UPDATE SET views=mp_views.views+1,last_viewed_at=excluded.last_viewed_at').run(p.id,hash,date,now());return send(200,{ok:true});}
       if(path==='/api/marketplace/favorites'&&method==='GET'){requireAuth(user);const rows=db.prepare('SELECT product_id productId,created_at createdAt FROM mp_favorites WHERE user_id=? ORDER BY created_at DESC').all(user.id);return send(200,{favorites:rows.map(r=>({...r,productId:Number(r.productId),createdAt:Number(r.createdAt)}))});}
-      const fav=path.match(/^\/api\/marketplace\/favorites\/(\d+)$/);
+      const like=path.match(/^\/api\/marketplace\/products\/(\d+)\/like$/);
+       if(like&&(method==='POST'||method==='DELETE')){
+         requireAuth(user);checkRateLimit&&checkRateLimit(req,'marketplace-like',90,60000);
+         const p=getP(like[1]);if(!p.active)return send(404,{error:'Объявление недоступно.'});
+         if(method==='POST')db.prepare('INSERT OR IGNORE INTO mp_likes(user_id,product_id,created_at) VALUES(?,?,?)').run(Number(user.id),p.id,now());
+         else db.prepare('DELETE FROM mp_likes WHERE user_id=? AND product_id=?').run(Number(user.id),p.id);
+         const likeCount=Number(db.prepare('SELECT COUNT(*) count FROM mp_likes WHERE product_id=?').get(p.id).count||0);
+         return send(200,{ok:true,liked:method==='POST',likeCount});
+       }
+       const fav=path.match(/^\/api\/marketplace\/favorites\/(\d+)$/);
       if(fav&&(method==='POST'||method==='DELETE')){requireAuth(user);const p=getP(fav[1]);if(method==='POST')db.prepare('INSERT OR IGNORE INTO mp_favorites(user_id,product_id,created_at) VALUES(?,?,?)').run(user.id,p.id,now());else db.prepare('DELETE FROM mp_favorites WHERE user_id=? AND product_id=?').run(user.id,p.id);return send(200,{ok:true,favorite:method==='POST'});}
       if(path==='/api/marketplace/saved-searches'&&method==='GET'){requireAuth(user);const rows=db.prepare('SELECT id,title,query,filters,notify_new notifyNew,notify_price_drop notifyPriceDrop,created_at createdAt FROM mp_saved_searches WHERE user_id=? ORDER BY updated_at DESC').all(user.id);return send(200,{searches:rows.map(r=>({...r,id:Number(r.id),filters:parse(r.filters),notifyNew:Boolean(r.notifyNew),notifyPriceDrop:Boolean(r.notifyPriceDrop),createdAt:Number(r.createdAt)}))});}
       if(path==='/api/marketplace/saved-searches'&&method==='POST'){requireAuth(user);const b=await readBody(req,8000),title=txt(b.title,60),query=txt(b.query,96),filters=cleanFilters(b.filters||{});if(!title)return send(400,{error:'Укажите название поиска.'});if(Number(db.prepare('SELECT COUNT(*) n FROM mp_saved_searches WHERE user_id=?').get(user.id).n)>=30)return send(429,{error:'Можно сохранить не более 30 поисков.'});const t=now(),r=db.prepare('INSERT INTO mp_saved_searches(user_id,title,query,filters,notify_new,notify_price_drop,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id,title,query,JSON.stringify(filters),b.notifyNew===false?0:1,b.notifyPriceDrop===false?0:1,t,t);return send(201,{ok:true,id:Number(r.lastInsertRowid)});}

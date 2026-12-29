@@ -486,9 +486,12 @@ function populateProductServiceSelectors() {
 function populateCatalogServiceFilters() {
   const host = document.getElementById('serviceFilters');
   if (!host) return;
-  host.innerHTML = '<span class="service-filter-label">Сервисы:</span>' + PRODUCT_SERVICE_BRAND_GROUPS.latin.map(id =>
-    '<button type="button" class="filter-btn" data-brand="' + id + '" aria-pressed="false">' + escapeHtml(getProductServiceBrandLabel(id)) + '</button>'
-  ).join('');
+  host.innerHTML = '<span class="service-filter-label">Сервисы:</span>' + PRODUCT_SERVICE_BRAND_GROUPS.latin.map(id => {
+    const icon = getProductTitleBrandMarkup({ serviceBrand: id }, 'small') ||
+      '<span class="mp-service-fallback" aria-hidden="true">' + escapeHtml(getProductServiceBrandLabel(id).slice(0, 1)) + '</span>';
+    return '<button type="button" class="filter-btn" data-brand="' + id + '" aria-pressed="false">' +
+      '<span class="service-filter-icon">' + icon + '</span><span>' + escapeHtml(getProductServiceBrandLabel(id)) + '</span></button>';
+  }).join('');
 }
 
 function getProductServiceBrand(product) {
@@ -630,6 +633,12 @@ async function readAiUploadFromInput(inputId) {
   const result = await fileAsDataUrl(file), encoded = String(result.data || '').split(',').pop(); if (!encoded) throw new Error('Не удалось прочитать текстовый файл.');
   return { name: file.name, data: encoded };
 }
+window.bmDownloadCatalogAiProduct = function(productId, fallbackProduct) {
+  const id = Number(productId);
+  const product = products.find(item => Number(item.id) === id) || fallbackProduct;
+  if (product) return downloadAiProductFile(product);
+  if (typeof openProductModal === 'function') openProductModal(id);
+};
 async function downloadAiProductFile(product) {
   const endpoint = '/api/products/' + encodeURIComponent(product.id) + '/ai-file', headers = {};
   try { const proof = await bmCreateDeviceRequestProof(endpoint, 'GET', null, ''); if (proof) headers['X-BM-Device-Proof'] = JSON.stringify(proof);
@@ -741,9 +750,66 @@ function renderAiProductModal(product, body) {
     });
   });
 }
+function getMarketplaceCardPriceMarkup(p) {
+  const isAi = p.category === 'ai';
+  const tariffRaw = String(p.aiTariff || 'FREE').toUpperCase();
+  const tariff = ['FREE', 'PRO', 'MAX'].includes(tariffRaw) ? tariffRaw : 'FREE';
+  if (isAi && tariff === 'FREE') return '';
+  if (isAi) {
+    return (Number(p.price) > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу') +
+      (Number(p.priceTon) > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>TON</span>' : '');
+  }
+  if (p.special === 'stars' || p.special === 'premium') return getSpecialListingPriceMarkup(p);
+  if (p.special === 'usdt') {
+    const config = getUsdtExchangeConfig(p);
+    return 'от ' + formatTon(usdtToTon(config.minUsd, config)) + ' GRAM / $' + config.minUsd;
+  }
+  return (Number(p.priceTon) > 0 ? formatListingGram(p.priceTon) + ' <span>TON</span> · ' : '') +
+    (Number(p.price) > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу');
+}
+
+function renderMarketplaceProductCard(p) {
+  const id = Number(p.id) || 0;
+  const isAi = p.category === 'ai';
+  const tariffRaw = String(p.aiTariff || 'FREE').toUpperCase();
+  const tariff = ['FREE', 'PRO', 'MAX'].includes(tariffRaw) ? tariffRaw : 'FREE';
+  const brand = getProductServiceBrand(p);
+  const serviceName = p.serviceTitle || getProductServiceBrandLabel(brand) || getCategoryName(p.category);
+  const icon = getProductTitleBrandMarkup(p, 'small') ||
+    '<span class="mp-service-fallback" aria-hidden="true">' + escapeHtml(getCategoryEmoji(p.category)) + '</span>';
+  const title = isAi ? (p.aiModel || p.title || 'ИИ-модель') : (p.title || p.serviceTitle || 'Товар');
+  const description = String(p.description || '').trim();
+  const promo = p.promotion
+    ? '<span class="mp-promoted-label">Продвижение · ' +
+      (p.promotion.kind === 'highlight' ? 'Выделено' : p.promotion.kind === 'recommendation' ? 'Рекомендации' : 'Поднято') +
+      '</span>'
+    : '';
+  const price = getMarketplaceCardPriceMarkup(p);
+  return '<article class="product-card mp-product-card" data-marketplace-id="' + id + '" data-id="' + id + '">' +
+    '<header class="mp-card-top"><div class="mp-card-service">' +
+      '<span class="mp-card-service-icon">' + icon + '</span>' +
+      '<span class="mp-card-service-name">' + escapeHtml(serviceName) + '</span>' +
+      (isAi ? '<span class="ai-product-tier ai-tier--' + tariff.toLowerCase() + '">' + tariff + '</span>' : '') +
+    '</div></header>' +
+    '<div class="product-body mp-card-body">' + promo +
+      '<strong class="mp-card-title">' + escapeHtml(title) + '</strong>' +
+      '<p class="mp-card-description">' + (description ? escapeHtml(description) : '<span class="mp-card-no-description">Описание не добавлено.</span>') + '</p>' +
+      '<div class="mp-product-rating" data-mp-card-rating aria-live="polite"><span class="mp-rating-loading">Загрузка оценки…</span></div>' +
+      '<footer class="mp-card-footer">' +
+        '<button type="button" class="btn btn-primary mp-card-primary-action" ' +
+          (isAi && tariff === 'FREE' ? 'data-card-download="' + id + '"' : 'data-card-open="' + id + '"') + '>' +
+          (isAi && tariff === 'FREE' ? 'Скачать' : 'Купить') +
+        '</button>' +
+        (price ? '<strong class="mp-card-price">' + price + '</strong>' : '') +
+      '</footer>' +
+    '</div></article>';
+}
+window.bmRenderMarketplaceProductCard = renderMarketplaceProductCard;
+
 function renderProducts() {
   const grid = document.getElementById('productsGrid');
   const empty = document.getElementById('emptyState');
+  if (!grid || !empty) return;
   let filtered = products.filter(p => p.active);
   if (selectedCatalogCategories.size) {
     filtered = filtered.filter(p => {
@@ -757,12 +823,18 @@ function renderProducts() {
   }
   const aiOnlySelected = selectedCatalogCategories.size === 1 && selectedCatalogCategories.has('ai');
   if (aiOnlySelected && currentAiTier !== 'all') filtered = filtered.filter(p => String(p.aiTariff || '').toUpperCase() === currentAiTier);
-  const tierFilters = document.getElementById('aiTariffFilters'); if (tierFilters) tierFilters.hidden = !aiOnlySelected;
+  const tierFilters = document.getElementById('aiTariffFilters');
+  if (tierFilters) tierFilters.hidden = !aiOnlySelected;
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(p => p.title.toLowerCase().includes(q) || (p.serviceTitle || '').toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
+    filtered = filtered.filter(p =>
+      String(p.title || '').toLowerCase().includes(q) ||
+      String(p.aiModel || '').toLowerCase().includes(q) ||
+      String(p.serviceTitle || '').toLowerCase().includes(q) ||
+      String(p.description || '').toLowerCase().includes(q)
+    );
   }
-  if (filtered.length === 0) {
+  if (!filtered.length) {
     grid.innerHTML = '';
     empty.style.display = 'block';
     const emptyMessage = isAdmin
@@ -774,36 +846,9 @@ function renderProducts() {
     return;
   }
   empty.style.display = 'none';
-  grid.innerHTML = filtered.map(p => `
-    <div class='product-card' data-id='${p.id}'>
-      <div class='product-service-title' title='${escapeHtml(p.serviceTitle || p.title)}'><span class='product-title-text'>${escapeHtml(p.serviceTitle || p.title)}</span></div>
-      <div class='product-image'>
-        ${getProductImageMarkup(p)}
-      </div>
-      <div class='product-body'>
-        ${p.category === 'ai' ? '<div class="ai-product-card-tag"><span class="ai-product-tier ai-tier--' + String(p.aiTariff || 'FREE').toLowerCase() + '">' + escapeHtml(String(p.aiTariff || 'FREE').toUpperCase()) + '</span></div>' : ''}
-        ${p.category === 'ai' && p.aiModel ? '<div class="ai-product-card-model">Модель: ' + escapeHtml(p.aiModel) + '</div>' : ''}
-        <div class='product-meta-row'>
-          <div class='product-meta-info'>
-        <div class='product-price'>${p.category === 'ai' ? (String(p.aiTariff || 'FREE').toUpperCase() === 'FREE' ? 'Бесплатно' : formatPrice(p.price) + ' ₽') + (p.priceTon > 0 ? ' · ' + formatListingGram(p.priceTon) + ' <span>TON</span>' : '') : (p.special === 'stars' || p.special === 'premium') ? getSpecialListingPriceMarkup(p) : p.special === 'usdt' ? (() => { const x=getUsdtExchangeConfig(p); return 'от ' + formatTon(usdtToTon(x.minUsd,x)) + ' GRAM / $' + x.minUsd; })() : (p.priceTon > 0 ? formatListingGram(p.priceTon) + ' <span>TON</span> · ' : '') + (p.price > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу')}</div>
-            <div class='product-seller'>Продавец: <button type="button" class="product-seller-profile-link" data-open-public-profile="${Number(p.sellerId) || 0}">${escapeHtml(p.sellerLabel || 'Новый продавец')}</button>${Number(p.sellerRating) > 0 ? '<span class="product-seller-rating">' + renderRatingStars(p.sellerRating) + '<strong>' + Number(p.sellerRating).toFixed(2) + '</strong></span>' : ''}</div>
-          </div>
-          <div class='product-brand-icons' aria-label='Сервис объявления'>${getProductTitleBrandMarkup(p, 'meta')}</div>
-        </div>
-      </div>
-    </div>
-  `).join('');
-  grid.querySelectorAll('.product-card').forEach(card => card.addEventListener('click', event => {
-    const profileTrigger = event.target.closest('[data-open-public-profile]');
-    if (profileTrigger) {
-      event.stopPropagation();
-      const sellerId = Number(profileTrigger.getAttribute('data-open-public-profile'));
-      if (sellerId > 0) openPublicProfile(sellerId);
-      return;
-    }
-    openProductModal(parseInt(card.dataset.id));
-  }));
+  grid.innerHTML = filtered.map(renderMarketplaceProductCard).join('');
 }
+
 function getCategoryName(cat) {
   const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
