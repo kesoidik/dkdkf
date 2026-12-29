@@ -969,6 +969,7 @@ function renderProducts() {
       String(p.description || '').toLowerCase().includes(q)
     );
   }
+  renderGlasslineRightRail();
   const countLabel = document.getElementById('resultCount');
   if (countLabel) countLabel.textContent = filtered.length + (filtered.length === 1 ? ' предложение' : ' предложений');
   if (!filtered.length) {
@@ -984,6 +985,80 @@ function renderProducts() {
   }
   empty.style.display = 'none';
   grid.innerHTML = filtered.map(renderMarketplaceProductCard).join('');
+}
+
+let glasslineRailKey = '';
+let glasslineRailSequence = 0;
+
+function renderGlasslineRightRail() {
+  const dealsHost = document.getElementById('glasslineNewDealsList');
+  const sellersHost = document.getElementById('glasslineTrustedSellersList');
+  if (!dealsHost && !sellersHost) return;
+  const active = (Array.isArray(products) ? products : []).filter(product => product && product.active);
+  const signature = active.map(product => [
+    Number(product.id) || 0,
+    Number(product.sellerId) || 0,
+    String(product.updatedAt || product.createdAt || '')
+  ].join(':')).sort().join('|');
+  if (signature === glasslineRailKey) return;
+  glasslineRailKey = signature;
+  const sequence = ++glasslineRailSequence;
+
+  const timestamp = product => {
+    const raw = product && (product.createdAt || product.updatedAt || product.created_at);
+    if (typeof raw === 'number' || /^\\d+$/.test(String(raw || ''))) return Number(raw) || 0;
+    const parsed = Date.parse(String(raw || ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const latest = active.slice().sort((a, b) => timestamp(b) - timestamp(a) || Number(b.id) - Number(a.id)).slice(0, 3);
+  if (dealsHost) {
+    dealsHost.innerHTML = latest.length ? latest.map(product => {
+      const title = product.serviceTitle || product.title || 'Объявление';
+      const price = getMarketplaceCardPriceMarkup(product);
+      return '<button type="button" class="deal-item" data-card-open="' + Number(product.id) + '">' +
+        '<span class="deal-symbol">' + escapeHtml(getCategoryEmoji(product.category)) + '</span>' +
+        '<span class="deal-text"><b>' + escapeHtml(title) + '</b><span>' + escapeHtml(getCategoryName(product.category)) + ' · #' + Number(product.id) + '</span></span>' +
+        '<strong class="deal-price">' + price + '</strong></button>';
+    }).join('') : '<p class="rail-empty">Пока нет активных объявлений.</p>';
+  }
+
+  if (!sellersHost) return;
+  const sellersById = new Map();
+  active.forEach(product => {
+    const id = Number(product.sellerId) || 0;
+    if (!id || sellersById.has(id)) return;
+    sellersById.set(id, {
+      id,
+      name: String(product.sellerLabel || product.sellerName || ('Продавец #' + id))
+    });
+  });
+  const sellers = Array.from(sellersById.values());
+  if (!sellers.length) {
+    sellersHost.innerHTML = '<p class="rail-empty">Пока нет данных о продавцах.</p>';
+    return;
+  }
+  const ids = sellers.map(seller => seller.id).slice(0, 40);
+  apiRequest('/api/marketplace/trust?ids=' + ids.join(',')).then(result => {
+    if (sequence !== glasslineRailSequence) return;
+    const trust = result && result.trust && typeof result.trust === 'object' ? result.trust : {};
+    const ranked = sellers.map(seller => ({ ...seller, stats: trust[seller.id] || {} }))
+      .sort((a, b) => (Number(b.stats.salesCount) || 0) - (Number(a.stats.salesCount) || 0) ||
+        (Number(b.stats.averageRating) || 0) - (Number(a.stats.averageRating) || 0))
+      .slice(0, 3);
+    sellersHost.innerHTML = ranked.map(seller => {
+      const initials = escapeHtml(seller.name.trim().slice(0, 2).toUpperCase() || 'PM');
+      const rating = Number(seller.stats.averageRating);
+      const score = Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : '—';
+      const sales = Number(seller.stats.salesCount) || 0;
+      const verified = seller.stats.verificationLabel ? ' · ' + escapeHtml(seller.stats.verificationLabel) : '';
+      return '<a class="seller-item" href="#" data-open-public-profile="' + seller.id + '">' +
+        '<span class="seller-avatar">' + initials + '</span><span class="seller-detail"><b>' + escapeHtml(seller.name) +
+        '</b><span>' + sales + ' продаж' + verified + '</span></span><strong class="seller-score">★ ' + score + '</strong></a>';
+    }).join('');
+  }).catch(() => {
+    if (sequence !== glasslineRailSequence) return;
+    sellersHost.innerHTML = '<p class="rail-empty">Не удалось загрузить рейтинг продавцов.</p>';
+  });
 }
 
 function getCategoryName(cat) {
