@@ -1223,7 +1223,7 @@ function getMailSender() {
   const raw = String(process.env.MAIL_FROM || process.env.SMTP_USER || '').trim();
   const match = raw.match(/^(.*?)\s*<([^<>]+)>$/);
   const email = String(match ? match[2] : raw).trim();
-  const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Pak Market').trim();
+  const name = String((match && match[1].trim().replace(/^["']|["']$/g, '')) || process.env.MAIL_FROM_NAME || 'Berserk Market').trim();
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return null;
   return { email, name, formatted: match ? raw : '"' + name.replace(/["\\]/g, '') + '" <' + email + '>' };
 }
@@ -1308,7 +1308,7 @@ function emailVerificationPage(res, status, title, message) {
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff'
   });
-  res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + safeTitle + '</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>' + safeTitle + '</h1><p>' + safeMessage + '</p><p><a style="color:#93c5fd" href="/">Вернуться в Pak Market</a></p></body></html>');
+  res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + safeTitle + '</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>' + safeTitle + '</h1><p>' + safeMessage + '</p><p><a style="color:#93c5fd" href="/">Вернуться в Berserk Market</a></p></body></html>');
 }
 function mailConfigAvailable() {
   if (String(process.env.BREVO_API_KEY || '').trim()) return Boolean(getMailSender());
@@ -3230,9 +3230,9 @@ async function routeApi(req, res, url) {
     try {
       await sendTransactionalEmail({
         to: account.email,
-        subject: 'Подтвердите email — Pak Market',
+        subject: 'Подтвердите email — Berserk Market',
         text: [
-          'Вы запросили подтверждение адреса электронной почты Pak Market.',
+          'Вы запросили подтверждение адреса электронной почты Berserk Market.',
           '',
           'Чтобы подтвердить адрес, откройте ссылку:',
           verifyUrl.toString(),
@@ -3295,11 +3295,11 @@ async function routeApi(req, res, url) {
       .run(user.id, purpose, targetEmail, tokenHash, expiresAt, now);
     const verifyUrl = new URL('/api/auth/email/verify', baseUrl);
     verifyUrl.searchParams.set('token', token);
-    const subject = purpose === 'primary' ? 'Подтверждение нового email — Pak Market' : 'Подтверждение резервного email — Pak Market';
+    const subject = purpose === 'primary' ? 'Подтверждение нового email — Berserk Market' : 'Подтверждение резервного email — Berserk Market';
     const message = [
       'Здравствуйте!',
       '',
-      purpose === 'primary' ? 'Вы запросили смену основного адреса Pak Market.' : 'Вы запросили добавление или смену резервного адреса Pak Market.',
+      purpose === 'primary' ? 'Вы запросили смену основного адреса Berserk Market.' : 'Вы запросили добавление или смену резервного адреса Berserk Market.',
       'Чтобы подтвердить владение этим адресом, откройте ссылку:',
       verifyUrl.toString(),
       '',
@@ -3330,7 +3330,7 @@ async function routeApi(req, res, url) {
     // the one-time token is consumed only after the user explicitly submits the form.
     if (method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, max-age=0', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
-      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Подтверждение email</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>Подтвердить email?</h1><p>Нажмите кнопку, чтобы подтвердить новый адрес Pak Market. Если вы не запрашивали изменение, просто закройте страницу.</p><form method="post" action="/api/auth/email/verify"><input type="hidden" name="token" value="' + token + '"><button style="padding:12px 18px;border:0;border-radius:8px;background:#60a5fa;color:#111827;font-weight:700;cursor:pointer">Подтвердить адрес</button></form></body></html>');
+      return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Подтверждение email</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#111827;color:#f9fafb"><h1>Подтвердить email?</h1><p>Нажмите кнопку, чтобы подтвердить новый адрес Berserk Market. Если вы не запрашивали изменение, просто закройте страницу.</p><form method="post" action="/api/auth/email/verify"><input type="hidden" name="token" value="' + token + '"><button style="padding:12px 18px;border:0;border-radius:8px;background:#60a5fa;color:#111827;font-weight:700;cursor:pointer">Подтвердить адрес</button></form></body></html>');
     }
     try {
       db.exec('BEGIN IMMEDIATE');
@@ -3357,16 +3357,16 @@ async function routeApi(req, res, url) {
       try {
         await sendTransactionalEmail({
           to: pending.old_email,
-          subject: 'Изменён основной email Pak Market',
-          text: 'Основной адрес вашего аккаунта Pak Market был изменён после подтверждения нового адреса. Если это сделали не вы, немедленно войдите в аккаунт, завершите неизвестные сессии и смените пароль.'
+          subject: 'Изменён основной email Berserk Market',
+          text: 'Основной адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, немедленно войдите в аккаунт, завершите неизвестные сессии и смените пароль.'
         });
       } catch (error) { console.error('old email change alert failed:', safeMailError(error)); }
     } else if (pending.purpose === 'backup' && pending.old_backup_email) {
       try {
         await sendTransactionalEmail({
           to: pending.old_backup_email,
-          subject: 'Изменён резервный email Pak Market',
-          text: 'Резервный адрес вашего аккаунта Pak Market был изменён после подтверждения нового адреса. Если это сделали не вы, войдите в аккаунт и проверьте настройки безопасности.'
+          subject: 'Изменён резервный email Berserk Market',
+          text: 'Резервный адрес вашего аккаунта Berserk Market был изменён после подтверждения нового адреса. Если это сделали не вы, войдите в аккаунт и проверьте настройки безопасности.'
         });
       } catch (error) { console.error('old backup email change alert failed:', safeMailError(error)); }
     }
@@ -3393,9 +3393,9 @@ async function routeApi(req, res, url) {
         resetUrl.searchParams.set('token', token);
         void sendTransactionalEmail({
           to: account.email,
-          subject: 'Восстановление доступа — Pak Market',
+          subject: 'Восстановление доступа — Berserk Market',
           text: [
-            'Вы запросили сброс пароля Pak Market.',
+            'Вы запросили сброс пароля Berserk Market.',
             '',
             'Чтобы задать новый пароль, откройте ссылку:',
             resetUrl.toString(),
@@ -3460,8 +3460,8 @@ async function routeApi(req, res, url) {
     try {
       await sendTransactionalEmail({
         to: account.email,
-        subject: 'Пароль Pak Market изменён',
-        text: 'Пароль вашего аккаунта Pak Market был изменён через процедуру восстановления. Все прежние сессии завершены, 2FA сохранена. Если это сделали не вы, немедленно обратитесь к владельцу сайта.'
+        subject: 'Пароль Berserk Market изменён',
+        text: 'Пароль вашего аккаунта Berserk Market был изменён через процедуру восстановления. Все прежние сессии завершены, 2FA сохранена. Если это сделали не вы, немедленно обратитесь к владельцу сайта.'
       });
     } catch (error) { console.error('password reset alert failed:', safeMailError(error)); }
     return emailVerificationPage(res, 200, 'Пароль изменён', 'Пароль успешно обновлён. Все прежние сессии завершены. Теперь можно войти с новым паролем; если была включена 2FA, она по-прежнему потребуется.');
@@ -3919,7 +3919,7 @@ async function routeApi(req, res, url) {
     if (Number(account.totp_enabled) === 1 && !consumeTotpOrRecoveryCode(user.id, body.totpCode)) return sendJson(res, 401, { error: 'Введите действующий код 2FA или резервный код.' });
     const existing = db.prepare('SELECT credential_id,transports FROM passkeys WHERE user_id=?').all(user.id);
     const options = await generateRegistrationOptions({
-      rpName: 'Pak Market', rpID: WEBAUTHN_RP_ID,
+      rpName: 'Berserk Market', rpID: WEBAUTHN_RP_ID,
       userID: Buffer.from(String(user.id)), userName: account.email, userDisplayName: account.email,
       attestationType: 'none',
       excludeCredentials: existing.map(item => ({ id: item.credential_id, transports: JSON.parse(item.transports || '[]') })),
@@ -4105,8 +4105,8 @@ async function routeApi(req, res, url) {
     const expiresAt = Date.now() + 10 * 60 * 1000;
     db.prepare('UPDATE users SET totp_pending_secret_enc=?, totp_pending_expires_at=? WHERE id=? AND totp_enabled=0')
       .run(encryptTotpSecret(secret), expiresAt, user.id);
-    const label = encodeURIComponent(`Pak Market:${user.email}`);
-    const issuer = encodeURIComponent('Pak Market');
+    const label = encodeURIComponent(`Berserk Market:${user.email}`);
+    const issuer = encodeURIComponent('Berserk Market');
     const otpauthUri = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
     return sendJson(res, 200, { secret, otpauthUri, expiresAt, digits: 6, period: 30 });
   }
@@ -4381,8 +4381,8 @@ async function routeApi(req, res, url) {
         try {
           await sendTransactionalEmail({
             to: email,
-            subject: 'Подтвердите email — Pak Market',
-            text: ['Добро пожаловать в Pak Market!', '', 'Подтвердите адрес электронной почты, открыв ссылку:', verificationUrl.toString(), '', 'Ссылка действует 30 минут и используется один раз.'].join('\n')
+            subject: 'Подтвердите email — Berserk Market',
+            text: ['Добро пожаловать в Berserk Market!', '', 'Подтвердите адрес электронной почты, открыв ссылку:', verificationUrl.toString(), '', 'Ссылка действует 30 минут и используется один раз.'].join('\n')
           });
           emailVerificationSent = true;
         } catch (error) {
@@ -5718,7 +5718,7 @@ server.maxHeadersCount = 100;
 ownerBootstrapPromise.then(() => {
   ensureProductSellerOwnership();
   server.listen(PORT, HOST, () => {
-    console.log(`Pak Market работает: http://localhost:${PORT}`);
+    console.log(`Berserk Market работает: http://localhost:${PORT}`);
     console.log(`WebAuthn origin: ${WEBAUTHN_ORIGIN}; RP ID: ${WEBAUTHN_RP_ID}`);
     if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_PUBLIC_DOMAIN) {
       if (!String(process.env.CLAMAV_HOST || '').trim()) console.warn('[security] ClamAV не настроен: загружаемые файлы проходят текущую проверку типа/сигнатуры, но не полноценный антивирусный анализ.');
