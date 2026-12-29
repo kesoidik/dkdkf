@@ -12,9 +12,9 @@ test('server and browser application parse as JavaScript', () => {
 test('HTML loads frontend assets and has unique static IDs', () => {
   const html = read('index.html');
   assert.ok(html.includes('<html lang="ru">'));
-  assert.ok(html.includes('src="app.js?v=20261229-repeat-ai-purchase-v1"'), 'frontend script cache version must match current release');
+  assert.ok(html.includes('src="app.js?v=20261229-marketplace-cards-v1"'), 'frontend script cache version must match current release');
   assert.ok(html.includes('href="style.css'));
-  assert.ok(html.includes('href="style.css?v=20261229-pak-multimodal-v1&chat-search-dark=1&round-controls=1"'), 'stylesheet cache version must match current release');
+  assert.ok(html.includes('href="style.css?v=20261229-marketplace-cards-v1"'), 'stylesheet cache version must match current release');
   assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-cards-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
   for (const id of ['depositAssetSelect','depositNetworkSelect','accountDepositBalances','cryptoExchangeSettings']) assert.ok(ids.includes(id), 'missing HTML id ' + id);
@@ -93,7 +93,7 @@ test('Telegram and Steam listings display their official service marks in cards 
   assert.ok(app.includes('function getProductServiceBrand(product)'), 'missing service-brand detection');
   assert.ok(app.includes('https://cdn.simpleicons.org/telegram/ffffff'), 'Telegram logo must use a white brand mark');
   assert.ok(app.includes('https://cdn.simpleicons.org/steam/ffffff'), 'Steam logo must use a white brand mark');
-  assert.ok(app.includes('${getProductImageMarkup(p)}'), 'catalog cards must use service-aware visuals');
+  assert.ok(app.includes('getProductTitleBrandMarkup(p, 'small')'), 'catalog cards must use service-aware visuals');
   assert.ok(app.includes('product-modal-service-visual'), 'product details must also show service marks');
   assert.ok(css.includes('background: #229ED9;') && css.includes('product-brand-icon--steam'), 'service marks must use their brand backgrounds');
 });
@@ -114,7 +114,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
   assert.ok(app.includes('https://cdn.simpleicons.org/discord/ffffff'), 'Discord must use its official mark');
   assert.ok(app.includes("return 'discord'"), 'Discord listings must be detected from their title');
   assert.ok(!app.includes('getProductServiceIconMarkup'), 'product modals must use the inline title icon helper');
-  assert.ok(app.includes("getProductTitleBrandMarkup(p, 'meta')"), 'catalog cards must show the service icon beside price and seller details');
+  assert.ok(app.includes("getProductTitleBrandMarkup(p, 'small')"), 'catalog cards must show the service icon beside price and seller details');
   assert.ok(app.includes("getProductTitleMarkup(product, product.title, 'small')"), 'seller and admin lists must also show inline brand icons');
   assert.ok(app.includes("getProductTitleMarkup(p, p.title, 'modal')"), 'product details must show inline brand icons');
   const imageHelper = app.slice(app.indexOf('function getProductImageMarkup'), app.indexOf('// ===================== RENDER CATALOG'));
@@ -122,7 +122,7 @@ test('Telegram, Steam, USDT, Valorant, Elden Ring and CS2 icons appear before pr
     'the product image renderer must never manage brand icon state');
   assert.ok(css.includes('Brand marks are inline title decorations; they never occupy product.image'),
     'brand icons must remain separate from image editing');
-  assert.ok(html.includes('app.js?v=20261229-repeat-ai-purchase-v1'), 'frontend asset must be cache-busted');
+  assert.ok(html.includes('app.js?v=20261229-marketplace-cards-v1'), 'frontend asset must be cache-busted');
 });
 
 test('deposit and admin endpoints remain wired to the frontend', () => {
@@ -396,7 +396,7 @@ test('browser code is protected by an enforced CSP without inline script handler
     assert.doesNotMatch(source, /\son(?:click|error|load|submit|change|input)\s*=/i, file + ' must not contain inline handlers');
   }
   assert.ok(html.includes('theme.js?v=20261225-csp-hardening-v1'));
-  assert.ok(html.includes('app.js?v=20261229-repeat-ai-purchase-v1'));
+  assert.ok(html.includes('app.js?v=20261229-marketplace-cards-v1'));
   assert.ok(theme.includes('bm_theme'));
   assert.ok(app.includes('data-bm-action'));
   assert.ok(app.includes('data-bm-hide-on-error'));
