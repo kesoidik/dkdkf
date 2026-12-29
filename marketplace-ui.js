@@ -149,8 +149,9 @@
   }
   function renderSearchResults(products) {
     productsCache = Array.isArray(products) ? products : [];
-    const grid=$('#productsGrid'),empty=$('#emptyState');
+    const grid=$('#productsGrid'),empty=$('#emptyState'),count=$('#resultCount');
     if (!grid) return;
+    if(count)count.textContent=productsCache.length+(productsCache.length===1?' предложение':' предложений');
     if (!productsCache.length) {
       grid.innerHTML='';
       if(empty){empty.style.display='block';const p=$('p',empty);if(p)p.textContent='По заданным условиям ничего не найдено.';}
