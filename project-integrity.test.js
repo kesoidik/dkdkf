@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 test('server and browser application parse as JavaScript', () => {
@@ -56,6 +57,12 @@ test('checkboxes and radio controls use circular accessible styling', () => {
   assert.match(css, /input\[type="radio"\]:checked::after/);
   assert.match(css, /input\[type="checkbox"\]:focus-visible/);
   assert.match(css, /input\[type="radio"\]:focus-visible/);
+});
+
+test('catalog browser and server scripts parse as valid JavaScript', () => {
+  for (const file of ['app.js', 'marketplace-ui.js', 'marketplace-server.js']) {
+    assert.doesNotThrow(() => new vm.Script(read(file), { filename: file }), file + ' must parse');
+  }
 });
 
 test('catalog cards use service, model/title, description, verified rating and a three-column grid', () => {
