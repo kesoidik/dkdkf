@@ -9,28 +9,11 @@ const titleNode = document.getElementById('infoTitle');
 const kickerNode = document.getElementById('infoKicker');
 const introNode = document.getElementById('infoIntro');
 const contentNode = document.getElementById('infoContent');
-function loadPakMarketLogo() {
-  document.querySelectorAll('[data-market-logo]').forEach(image => {
-    const fallback = image.parentElement?.querySelector('[data-market-logo-fallback]');
-    image.addEventListener('load', () => {
-      image.hidden = false;
-      if (fallback) fallback.hidden = true;
-    }, { once: true });
-    image.addEventListener('error', () => {
-      image.hidden = true;
-      if (fallback) fallback.hidden = false;
-    }, { once: true });
-    image.src = '/api/market-logo?v=' + Date.now();
-  });
-}
-loadPakMarketLogo();
-
 
 function renderInfoPage(page) {
-  page = pakBrandText(page);
-  document.title = page.title + ' — Pak Market';
+  document.title = page.title + ' — Berserk Market';
   if (titleNode) titleNode.textContent = page.title;
-  if (kickerNode) kickerNode.textContent = 'PAK MARKET · ' + String(page.category || 'Справочный центр').toUpperCase();
+  if (kickerNode) kickerNode.textContent = 'BERSERK MARKET · ' + String(page.category || 'Справочный центр').toUpperCase();
   if (introNode) introNode.textContent = page.intro || '';
 
   const description = document.querySelector('meta[name="description"]');
@@ -85,9 +68,9 @@ async function loadInfoPage() {
 }
 
 loadInfoPage().catch(error => {
-  document.title = 'Справка — Pak Market';
+  document.title = 'Справка — Berserk Market';
   if (titleNode) titleNode.textContent = 'Не удалось загрузить раздел';
-  if (kickerNode) kickerNode.textContent = 'PAK MARKET · СПРАВКА';
+  if (kickerNode) kickerNode.textContent = 'BERSERK MARKET · СПРАВКА';
   if (introNode) introNode.textContent = error.message || 'Попробуйте обновить страницу.';
   if (contentNode) contentNode.replaceChildren();
 });
