@@ -70,7 +70,11 @@ test('catalog cards use service, model/title, description, verified rating and a
   const start = app.indexOf('function renderMarketplaceProductCard(p)');
   const end = app.indexOf('\nwindow.bmRenderMarketplaceProductCard', start);
   const render = app.slice(start, end);
-  assert.ok(render.indexOf('mp-card-top') < render.indexOf('mp-card-title'));
+  assert.ok(render.indexOf('mp-card-top') < render.indexOf('mp-card-cover'));
+  assert.ok(render.indexOf('mp-card-cover') < render.indexOf('mp-card-title'));
+  assert.ok(render.includes('getProductPhotos(p)') && render.includes('mp-card-cover-image'));
+  assert.ok(render.includes('loading="lazy"') && render.includes('decoding="async"'));
+  assert.ok(render.indexOf('mp-card-title') < render.indexOf('mp-card-description'));
   assert.ok(render.indexOf('mp-card-title') < render.indexOf('mp-card-description'));
   assert.ok(render.indexOf('mp-card-description') < render.indexOf('data-mp-card-rating'));
   assert.ok(render.indexOf('data-mp-card-rating') < render.indexOf('mp-card-footer'));
@@ -78,6 +82,8 @@ test('catalog cards use service, model/title, description, verified rating and a
   assert.ok(app.includes('getProductTitleBrandMarkup(p, \'small\')'));
   assert.ok(html.includes('id="sellerProductTitle"'));
   assert.match(css, /grid-template-columns:\s*repeat\(3,minmax\(0,1fr\)\)\s*!important/);
+  assert.match(css, /\.mp-card-cover\s*\{[^}]*height:\s*140px/s);
+  assert.match(css, /\.mp-card-cover-image\s*\{[^}]*object-fit:\s*contain/s);
   assert.ok(css.includes('overflow-x:auto') && css.includes('.service-filter-icon'));
 });
 test('registration requires a profile name and marketplace sellers resolve the current profile name', () => {
