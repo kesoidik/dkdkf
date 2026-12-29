@@ -17,6 +17,7 @@ test('HTML loads frontend assets and has unique static IDs', () => {
   assert.ok(html.includes('id="marketLogoFile"') && html.includes('id="marketLogoSaveBtn"'), 'admin must expose logo editing controls');
   assert.ok(html.includes('data-category="electronics"') && html.includes('data-category="services"'), 'catalog must support general-market categories');
   assert.ok(html.includes('href="style.css'));
+  assert.ok(read('server.js').includes("'/pak-glassline.css'"), 'server static allow-list must serve Pak Glassline stylesheet');
   assert.ok(html.includes('href="style.css?v=20261229-marketplace-visual-refresh-v1"'), 'stylesheet cache version must match current release');
   assert.ok(html.includes('src="marketplace-ui.js?v=20261229-marketplace-visual-refresh-v1"'), 'marketplace UI cache version must match current release');
   const ids = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
