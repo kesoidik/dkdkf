@@ -633,6 +633,12 @@ async function readAiUploadFromInput(inputId) {
   const result = await fileAsDataUrl(file), encoded = String(result.data || '').split(',').pop(); if (!encoded) throw new Error('Не удалось прочитать текстовый файл.');
   return { name: file.name, data: encoded };
 }
+window.bmDownloadCatalogAiProduct = function(productId, fallbackProduct) {
+  const id = Number(productId);
+  const product = products.find(item => Number(item.id) === id) || fallbackProduct;
+  if (product) return downloadAiProductFile(product);
+  if (typeof openProductModal === 'function') openProductModal(id);
+};
 async function downloadAiProductFile(product) {
   const endpoint = '/api/products/' + encodeURIComponent(product.id) + '/ai-file', headers = {};
   try { const proof = await bmCreateDeviceRequestProof(endpoint, 'GET', null, ''); if (proof) headers['X-BM-Device-Proof'] = JSON.stringify(proof);
@@ -790,7 +796,8 @@ function renderMarketplaceProductCard(p) {
       '<p class="mp-card-description">' + (description ? escapeHtml(description) : '<span class="mp-card-no-description">Описание не добавлено.</span>') + '</p>' +
       '<div class="mp-product-rating" data-mp-card-rating aria-live="polite"><span class="mp-rating-loading">Загрузка оценки…</span></div>' +
       '<footer class="mp-card-footer">' +
-        '<button type="button" class="btn btn-primary mp-card-primary-action" data-card-open="' + id + '">' +
+        '<button type="button" class="btn btn-primary mp-card-primary-action" ' +
+          (isAi && tariff === 'FREE' ? 'data-card-download="' + id + '"' : 'data-card-open="' + id + '"') + '>' +
           (isAi && tariff === 'FREE' ? 'Скачать' : 'Купить') +
         '</button>' +
         (price ? '<strong class="mp-card-price">' + price + '</strong>' : '') +
