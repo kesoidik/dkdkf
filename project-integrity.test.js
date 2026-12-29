@@ -177,7 +177,8 @@ test('catalog cards expose verified reviews and per-account likes without changi
   assert.ok(server.includes('INSERT OR IGNORE INTO mp_likes(user_id,product_id,created_at)'), 'like records are unique per account and product');
   assert.ok(ui.includes('data-mp-like') && ui.includes('toggleLike'), 'catalog displays an actionable like control');
   assert.ok(ui.includes('renderCardRating') && ui.includes('likeCount'), 'cards display review rating and like count');
-  assert.ok(app.includes('data-card-open'), 'card purchase button opens the existing product flow');
+  assert.ok(app.includes('data-card-open') && app.includes('data-card-download'), 'paid card actions open the existing purchase flow and free AI actions download directly');
+  assert.ok(ui.includes('bmDownloadCatalogAiProduct'), 'free AI card download uses the existing secure download helper');
 });
 test('native deposit wallets are validated with their recipient address for every supported network', () => {
   const server = read('server.js');
