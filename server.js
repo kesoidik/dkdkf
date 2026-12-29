@@ -2881,6 +2881,7 @@ async function routeApi(req, res, url) {
   const publicInfoRead = method === 'GET' && (
     pathname === '/api/health'
     || /^\/api\/info-pages\/[a-z0-9-]+$/.test(pathname)
+    || pathname === '/api/market-logo'
     || /^\/api\/profiles(?:\/\d+)?$/.test(pathname)
     || /^\/api\/profiles\/\d+\/avatar$/.test(pathname)
     || /^\/api\/review-media\/\d+$/.test(pathname)
