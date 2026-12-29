@@ -7,148 +7,153 @@
   <link rel="stylesheet" href="style.css?v=20261229-marketplace-visual-refresh-v1">
   <link rel="stylesheet" href="/info.css?v=20261224-public-info-footer-v1">
   <link rel="stylesheet" href="pak-glassline.css?v=20261229-pak-glassline-v2">
+  <link rel="stylesheet" href="pak-glassline-precision.css?v=20261229-glassline-exact-v1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
   <a class="skip-link" href="#mainContent">Перейти к основному содержимому</a>
-  <!-- Left navigation rail -->
-  <header class="header" aria-label="Основная навигация">
-    <div class="container header-inner">
-      <div class="logo" aria-label="Pak Market">
-        <span class="logo-icon market-logo-mark" aria-hidden="true">
-          <img data-market-logo alt="" hidden>
-          <span data-market-logo-fallback>P</span>
-        </span>
-        <span class="logo-text">PAK MARKET</span>
-      </div>
-      <nav class="nav" aria-label="Разделы сайта">
-        <a href="#" class="nav-link active" data-page="home"><span class="nav-link-icon" aria-hidden="true">▦</span><span>Каталог</span></a>
-        <a href="#" class="nav-link" data-page="account" id="accountNav"><span class="nav-link-icon nav-link-icon--profile" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="9" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M6.8 18.2c.9-2.5 2.8-3.8 5.2-3.8s4.3 1.3 5.2 3.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="nav-link-label">Мой аккаунт</span></a>
-        <a href="#" class="nav-link" data-page="admin" id="adminNav" hidden><span class="nav-link-icon" aria-hidden="true">⌘</span><span>Админ-панель</span><span id="adminWithdrawalBadge" class="chat-unread-badge" hidden>0</span></a>
-        <a href="#" class="nav-link" data-page="chats" id="chatNav" hidden><span class="nav-link-icon" aria-hidden="true">✉</span><span class="nav-link-label">Чаты</span><span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></a>
-        <a href="#" class="nav-link" data-page="communities" id="communitiesNav" hidden><span class="nav-link-icon" aria-hidden="true">◈</span><span class="nav-link-label">Сообщества</span></a>
-      </nav>
-      <div class="catalog-toolbar glassline-header-search">
-        <div class="search-box">
-          <input type="text" id="searchInput" placeholder="Найти товары, услуги и продавцов..." aria-label="Поиск товаров и сервисов">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-        </div>
-      </div>
-      <section class="sidebar-ads-block sidebar-ads-left" aria-label="Рекламные предложения">
-        <div class="sidebar-ads-heading">РЕКЛАМА</div>
-        <div class="sidebar-ads-list" id="leftAdsList">
-          <div class="sidebar-ad-empty">Свободное место для рекламы</div>
-        </div>
-      </section>
+<header class="topbar" aria-label="Основная навигация">
+  <div class="shell topbar-inner">
+    <a class="brand nav-link" href="#" data-page="home" aria-label="PAK MARKET">
+      <span class="brand-mark market-logo-mark">
+        <img data-market-logo alt="" hidden>
+        <span data-market-logo-fallback>P</span>
+      </span>
+      <span class="brand-name">PAK MARKET</span>
+    </a>
+    <div class="search-wrap">
+      <label class="search-box" aria-label="Поиск товаров, услуг и продавцов">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <input id="searchInput" type="search" placeholder="Найти что угодно: товар, услугу или продавца…" autocomplete="off" aria-label="Поиск">
+        <span class="search-hint">Введите запрос</span>
+      </label>
+    </div>
+    <div class="top-actions" aria-label="Аккаунт и разделы">
+      <a class="icon-button nav-link" href="#" data-page="chats" id="chatNav" aria-label="Сообщения" title="Сообщения" hidden>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5.5 4v-4.5A2.5 2.5 0 0 1 2 13V5.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 8h10M7 11h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="notification-dot" aria-hidden="true"></span><span class="nav-link-label">Чаты</span>
+      </a>
+      <a class="icon-button nav-link" href="#" data-page="communities" id="communitiesNav" aria-label="Сообщества" title="Сообщества" hidden>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 19c.6-3 2.4-4.5 5.5-4.5 1.4 0 2.5.3 3.4.9M16 5.5a3 3 0 0 1 0 5.8M15.5 14.5c2.8.2 4.4 1.7 5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="nav-link-label">Сообщества</span>
+      </a>
+      <a class="icon-button nav-link" href="#" data-page="admin" id="adminNav" aria-label="Админ-панель" title="Админ-панель" hidden>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <span class="nav-link-label">Админ-панель</span>
+      </a>
+      <a class="profile-button nav-link" href="#" data-page="account" id="accountNav" aria-label="Мой профиль" title="Мой профиль">
+        <span class="avatar" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3.2" stroke="white" stroke-width="1.6"/><path d="M5.5 19c.8-3 2.9-4.5 6.5-4.5s5.7 1.5 6.5 4.5" stroke="white" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+        <span class="profile-meta"><b>Мой профиль</b><span>Аккаунт</span></span>
+      </a>
       <div class="theme-switcher" aria-label="Выбор темы">
         <span class="theme-switcher-icon theme-switcher-moon" aria-hidden="true">☾</span>
-        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Переключить на светлую тему" aria-pressed="false">
-          <span class="theme-toggle-thumb"></span>
-        </button>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Переключить тему" aria-pressed="false"><span class="theme-toggle-thumb"></span></button>
         <span class="theme-switcher-icon theme-switcher-sun" aria-hidden="true">☀</span>
       </div>
     </div>
-  </header>
+  </div>
+</header>
 
-  <!-- Main Content -->
-  <main id="mainContent" class="main" tabindex="-1">
-    <!-- HOME / CATALOG -->
-    <section id="page-home" class="page active">
-      <div class="container">
-        <div class="catalog-search-mode" id="catalogSearchModeSwitch" role="group" aria-label="Область поиска">
-          <button type="button" class="catalog-search-mode-button active" data-search-mode="products" aria-pressed="true">Товары</button>
-          <button type="button" class="catalog-search-mode-button" data-search-mode="profiles" aria-pressed="false">Продавцы</button>
-        </div>
-        <div class="hero glassline-welcome">
-          <span class="glassline-eyebrow">PAK MARKET · ВСЁ НА ОДНОЙ ПЛОЩАДКЕ</span>
-          <h1>Находи своё. <span>Покупай уверенно.</span></h1>
-          <p>Физические товары, цифровые продукты и услуги от независимых продавцов России и СНГ.</p>
-        </div>
+<main id="mainContent" class="main" tabindex="-1">
+  <section id="page-home" class="page active">
+    <div class="shell">
+      <nav class="category-strip" aria-label="Категории каталога">
+        <button type="button" class="category-chip filter-btn active" data-category="all" aria-pressed="true">Все предложения</button>
+        <button type="button" class="category-chip filter-btn" data-category="ai" aria-pressed="false">ИИ-продукты</button>
+        <button type="button" class="category-chip filter-btn" data-category="subscriptions" aria-pressed="false">Подписки</button>
+        <button type="button" class="category-chip filter-btn" data-category="finance" aria-pressed="false">Банки и финансы</button>
+        <button type="button" class="category-chip filter-btn" data-category="services" aria-pressed="false">Услуги</button>
+        <button type="button" class="category-chip filter-btn" data-category="telegram" aria-pressed="false">Telegram</button>
+        <button type="button" class="category-chip filter-btn" data-category="crypto" aria-pressed="false">Крипто</button>
+      </nav>
 
-        <div class="glassline-grid">
-          <aside class="glassline-filter-panel" aria-label="Фильтры каталога">
-        <div class="filters">
-          <button type="button" class="filter-btn active" data-category="all" aria-pressed="true">Все</button>
-          <button type="button" class="filter-btn" data-category="electronics">Электроника</button>
-          <button type="button" class="filter-btn" data-category="fashion">Одежда</button>
-          <button type="button" class="filter-btn" data-category="home">Дом и сад</button>
-          <button type="button" class="filter-btn" data-category="sport">Спорт</button>
-          <button type="button" class="filter-btn" data-category="auto">Авто</button>
-          <button type="button" class="filter-btn" data-category="beauty">Красота</button>
-          <button type="button" class="filter-btn" data-category="books">Книги</button>
-          <button type="button" class="filter-btn" data-category="hobby">Хобби</button>
-          <button type="button" class="filter-btn" data-category="services">Услуги</button>
-          <button type="button" class="filter-btn" data-category="games">Игры</button>
-          <button type="button" class="filter-btn" data-category="accounts">Аккаунты</button>
-          <button type="button" class="filter-btn" data-category="keys">Ключи</button>
-          <button type="button" class="filter-btn" data-category="telegram">Telegram</button>
-          <button type="button" class="filter-btn" data-category="crypto">Крипто</button>
-          <button type="button" class="filter-btn" data-category="ai">ИИ-продукты</button>
-          <button type="button" class="filter-btn" data-category="other">Другое</button>
-        </div>
-        <div class="filters service-filters" id="serviceFilters" aria-label="Фильтры по сервисам"><span class="service-filter-label">Бренды и сервисы:</span></div>
-        <p class="filter-help">Выбирайте категорию и сочетайте её с продавцами, сервисами и фильтрами цены.</p>
-        <div class="ai-tariff-filters" id="aiTariffFilters" hidden>
-          <span class="ai-tariff-filter-label">Тариф:</span>
-          <button type="button" class="ai-tariff-filter active" data-ai-tier="all">Все</button>
-          <button type="button" class="ai-tariff-filter" data-ai-tier="FREE">FREE</button>
-          <button type="button" class="ai-tariff-filter" data-ai-tier="PRO">PRO</button>
-          <button type="button" class="ai-tariff-filter" data-ai-tier="MAX">MAX</button>
-        </div>
-        <section id="mpAdvancedSearch" class="mp-advanced-search" aria-label="Расширенный поиск">
-          <div class="mp-advanced-search-heading"><strong>Уточнить поиск</strong><span>Фильтры, сортировка и сохранённые запросы</span></div>
-          <div class="mp-filter-grid">
-            <label>Цена от, ₽<input id="mpMinPrice" type="number" min="0" step="0.01" placeholder="0"></label>
-            <label>Цена до, ₽<input id="mpMaxPrice" type="number" min="0" step="0.01" placeholder="Без ограничения"></label>
-            <label>Рейтинг продавца<input id="mpMinRating" type="number" min="0" max="5" step="0.1" placeholder="Любой"></label>
-            <label>Продаж от<input id="mpMinSales" type="number" min="0" step="1" placeholder="Любое число"></label>
-            <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="electronics">Электроника</option><option value="fashion">Одежда</option><option value="home">Дом и сад</option><option value="sport">Спорт</option><option value="auto">Авто</option><option value="beauty">Красота</option><option value="books">Книги</option><option value="hobby">Хобби</option><option value="services">Услуги</option><option value="ai">ИИ-продукты</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option></select></label>
-            <label>Сортировка<select id="mpSort"><option value="newest">Сначала новые</option><option value="popular">Популярные</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>
-            <label>Тариф ИИ<select id="mpTariff"><option value="">Любой тариф</option><option value="FREE">FREE</option><option value="PRO">PRO</option><option value="MAX">MAX</option></select></label>
-          </div>
-          <div class="mp-search-actions"><button type="button" class="btn btn-primary" id="mpApplyFilters">Применить фильтры</button><button type="button" class="btn btn-outline" id="mpResetFilters">Сбросить</button><button type="button" class="btn btn-outline" id="mpSaveSearch">Сохранить поиск</button><span id="mpSearchStatus" role="status"></span></div>
-          <div id="mpSavedSearches" class="mp-saved-searches"></div>
-        </section>
-          </aside>
-          <section class="glassline-main-column" aria-label="Каталог объявлений">
-            <div class="glassline-promo-banner">
-              <div><span>БОЛЬШОЙ ВЫБОР · ОДНА ПЛОЩАДКА</span><strong>От повседневных вещей до цифровых решений</strong><small>Сравнивай предложения, изучай продавцов и задавай вопросы прямо в чате.</small></div>
-              <span class="glassline-promo-orb" aria-hidden="true">P</span>
+      <div class="content-grid">
+        <aside class="filter-panel panel" aria-label="Фильтры каталога">
+          <div class="panel-title"><span>Фильтры</span><button type="button" class="clear-button filter-btn" data-category="all" aria-label="Сбросить категории">Сбросить</button></div>
+          <span class="filter-label">Категории</span>
+          <button type="button" class="side-link filter-btn active" data-category="all" aria-pressed="true"><span>Все предложения</span></button>
+          <button type="button" class="side-link filter-btn" data-category="ai" aria-pressed="false"><span><span aria-hidden="true">✦</span> ИИ-продукты</span></button>
+          <button type="button" class="side-link filter-btn" data-category="subscriptions" aria-pressed="false"><span><span aria-hidden="true">◉</span> Подписки</span></button>
+          <button type="button" class="side-link filter-btn" data-category="finance" aria-pressed="false"><span><span aria-hidden="true">₽</span> Банки и финансы</span></button>
+          <button type="button" class="side-link filter-btn" data-category="services" aria-pressed="false"><span><span aria-hidden="true">⌘</span> Услуги</span></button>
+          <button type="button" class="side-link filter-btn" data-category="telegram" aria-pressed="false"><span><span aria-hidden="true">➤</span> Telegram</span></button>
+          <div class="filter-divider"></div>
+
+          <section id="aiTariffFilters" class="ai-tariff-filters" hidden>
+            <span class="filter-label">Тариф ИИ</span>
+            <div class="ai-tariff-filter-list">
+              <button type="button" class="ai-tariff-filter active" data-ai-tier="all">Все</button>
+              <button type="button" class="ai-tariff-filter" data-ai-tier="FREE">FREE</button>
+              <button type="button" class="ai-tariff-filter" data-ai-tier="PRO">PRO</button>
+              <button type="button" class="ai-tariff-filter" data-ai-tier="MAX">MAX</button>
             </div>
-        <div id="mpCompareBar" class="mp-compare-bar" hidden><span id="mpCompareCount">Выбрано 0 товаров</span><button type="button" class="btn btn-primary" id="mpCompareOpen">Сравнить</button><button type="button" class="btn btn-outline" id="mpCompareClear">Очистить</button></div>
-        <div class="products-grid" id="productsGrid">
-          <!-- Products injected by JS -->
-        </div>
-        <div class="profile-search-grid" id="profileSearchResults" hidden></div>
-
-        <div class="empty-state glassline-empty-state" id="emptyState" style="display:none;">
-          <p>Товаров пока нет.</p>
-        </div>
           </section>
-          <aside class="glassline-right-rail" aria-label="Преимущества и полезные разделы">
-            <section class="glassline-rail-card glassline-seal-card">
-              <span class="glassline-seal-icon" aria-hidden="true">✓</span>
-              <strong>Pak Glass Seal</strong>
-              <p>Профили продавцов, рейтинги, отзывы и переписка собраны рядом с каждым объявлением.</p>
-              <a href="#" data-page="account">Мой аккаунт <span aria-hidden="true">↗</span></a>
-            </section>
-            <section class="glassline-rail-card">
-              <div class="glassline-rail-heading"><strong>Покупателям</strong></div>
-              <a class="glassline-rail-link" href="/faq">Частые вопросы <span>↗</span></a>
-              <a class="glassline-rail-link" href="/seller-rules">Правила площадки <span>↗</span></a>
-              <a class="glassline-rail-link" href="#" id="contactLinksNav">Связаться с нами <span>↗</span></a>
-            </section>
-            <section class="glassline-rail-card sidebar-ads-block sidebar-ads-right" aria-label="Рекламные предложения">
-              <div class="glassline-rail-heading"><strong>Реклама</strong><span>ПАРТНЁРЫ</span></div>
-              <div class="sidebar-ads-list" id="rightAdsList"><div class="sidebar-ad-empty">Свободное место для рекламы</div></div>
-            </section>
-          </aside>
-        </div>
-      </div>
-    </section>
 
-    <!-- PUBLIC SELLER PROFILE -->
+          <section id="mpAdvancedSearch" class="mp-advanced-search" aria-label="Расширенный поиск">
+            <div class="mp-advanced-search-heading"><strong>Уточнить поиск</strong><span>Цена, рейтинг, сортировка и сохранённые запросы</span></div>
+            <div class="mp-filter-grid">
+              <label>Цена от, ₽<input id="mpMinPrice" type="number" min="0" step="0.01" placeholder="0"></label>
+              <label>Цена до, ₽<input id="mpMaxPrice" type="number" min="0" step="0.01" placeholder="Без ограничения"></label>
+              <label>Рейтинг продавца<input id="mpMinRating" type="number" min="0" max="5" step="0.1" placeholder="Любой"></label>
+              <label>Продаж от<input id="mpMinSales" type="number" min="0" step="1" placeholder="Любое число"></label>
+              <label>Категория<select id="mpCategory"><option value="">Все категории</option><option value="ai">ИИ-продукты</option><option value="services">Услуги</option><option value="telegram">Telegram</option><option value="crypto">Крипто</option><option value="fashion">Одежда</option><option value="sport">Спорт</option><option value="auto">Авто</option><option value="beauty">Красота</option><option value="books">Книги</option><option value="hobby">Хобби</option><option value="games">Игры</option><option value="accounts">Аккаунты</option><option value="keys">Ключи</option><option value="other">Другое</option></select></label>
+              <label>Сортировка<select id="mpSort"><option value="newest">Сначала новые</option><option value="popular">Популярные</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>
+              <label>Тариф ИИ<select id="mpTariff"><option value="">Любой тариф</option><option value="FREE">FREE</option><option value="PRO">PRO</option><option value="MAX">MAX</option></select></label>
+            </div>
+            <div class="mp-search-actions">
+              <button type="button" class="btn btn-primary" id="mpApplyFilters">Применить фильтры</button>
+              <button type="button" class="btn btn-outline" id="mpResetFilters">Сбросить</button>
+              <button type="button" class="btn btn-outline" id="mpSaveSearch">Сохранить поиск</button>
+              <span id="mpSearchStatus" role="status"></span>
+            </div>
+            <div id="mpSavedSearches" class="mp-saved-searches"></div>
+          </section>
+        </aside>
+
+        <section class="main-column" aria-label="Каталог объявлений">
+          <div class="catalog-mode-switch" id="catalogSearchModeSwitch" role="group" aria-label="Искать товары или продавцов">
+            <button type="button" class="catalog-search-mode-button active" data-search-mode="products" aria-pressed="true">Товары</button>
+            <button type="button" class="catalog-search-mode-button" data-search-mode="profiles" aria-pressed="false">Продавцы</button>
+          </div>
+          <div class="service-filters filters" id="serviceFilters" aria-label="Сервисы"></div>
+
+          <section class="promo-banner" id="pakMainAdBanner" aria-label="Рекламные объявления" aria-live="polite">
+            <div class="main-ad-empty"><span>РЕКЛАМА</span><strong>Рекламное место</strong><small>Баннеры из рекламного раздела админ-панели будут переключаться автоматически.</small></div>
+          </section>
+
+          <div class="catalog-head">
+            <h2>Подобрали для тебя <span class="catalog-count" id="resultCount">Загружаем предложения…</span></h2>
+          </div>
+          <div id="mpCompareBar" class="mp-compare-bar" hidden>
+            <span id="mpCompareCount">Выбрано 0 товаров</span>
+            <button type="button" class="btn btn-primary" id="mpCompareOpen">Сравнить</button>
+            <button type="button" class="btn btn-outline" id="mpCompareClear">Очистить</button>
+          </div>
+          <div class="product-grid products-grid" id="productsGrid"></div>
+          <div class="profile-search-grid" id="profileSearchResults" hidden></div>
+          <div class="empty-state glassline-empty-state" id="emptyState" style="display:none;"><p>Объявлений по этому запросу не найдено.</p></div>
+        </section>
+
+        <aside class="right-rail" aria-label="Информация для покупателей">
+          <section class="rail-card">
+            <div class="rail-heading"><b>Покупателям</b></div>
+            <a class="rail-link" href="/faq">Частые вопросы <span>↗</span></a>
+            <a class="rail-link" href="/seller-rules">Правила площадки <span>↗</span></a>
+            <a class="rail-link" href="#" id="contactLinksNav">Связаться с нами <span>↗</span></a>
+          </section>
+          <section class="glass-seal">
+            <span class="seal-icon" aria-hidden="true">✓</span>
+            <h3>Правила покупок и возвратов</h3>
+            <p>Оплата проходит через защищённую сделку: условия заказа сохраняются в переписке и карточке заказа. При проблеме зафиксируй её и открой спор; порядок возврата и разбирательства смотри в правилах площадки.</p>
+            <a class="seal-link" href="/faq">Эскроу и условия возврата <span>↗</span></a>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- PUBLIC SELLER PROFILE -->
     <section id="page-public-profile" class="page">
       <div class="container public-profile-container">
         <button type="button" class="btn btn-outline public-profile-back" id="publicProfileBack">← В каталог</button>
