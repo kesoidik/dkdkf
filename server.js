@@ -1886,6 +1886,62 @@ function getMarketLogoUpdatedAt() {
 function getMarketLogoUrl() {
   return getMarketLogoDataUrl() ? '/api/market-logo?v=' + getMarketLogoUpdatedAt() : '';
 }
+
+const DEFAULT_MARKETPLACE_CATEGORIES = [
+  { id: 'ai', label: 'ИИ-продукты', icon: '🤖', showInStrip: true },
+  { id: 'subscriptions', label: 'Подписки', icon: '◉', showInStrip: true },
+  { id: 'finance', label: 'Банки и финансы', icon: '₽', showInStrip: true },
+  { id: 'services', label: 'Услуги', icon: '🛠️', showInStrip: true },
+  { id: 'telegram', label: 'Telegram', icon: '✈️', showInStrip: true },
+  { id: 'crypto', label: 'Крипто', icon: '₮', showInStrip: true },
+  { id: 'electronics', label: 'Электроника', icon: '💻', showInStrip: false },
+  { id: 'fashion', label: 'Одежда и аксессуары', icon: '👕', showInStrip: false },
+  { id: 'home', label: 'Дом и сад', icon: '🏠', showInStrip: false },
+  { id: 'sport', label: 'Спорт и отдых', icon: '⚽', showInStrip: false },
+  { id: 'auto', label: 'Авто и мото', icon: '🚗', showInStrip: false },
+  { id: 'beauty', label: 'Красота и здоровье', icon: '✨', showInStrip: false },
+  { id: 'books', label: 'Книги и образование', icon: '📚', showInStrip: false },
+  { id: 'hobby', label: 'Хобби и коллекционирование', icon: '🎨', showInStrip: false },
+  { id: 'games', label: 'Игры', icon: '🎮', showInStrip: false },
+  { id: 'accounts', label: 'Аккаунты', icon: '👤', showInStrip: false },
+  { id: 'keys', label: 'Ключи', icon: '🔑', showInStrip: false },
+  { id: 'other', label: 'Другое', icon: '📦', showInStrip: true }
+];
+const MARKETPLACE_CATEGORIES_SETTING_KEY = 'marketplaceCategories';
+function normalizeMarketplaceCategories(value) {
+  const defaults = DEFAULT_MARKETPLACE_CATEGORIES.map(category => ({ ...category }));
+  const byId = new Map(defaults.map(category => [category.id, category]));
+  const input = Array.isArray(value) ? value : [];
+  for (const raw of input.slice(0, 60)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id || '').trim().toLowerCase();
+    const label = String(raw.label || '').trim().replace(/\s+/g, ' ');
+    if (!/^[a-z][a-z0-9_-]{1,39}$/.test(id) || !label || label.length > 32) continue;
+    if (byId.has(id)) continue;
+    byId.set(id, { id, label, icon: '📦', showInStrip: raw.showInStrip !== false });
+  }
+  return [...defaults, ...Array.from(byId.values()).filter(category => !defaults.some(item => item.id === category.id))];
+}
+function getMarketplaceCategories() {
+  const stored = db.prepare('SELECT value FROM settings WHERE key=?').get(MARKETPLACE_CATEGORIES_SETTING_KEY)?.value;
+  if (!stored) return normalizeMarketplaceCategories([]);
+  try { return normalizeMarketplaceCategories(JSON.parse(stored)); }
+  catch { return normalizeMarketplaceCategories([]); }
+}
+function persistMarketplaceCategories(value) {
+  if (!Array.isArray(value) || value.length > 60) {
+    throw Object.assign(new Error('Передан некорректный список категорий.'), { status: 400 });
+  }
+  const normalized = normalizeMarketplaceCategories(value);
+  const knownIds = new Set(normalized.map(category => category.id));
+  const supplied = value.filter(item => item && typeof item === 'object' && !DEFAULT_MARKETPLACE_CATEGORIES.some(category => category.id === String(item.id || '').trim().toLowerCase()));
+  if (supplied.some(item => !knownIds.has(String(item.id || '').trim().toLowerCase()))) {
+    throw Object.assign(new Error('Проверьте название и идентификатор категории.'), { status: 400 });
+  }
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .run(MARKETPLACE_CATEGORIES_SETTING_KEY, JSON.stringify(normalized));
+  return normalized;
+}
 const DEPOSIT_NETWORKS = ['SOL', 'ETH', 'BNB', 'TRX', 'TON', 'BASE'];
 const DEPOSIT_ASSETS = ['USDT', 'USDC', 'GRAM', 'TON', 'SOL', 'ETH', 'BNB', 'TRX'];
 const OFFICIAL_TOKEN_CONTRACTS = Object.freeze({
@@ -2882,6 +2938,7 @@ async function routeApi(req, res, url) {
     pathname === '/api/health'
     || /^\/api\/info-pages\/[a-z0-9-]+$/.test(pathname)
     || pathname === '/api/market-logo'
+    || pathname === '/api/catalog/categories'
     || /^\/api\/profiles(?:\/\d+)?$/.test(pathname)
     || /^\/api\/profiles\/\d+\/avatar$/.test(pathname)
     || /^\/api\/review-media\/\d+$/.test(pathname)
@@ -4948,6 +5005,20 @@ async function routeApi(req, res, url) {
       throw error;
     }
     return sendJson(res, 200, { ok: true, marketLogoUrl: getMarketLogoUrl(), configured: Boolean(nextDataUrl) });
+  }
+
+  if (pathname === '/api/catalog/categories' && method === 'GET') {
+    return sendJson(res, 200, { categories: getMarketplaceCategories() });
+  }
+  if (pathname === '/api/admin/catalog/categories' && method === 'PUT') {
+    requireAdmin(user);
+    const body = await readBody(req, 16_000);
+    let categories;
+    try { categories = persistMarketplaceCategories(body.categories); }
+    catch (error) { return sendJson(res, error.status || 400, { error: error.message || 'Не удалось сохранить категории.' }); }
+    recordAdminAudit(user.id, 'marketplace_categories_updated', 'catalog_categories', 'global',
+      null, { count: categories.length, customCount: categories.length - DEFAULT_MARKETPLACE_CATEGORIES.length });
+    return sendJson(res, 200, { ok: true, categories });
   }
 
   if (pathname === '/api/settings' && method === 'GET') return sendJson(res, 200, { tonAddress: getTonAddress(), contactLinks: getContactLinks(), depositWallets: user?.role === 'admin' ? getDepositWallets() : getDepositWallets().filter(wallet => wallet.enabled), marketLogoUrl: getMarketLogoUrl() });
