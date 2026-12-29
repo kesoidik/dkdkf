@@ -987,7 +987,7 @@ function renderProducts() {
   grid.innerHTML = filtered.map(renderMarketplaceProductCard).join('');
 }
 
-let glasslineRailKey = '';
+let glasslineRailKey = null;
 let glasslineRailSequence = 0;
 
 function renderGlasslineRightRail() {
