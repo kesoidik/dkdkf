@@ -746,7 +746,8 @@ function renderAiProductModal(product, body) {
 }
 function getMarketplaceCardPriceMarkup(p) {
   const isAi = p.category === 'ai';
-  const tariff = String(p.aiTariff || 'FREE').toUpperCase();
+  const tariffRaw = String(p.aiTariff || 'FREE').toUpperCase();
+  const tariff = ['FREE', 'PRO', 'MAX'].includes(tariffRaw) ? tariffRaw : 'FREE';
   if (isAi && tariff === 'FREE') return '';
   if (isAi) {
     return (Number(p.price) > 0 ? formatPrice(p.price) + ' <span>₽</span>' : 'Цена по запросу') +
