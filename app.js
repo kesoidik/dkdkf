@@ -975,12 +975,12 @@ function renderProducts() {
 }
 
 function getCategoryName(cat) {
-  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
   return map[cat] || '📦';
 }
 
@@ -1180,6 +1180,7 @@ function renderContactLinks() {
 // ===================== NAVIGATION =====================
 function setupNavigation() {
   document.getElementById('contactLinksNav')?.addEventListener('click', (e) => { e.preventDefault(); renderContactLinks(); document.getElementById('contactLinksModal')?.classList.add('open'); });
+  document.querySelectorAll('[data-page]:not(.nav-link)').forEach(link => link.addEventListener('click', e => { e.preventDefault(); navigateTo(link.dataset.page); }));
   document.getElementById('contactLinksClose')?.addEventListener('click', () => document.getElementById('contactLinksModal')?.classList.remove('open'));
   document.querySelectorAll('.nav-link').forEach(link => {
     link.addEventListener('click', (e) => {
@@ -1585,7 +1586,7 @@ function refreshAccountUI() {
   const role = document.getElementById('accountRole');
   if (email) email.textContent = currentUser ? currentUser.email : '';
   if (displayNameLabel) displayNameLabel.textContent = currentUser ? (currentUser.displayName || 'Имя пользователя не указано') : '';
-  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('BM-' + String(currentUser.id).padStart(8, '0'))) : '';
+  if (accountId) accountId.textContent = currentUser ? (currentUser.accountId || ('PM-' + String(currentUser.id).padStart(8, '0'))) : '';
   if (role) role.textContent = currentUser ? (isOwnerAccount() ? 'Владелец сайта' : 'Пользователь') : '';
   if (!currentUser) { sellerProducts = []; sellerProfile = null; renderSellerListings(); renderSellerOrders(); }
   renderMyOrders();
@@ -1780,7 +1781,7 @@ async function exportAccountData() {
     const accountId = String(data.account?.id || 'account').replace(/[^a-zA-Z0-9_-]/g, '');
     const date = new Date(data.generatedAt || Date.now()).toISOString().slice(0, 10);
     link.href = objectUrl;
-    link.download = 'berserk-market-account-' + accountId + '-' + date + '.json';
+    link.download = 'pak-market-account-' + accountId + '-' + date + '.json';
     document.body.appendChild(link);
     link.click();
     link.remove();
