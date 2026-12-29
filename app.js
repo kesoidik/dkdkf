@@ -5133,12 +5133,12 @@ window.deleteProduct = deleteProduct;
 window.showDepositInstructionsBeforeDeposit = showDepositInstructionsBeforeDeposit;
 
 function getCategoryName(cat) {
-  const map = { games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто' };
+  const map = { electronics: 'Электроника', fashion: 'Одежда', home: 'Дом и сад', sport: 'Спорт', auto: 'Авто и мото', beauty: 'Красота', books: 'Книги', hobby: 'Хобби', services: 'Услуги', games: 'Игры', accounts: 'Аккаунты', keys: 'Ключи', other: 'Другое', telegram: 'Telegram', crypto: 'Крипто', ai: 'ИИ-продукты' };
   return map[cat] || cat;
 }
 
 function getCategoryEmoji(cat) {
-  const map = { games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮' };
+  const map = { electronics: '💻', fashion: '👕', home: '🏠', sport: '⚽', auto: '🚗', beauty: '✨', books: '📚', hobby: '🎨', services: '🛠️', games: '🎮', accounts: '👤', keys: '🔑', other: '📦', telegram: '✈️', crypto: '₮', ai: '🤖' };
   return map[cat] || '📦';
 }
 
