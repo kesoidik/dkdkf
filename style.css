@@ -3972,9 +3972,18 @@ input[type="radio"]:hover:not(:disabled) {
   font-size:.73rem;
 }
 .mp-rating-stars {
-  color:#f3bd55;
+  display:inline-flex;
+  align-items:center;
   letter-spacing:1px;
   white-space:nowrap;
+}
+.mp-rating-star--full { color:#f3bd55; }
+.mp-rating-star--empty { color:rgba(143,153,170,.45); }
+.mp-rating-star--partial {
+  background:linear-gradient(90deg,#f3bd55 var(--star-fill),rgba(143,153,170,.45) var(--star-fill));
+  color:transparent;
+  -webkit-background-clip:text;
+  background-clip:text;
 }
 .mp-rating-value {
   color:var(--text);
