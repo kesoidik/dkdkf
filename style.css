@@ -4974,3 +4974,23 @@ select:focus {
 :root[data-theme="light"] .chat-workspace {
   box-shadow: 0 8px 22px rgba(25,36,52,.065), inset 0 1px 0 rgba(255,255,255,.9) !important;
 }
+
+
+/* Neutralize accent-colored copy throughout the restored marketplace. */
+.product-category,
+.seller-order-head span,
+.login-hint code,
+.stat-value,
+.review-body a,
+.chat-message--pak .chat-message-sender,
+.review-author-link:hover strong,
+.chat-message-author:hover span:last-child,
+.chat-peer-profile:hover span:last-child,
+.community-team-person>a,
+.community-member-row>a,
+.community-replying button {
+  color: var(--text) !important;
+}
+.community-empty>span,
+.community-pin-label { color: var(--text-muted) !important; }
+:root[data-theme="light"] .nav-link.active { color: var(--text) !important; }
