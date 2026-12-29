@@ -1,7 +1,7 @@
 (function () {
   const root = document.documentElement;
   const toggle = document.getElementById('themeToggle');
-  const storageKey = 'pm_theme';
+  const storageKey = 'bm_theme';
   function applyTheme(theme) {
     const isLight = theme !== 'dark';
     root.dataset.theme = isLight ? 'light' : 'dark';
