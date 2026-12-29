@@ -9,6 +9,22 @@ const titleNode = document.getElementById('infoTitle');
 const kickerNode = document.getElementById('infoKicker');
 const introNode = document.getElementById('infoIntro');
 const contentNode = document.getElementById('infoContent');
+function loadPakMarketLogo() {
+  document.querySelectorAll('[data-market-logo]').forEach(image => {
+    const fallback = image.parentElement?.querySelector('[data-market-logo-fallback]');
+    image.addEventListener('load', () => {
+      image.hidden = false;
+      if (fallback) fallback.hidden = true;
+    }, { once: true });
+    image.addEventListener('error', () => {
+      image.hidden = true;
+      if (fallback) fallback.hidden = false;
+    }, { once: true });
+    image.src = '/api/market-logo?v=' + Date.now();
+  });
+}
+loadPakMarketLogo();
+
 
 function renderInfoPage(page) {
   page = pakBrandText(page);
