@@ -144,6 +144,7 @@ function createMarketplaceApi(o) {
     try{
       if(path==='/api/marketplace/trust'&&method==='GET'){const id=Number(url.searchParams.get('id')||0);if(id)return send(200,{trust:trustFor(id)});const ids=String(url.searchParams.get('ids')||'').split(',').map(Number).filter(x=>Number.isSafeInteger(x)&&x>0).slice(0,30);return send(200,{trust:Object.fromEntries(ids.map(x=>[x,trustFor(x)]))});}
       if(path==='/api/marketplace/card-stats'&&method==='GET'){
+        checkRateLimit&&checkRateLimit(req,'marketplace-card-stats',120,60000);
         const ids=Array.from(new Set(String(url.searchParams.get('ids')||'').split(',')
           .map(Number).filter(x=>Number.isSafeInteger(x)&&x>0))).slice(0,100);
         if(!ids.length)return send(200,{stats:{}});
